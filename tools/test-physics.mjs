@@ -40,12 +40,11 @@ process.exitCode = bad ? 1 : 0;
   for (const z of [185, CITY_Z]) { clearTraces(); const v = new Vehicle(CARS.bmw); v.reset(z); for (let i = 0; i < 60; i++) v.update(1 / 120, { throttle: 0, brake: 0, handbrake: 0, steer: 0 }); for (let k = 0; k < 3; k++) v.v[k] = v.F[k] * 13.9; for (const w of v.wheels) w.w = 13.9 / v.spec.r; const a = [...v.p]; for (let i = 0; i < 1200 && v.speed > 0.3; i++) v.update(1 / 120, { throttle: 0, brake: 1, handbrake: 0, steer: 0 }); d.push(Math.hypot(v.p[0] - a[0], v.p[2] - a[2])); }
   console.log(d[1] < d[0] * 0.85 ? 'ok  ' : 'FAIL', `гальмування з 50: траса ${d[0].toFixed(1)} м, місто ${d[1].toFixed(1)} м`); if (d[1] >= d[0] * 0.85) process.exitCode = 1;
 }
-{ // Засів у заметі: просто газ не рятує, а кілька ходів вперед-назад витягують
-  const { clearTraces } = await import('../src/road.js'), { foot } = await import('../src/autopilot.js');
-  for (const car of ['bmw', 'audi']) { let held = 0, out = 0, sw = 0; const spots = [[359, 9.2], [306, -7.6], [412, -10.8], [730, -10.8]];
-    for (const [z, u] of spots) for (const rock of [false, true]) { clearTraces(); const v = start(car, z, u); for (let i = 0; i < 240; i++) v.update(DT, { throttle: 0, brake: 0, handbrake: 1, steer: 0 }); const p = [...v.p], far = () => Math.hypot(v.p[0] - p[0], v.p[2] - p[2]); let dir = 1, t0 = 0, n = 0, i = 0;
-      for (; i < 120 * 20 && far() < 4; i++) { const t = i * DT; if (rock && t - t0 > 0.7 && v.speed * dir < 0.35) { dir = -dir; t0 = t; n++; } const f = foot(v); v.update(DT, { throttle: dir > 0 ? f : 0, brake: dir < 0 ? f : 0, handbrake: 0, steer: 0 }); }
-      if (far() >= 4) { if (rock) { out++; sw += n; } else held++; } }
-    check(`${car}: замет, розгойдування витягує (місць із ${spots.length})`, out, spots.length, spots.length); check(`${car}: замет, ходів вперед-назад у середньому`, sw / out, 1, 9); console.log(`     лише газом виїхали з ${held}`); if (car === 'bmw' && held > 1) { bad++; console.log('FAIL bmw: замет відпускає й без розгойдування'); } }
+{ // Засів у заметі: кілька ходів вперед-назад мають витягувати, і то швидше, ніж самий газ. Педалі рухаються так, як від клавіш у грі
+  const { clearTraces } = await import('../src/road.js'), { foot } = await import('../src/autopilot.js'), LIMIT = 20, spots = [[359, 9.2], [306, -7.6], [412, -10.8], [730, -10.8]], ramp = (x, to, up) => x + Math.min(up * DT, Math.max(-7 * DT, to - x));
+  const escape = (car, z, u, rock) => { clearTraces(); const v = start(car, z, u); for (let i = 0; i < 240; i++) v.update(DT, { throttle: 0, brake: 0, handbrake: 1, steer: 0 }); const p = [...v.p]; let dir = 1, t0 = 0, n = 0, th = 0, br = 0;
+    for (let t = 0; t < LIMIT; t += DT) { if (Math.hypot(v.p[0] - p[0], v.p[2] - p[2]) > 4) return { t, n }; if (rock && t - t0 > 0.7 && v.speed * dir < 0.35) { dir = -dir; t0 = t; n++; } th = ramp(th, dir > 0 ? foot(v) : 0, 1.6); br = ramp(br, dir < 0 ? (v.gear === 0 ? foot(v) : 0.85) : 0, 2.6); v.update(DT, { throttle: th, brake: br, handbrake: 0, steer: 0 }); } return { t: LIMIT, n }; };
+  for (const car of ['bmw', 'audi']) { const gas = spots.map(([z, u]) => escape(car, z, u, false)), rock = spots.map(([z, u]) => escape(car, z, u, true)), mean = (a, k) => a.reduce((s, x) => s + x[k], 0) / a.length;
+    console.log(`     ${car}: виїзд самим газом ${gas.map((x) => x.t.toFixed(0))} с, розгойдуванням ${rock.map((x) => x.t.toFixed(0))} с`); check(`${car}: замет, найдовше розгойдування`, Math.max(...rock.map((x) => x.t)), 1, 12, ' с'); check(`${car}: замет, ходів у середньому`, mean(rock, 'n'), 1, 7); if (car === 'bmw') check('bmw: замет, розгойдування проти самого газу', mean(rock, 't') / mean(gas, 't'), 0, 0.6); }
   if (bad) process.exitCode = 1;
 }

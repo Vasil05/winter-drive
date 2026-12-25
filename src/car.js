@@ -169,6 +169,7 @@ export class Car {
       a.needsUpdate = true; b.q.geometry.computeVertexNormals(); }
   }
   setInside(b) { this.isIn = b; if (this.glass) this.glass.visible = b; }
+  shine(out) { for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? 5.5 : 1); } } // зовні кузов ловить більше нічного неба, щоб силует читався
   renderMirror(renderer, scene) { // вид назад один раз, його бачать усі три дзеркала
     if (!this.mirrorRT) return; const c = this.mirrorCam; c.position.set(0, 1.0, -2.0); this.mount.localToWorld(c.position); c.quaternion.copy(this.root.quaternion); // камера дивиться в -z, тобто назад
     c.updateMatrixWorld(); const a = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.mirrorRT); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = a;

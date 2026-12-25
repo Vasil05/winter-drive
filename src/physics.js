@@ -50,7 +50,7 @@ export class Vehicle {
     this.p[0] = x; this.p[2] = z;
     this.p[1] = surface(x, z, S1).h - S1.depth * 0.6 + this.spec.cg + 0.03;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1;
+    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9;
     for (const w of this.wheels) { w.w = 0; w.comp = w.load0 / w.k; w.dig = 0; }
     this.basis();
   }
@@ -93,10 +93,23 @@ export class Vehicle {
     this.hit *= Math.exp(-dt * 6);
     this.control(dt, input);
     for (let i = 0; i < n; i++) this.step(h);
-    this.tread(dt);
+    this.tread(dt); this.rocking(dt);
     for (let i = 0; i < 3; i++) this.acc[i] = lerp(this.acc[i], (this.v[i] - v0[i]) / dt, 1 - Math.exp(-dt * 14));
     const moving = Math.hypot(...this.v);
     this.stuck = this.throttle > 0.4 && moving < 0.7 ? this.stuck + dt : Math.max(0, this.stuck - dt * 3);
+  }
+  // Розгойдування: кожен хід вперед-назад утрамбовує сніг під колесами й відсуває його від кузова.
+  // rock (0..1) — наскільки машина вже розгойдана; кілька ходів, і замет відпускає.
+  rocking(dt) {
+    const sp = Math.hypot(this.v[0], this.v[2]), dir = this.shiftT > 0 || this.throttle < 0.12 || this.gear === 1 ? 0 : this.gear === 0 ? -1 : 1;
+    let deep = 0; for (const w of this.wheels) if (w.contact) deep += w.depth / 4;
+    this.bogged = sp < 2.2 && (deep > 0.07 || this.plow > 0.02); this.rockT += dt;
+    if (dir && dir !== this.rockDir) {
+      if (this.rockDir && this.bogged && this.rockT > 0.35) { this.rock = Math.min(1, this.rock + 0.24); this.swings++; }
+      this.rockDir = dir; this.rockT = 0;
+    }
+    // Утрамбоване тримається, поки машина ще борсається, а на ходу швидко минає
+    if (this.rockT > 5 || sp > 4) this.rock = Math.max(0, this.rock - dt * (sp > 4 ? 0.6 : 0.2)); if (this.rock === 0) this.swings = 0;
   }
   // Слід у снігу: колеса лишають колію, бампер і днище зрізають вал і розкидають його в боки
   tread(dt) {
@@ -123,8 +136,8 @@ export class Vehicle {
     let th = inp.throttle, br = inp.brake;
     if (this.auto) {
       // У автоматі «назад» після зупинки вмикає задній хід
-      if (this.gear === 0) { [th, br] = [br, th]; if (inp.throttle > 0.1 && v > -0.6) { this.gear = 2; this.shiftT = 0.3; } }
-      else if (inp.brake > 0.1 && inp.throttle < 0.05 && v < 0.5) { this.reverseWish += dt; if (this.reverseWish > 0.25) { this.gear = 0; this.shiftT = 0.35; this.reverseWish = 0; } }
+      if (this.gear === 0) { [th, br] = [br, th]; if (inp.throttle > 0.1 && v > (this.bogged ? -1.2 : -0.6)) { this.gear = 2; this.shiftT = this.bogged ? 0.16 : 0.3; } }
+      else if (inp.brake > 0.1 && inp.throttle < 0.05 && v < (this.bogged ? 1.2 : 0.5)) { this.reverseWish += dt; if (this.reverseWish > (this.bogged ? 0.08 : 0.25)) { this.gear = 0; this.shiftT = this.bogged ? 0.18 : 0.35; this.reverseWish = 0; } }
       else this.reverseWish = 0;
       this.cool = Math.max(0, (this.cool ?? 0) - dt);
       if (this.gear >= 2 && this.cool <= 0) {
@@ -141,6 +154,7 @@ export class Vehicle {
       this.ascCut = lerp(this.ascCut ?? 1, clamp(1 - (s - 0.9) * 0.55, 0.12, 1), 1 - Math.exp(-dt * 12));
       th *= this.ascCut;
     }
+    this.gasWish = Math.max(inp.throttle, this.gear === 0 ? inp.brake : 0);
     this.ascOn = this.assist.asc && (this.ascCut ?? 1) < 0.8;
     this.throttle = th; this.brake = br; this.hand = inp.handbrake;
     this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? 2.6 : 7)));
@@ -156,6 +170,7 @@ export class Vehicle {
     const base = Math.abs(st) > 1e-3 ? L / Math.tan(Math.abs(st)) : 1e6;
     const inner = Math.atan(L / (base - s.track / 2)), outer = Math.atan(L / (base + s.track / 2));
 
+    const loosen = 1 - 0.75 * this.rock;
     // --- Підвіска й шини
     for (const w of W) {
       w.steer = w.front ? (st >= 0 ? (w.x > 0 ? inner : outer) : (w.x > 0 ? -outer : -inner)) : 0;
@@ -201,7 +216,7 @@ export class Vehicle {
       // Зчеплення: накатана колія слизька, лід — дуже, пухкий сніг дає шині «зачепитись»
       const loose = smooth(0.03, 0.16, w.depth);
       let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.66, S1.bare ?? 0); mu = lerp(mu, 0.25, w.ice); if (!w.front) mu *= 1.13; // шиповані шини; корма тримається трохи краще за ніс
-      mu *= 1 - 0.06 * (N / 3600 - 1);
+      mu *= (1 - 0.06 * (N / 3600 - 1)) * (1 + 0.45 * this.rock * smooth(0.02, 0.1, w.depth));
       const kp = lerp(0.11, 0.24, loose), ap = lerp(0.13, 0.22, loose), fall = lerp(lerp(0.12, 0.02, loose), 0.24, w.ice);
       const D = Math.max(Math.abs(vx), 0.6);
       const tK = (w.w * s.r - vx) / D, tA = -vy / D;
@@ -215,7 +230,7 @@ export class Vehicle {
       w.tyreFx = fx; w.dFx = mu * N * 1.4 / kp * s.r / D;
       // Опір снігу: шина пхає перед собою вал, тим більше, чим глибше просіла
       const sk = Math.max(0, w.sink - 0.015);
-      const plow = 4300 * Math.pow(sk, 1.25) * (1 + 0.035 * vh);
+      const plow = 4300 * Math.pow(sk, 1.25) * (1 + 0.035 * vh) * loosen;
       const sat = Math.min(1, Math.hypot(vx, vy) / 0.35);
       const vt = Math.hypot(vx, vy) + 1e-4;
       fx -= (plow * 0.95 + 0.014 * N) * sat * vx / vt;
@@ -312,7 +327,7 @@ export class Vehicle {
       const hard = pen - S1.depth;
       // Пухкий сніг під днищем ущільнюється: трохи тримає вагу й гальмує
       const soft = Math.min(pen, S1.depth);
-      let N = area * soft * 3200 * (1 + soft * 7), drag = area * soft * (2600 + 260 * sp);
+      let N = area * soft * 3200 * (1 + soft * 7) * (1 - 0.65 * this.rock), drag = area * soft * (2600 + 260 * sp) * (1 - 0.75 * this.rock);
       if (v[1] < 0) N -= v[1] * area * soft * 6000;
       if (hard > 0) { N += hard * 90000 - Math.min(0, v[1]) * 5000; drag += 0.35 * N; }
       N = Math.min(N, 40000);
@@ -327,7 +342,7 @@ export class Vehicle {
       const pen = Math.min(S1.h - P[1], S1.depth, 0.85); if (pen <= 0.01) continue;
       const r = [P[0] - this.p[0], P[1] + pen * 0.4 - this.p[1], P[2] - this.p[2]], v = this.velAt(r), { R, F } = this;
       const n = [R[0] * nx + F[0] * nz, R[1] * nx + F[1] * nz, R[2] * nx + F[2] * nz], vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; if (vn <= 0) continue;
-      const f = Math.min(width * pen * (3600 * Math.min(1, vn / 0.4) + 125 * vn * vn), 14000);
+      const f = Math.min(width * pen * (3600 * Math.min(1, vn / 0.4) + 125 * vn * vn), 14000) * (1 - 0.75 * this.rock);
       this.addForce(r, [-n[0] * f, -n[1] * f, -n[2] * f]); plow += f * vn;
     }
     this.belly = belly; this.plow += (plow / 60000 - this.plow) * 0.02;

@@ -23,7 +23,7 @@ export function widen(z) { const d = z - wildC(z); return z < 0 ? 0 : LANE_W * s
 // s — відстань від осі, ніби дорога звичайна: з неї беруть вал, кювет, ліс, гору й озеро
 export function sideX(s, z) { return toWorldX(s + Math.sign(s) * widen(z), z); }
 export function sideU(x, z) { const u = roadU(x, z), a = Math.abs(u) - widen(z); return a > 0 ? Math.sign(u) * a : 0; }
-export function laneU(z, dir, lane = 1) { return dir * (1.68 + lane * widen(z)); } // dir: -1 наша смуга, 1 зустрічна; lane: 0 внутрішня, 1 зовнішня
+export function laneU(z, dir, lane = 1) { const T = ringTab(z); return T ? T.at(T.u, z, dir) : dir * (1.68 + lane * widen(z)); } // dir: -1 наша смуга, 1 зустрічна; lane: 0 внутрішня, 1 зовнішня
 export function toWorldX(u, z) { const d = roadDX(z); return roadX(z) + u * Math.sqrt(1 + d * d); }
 
 // 0 — ліс, 1 — дачне селище
@@ -38,7 +38,36 @@ export function city(z) { const c = Math.round((z - CITY_Z) / CITY_PERIOD) * CIT
 export const WILD_Z = 2650, WILD_PERIOD = 3000, WILD_HALF = 330;
 export const wildC = (z) => Math.round((z - WILD_Z) / WILD_PERIOD) * WILD_PERIOD + WILD_Z;
 export function wild(z) { return z < 0 ? 0 : 1 - smooth(270, WILD_HALF, Math.abs(z - wildC(z))); }
-export function edge(z) { return wild(z) > 0.02 ? 124 : 78; } // далі світ не насипано
+export function edge(z) { return wild(z) > 0.02 ? 124 : Math.abs(z - ringC(z)) < 70 && z > 0 ? 112 : 78; } // далі світ не насипано
+// Кільце на в'їзді в місто: острів, навколо нього дві смуги одностороннього руху, з боків відходять вулиці.
+// (u, t) — координати від центру: u впоперек траси, t уздовж. Їдуть проти годинникової стрілки, якщо дивитися згори
+export const RING_R = 14, RING_LANE = 1.68;
+export const ringC = (z) => Math.round((z - CITY_Z + 360) / CITY_PERIOD) * CITY_PERIOD + CITY_Z - 360;
+const ringK = new Map(), slopeAt = (c) => { let v = ringK.get(c); if (!v) { const d = roadDX(c); ringK.set(c, v = [d, Math.hypot(1, d)]); } return v; };
+export function ringUT(x, z, c = ringC(z)) { const [d, k] = slopeAt(c), u = roadU(x, z); return [u, d * u + k * (z - c)]; }
+export function ringXZ(u, t, c) { const [d, k] = slopeAt(c), z = c + (t - d * u) / k; return [toWorldX(u, z), z]; }
+export const ringNear = (z, r = 66) => z > 0 && Math.abs(z - ringC(z)) < r;
+// Відстань до осі найближчої проїзної частини, наче дорога звичайна (край на ROAD_HALF)
+function ringA(u, t) {
+  const R = Math.hypot(u, t), ar = Math.abs(R - RING_R) * ROAD_HALF / 4; if (R < RING_R) return ar;
+  const lim = 2.9 * (1 - smooth(17.5, 22, R)), am = Math.max(Math.min(Math.abs(u), Math.abs(t)), lim), h = Math.max(0, 1 - Math.abs(am - ar) / 3); return Math.max(0, Math.min(am, ar) - h * h * 0.75 * smooth(2.5, 4, Math.min(am, ar)));
+}
+export function roadGap(x, z) { if (!ringNear(z)) return Math.abs(sideU(x, z)); const [u, t] = ringUT(x, z); return ringA(u, t); }
+// Шлях наскрізь через кільце для кожного напрямку: таблиця за z. u — де їхати, more — на скільки шлях довший за пряму
+const TAB = new Map(), TN = 25, TS = 0.25, T0 = 18.1, T1 = RING_R * Math.SQRT1_2;
+function ringTab(z) {
+  if (z < 0) return null; const c = ringC(z); if (Math.abs(z - c) >= TN) return null; let T = TAB.get(c); if (T) return T;
+  const [d, k] = slopeAt(c), n = TN / TS * 2 + 1, mk = (dir) => { // dir -1: їдемо вздовж +z правим боком
+    const Z = [], U = [], L = []; let l = 0, p = null; for (let t = -40; t <= 40; t += 0.05) { const a = Math.abs(t), b = a >= T0 ? 0 : a > T1 ? T0 - a : Math.sqrt(RING_R * RING_R - t * t) - 1.68, u = dir * (1.68 + Math.max(0, b)), q = (t - d * u) / k; if (p) l += Math.hypot(t - p[0], u - p[1]); p = [t, u]; Z.push(q); U.push(u); L.push(l); }
+    const u = new Float32Array(n), m = new Float32Array(n); let j = 0; for (let i = 0; i < n; i++) { const q = -TN + i * TS; while (Z[j + 1] < q) j++; const f = (q - Z[j]) / (Z[j + 1] - Z[j]); u[i] = U[j] + (U[j + 1] - U[j]) * f; m[i] = L[j] + (L[j + 1] - L[j]) * f - q * k; }
+    const m0 = m[0]; for (let i = 0; i < n; i++) m[i] -= m0; return { u, m }; }, A = mk(-1), B = mk(1);
+  T = { u: [A.u, B.u], m: [A.m, B.m], at(tab, z, dir) { const q = clamp((z - c + TN) / TS, 0, n - 1.001), i = Math.floor(q), f = q - i, v = tab[dir > 0 ? 1 : 0]; return v[i] + (v[i + 1] - v[i]) * f; } }; TAB.set(c, T); return T;
+}
+export function laneMore(z, dir) { const T = ringTab(z); return T ? T.at(T.m, z, dir) : z > 0 && z - ringC(z) >= TN ? ringEnd(z, dir) : 0; }
+const ringEnd = (z, dir) => { if (z - ringC(z) > 200) return 0; const T = ringTab(ringC(z)), v = T.m[dir > 0 ? 1 : 0]; return v[v.length - 1]; };
+export function laneSlope(z, dir) { const h = 0.2; return (toWorldX(laneU(z + h, dir, 0), z + h) - toWorldX(laneU(z - h, dir, 0), z - h)) / (2 * h); } // нахил шляху у світі, разом із поворотом траси
+export function flatU(u, z) { const T = ringTab(z); if (!T) return u; const s = u < 0 ? -1 : 1, b = Math.abs(T.at(T.u, z, s)) - 1.68; return s * Math.max(0, Math.abs(u) - b); } // ніби кільця нема
+export function ringCap(z, dz, v, max = 6.3) { if (!ringNear(z, 120)) return v; const d = (ringC(z) - z) * dz * slopeAt(ringC(z))[1]; return d < -17 ? v : Math.min(v, Math.sqrt(max * max + 2.6 * Math.max(0, d - 20))); }
 const hump = (t) => (t > -1 && t < 1 ? (1 - t * t) * (1 - t * t) : 0);
 export const SUMMIT = [70, -20], RAMPS = [[-62, -70], [-88, 10], [-50, 60]];
 // Вісь ґрунтівки: ліворуч через гору, праворуч понад озером
@@ -83,10 +112,12 @@ function shapeWild(x, z, u, a, k, o) {
   o.h = lerp(o.h, h, k); o.depth = lerp(o.depth, depth, k); o.ice = lerp(o.ice, ice, k);
 }
 // Повз ліс і села дорога різна: десь чистий асфальт, десь давно не чищено
-export function clean(z) { return z < 300 ? 0 : Math.max(smooth(0.6, 0.7, noise1(z / 150, 41)), 0.8 * smooth(1, 3, widen(z))) * (1 - city(z)); }
+export function clean(z) { return z < 300 ? 0 : Math.max(smooth(0.6, 0.7, noise1(z / 150, 41)), 0.8 * smooth(1, 3, widen(z)), 0.92 * (1 - smooth(48, 90, Math.abs(z - ringC(z))))) * (1 - city(z)); }
 export function deep(z) { return z < 300 ? 0 : smooth(0.6, 0.72, noise1(z / 130, 47)) * (1 - clean(z)) * (1 - city(z)) * (1 - 0.7 * village(z)); }
 // Світлофори міста: стоп-лінії для z у межах міста, і фаза спільна для обох напрямків: 0 зелене, 1 жовте, 2 червоне
-export function stopLines(z) { const c = Math.round((z - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z, i = Math.round((c - 20) / 40); return [i * 40 + 36, (i + 4) * 40 + 36]; }
+export function stopLines(z) { const c = Math.round((z - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z, i = Math.round((c - 20) / 40); return [i * 40 + 36, (i + 4) * 40 + 36, (i - 3) * 40 + 36]; }
+// Найближча зупинка попереду (автобуси їдуть уздовж +z): павільйони розставляє city.js у кварталах n = ±2, ±7
+export function busStop(z) { for (let i = Math.floor((z - 34) / 40), k = 0; k < 3; k++, i++) { const s = i * 40 + 34, zc = i * 40 + 20, n = i - Math.round((Math.round((zc - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z - 20) / 40); if (s > z && Math.abs(n) % 5 === 2 && city(zc) > 0.5) return s; } return null; }
 export function signal(t) { const p = t % 34; return p < 20 ? 0 : p < 23 ? 1 : p < 33 ? 2 : 1; }
 // Перемети: ділянки, де колію замело
 export function drift(z) { return z < 240 ? 0 : Math.max(smooth(0.65, 0.82, noise1(z / 23, 11)) * (1 - 0.6 * village(z)) * (1 - clean(z)), 0.85 * deep(z)) * (1 - city(z)); }
@@ -148,7 +179,7 @@ export function surface(x, z, o = out) {
   return o;
 }
 export function untouched(x, z, o) {
-  const u0 = roadU(x, z), e = widen(z), a0 = Math.abs(u0), a = e > 0 ? (a0 < ROAD_HALF + e ? Math.min(a0, Math.max(ROAD_HALF - 0.4, a0 - e)) : a0 - e) : a0, u = u0 < 0 ? -a : a;
+  const u0 = roadU(x, z), e = widen(z), a0 = Math.abs(u0), rg = ringNear(z) ? ringUT(x, z) : null, a = rg ? ringA(rg[0], rg[1]) : e > 0 ? (a0 < ROAD_HALF + e ? Math.min(a0, Math.max(ROAD_HALF - 0.4, a0 - e)) : a0 - e) : a0, u = u0 < 0 ? -a : a;
   const base = roadY(z);
   const dr = drift(z), ct = city(z), cb = Math.max(ct, clean(z)), wl = a > 3 ? wild(z) : 0, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(u, z))) : 1; o.trail = 0; // gate: з'їзд на ґрунтівку, валу там немає
   // Почищена вулиця: асфальт, місцями сіра каша й тонкий сніг біля країв
@@ -173,6 +204,7 @@ export function untouched(x, z, o) {
     // Тверда земля лежить під валом рівно, тож увесь вал пухкий: у нього можна врізатись і просісти
     depth = depth * (1 - off) + off * ((0.36 + 0.14 * n) * (1 - 0.6 * ct) * (0.25 + 0.75 * gate) + bank + lumps);
   }
+  if (rg) { const R = Math.hypot(rg[0], rg[1]); if (R < 9) h += 0.55 * (1 - smooth(3, 9, R)); }
   o.h = base + h; o.depth = clamp(depth, 0, 1.15); o.rut = rut; o.u = u0; o.s = u; o.drift = dr;
   o.ice = iceAt(z) * (0.35 + 0.65 * rut) * (1 - dr) * (1 - off);
   if (wl > 0 && a > 4.6) shapeWild(x, z, u, a, wl * smooth(5.2, 9, a), o);

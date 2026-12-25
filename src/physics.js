@@ -24,15 +24,17 @@ export const CARS = {
   },
   // Джип: рамний позашляховик 90-х. Довгоходова м'яка підвіска (strut, arb), високий кліренс (clear), зубаті шини (grip, float),
   // блокування диференціалів і стабілізація (esp). Повільніший, зате лізе всюди й майже не зривається в занос.
-  jeep: {
-    name: 'Джип 4×4', drive: 'awd', offroad: true, mass: 1880, inertia: [3000, 3300, 1050],
-    a: 1.24, b: 1.30, track: 1.56, cg: 0.63, r: 0.39, strut: 0.29, clear: 0.33, half: [0.9, 2.05],
+  defender: {
+    name: 'Land Rover Defender 90', drive: 'awd', offroad: true, mass: 1880, inertia: [3000, 3300, 1050],
+    a: 1.16, b: 1.20, track: 1.41, cg: 0.62, r: 0.37, strut: 0.29, clear: 0.33, half: [0.9, 1.9],
     kF: 23500, kR: 23500, cF: 3300, cR: 3300, arbF: 5200, arbR: 2600,
     torque: [[600, 250], [1200, 350], [1900, 410], [3000, 400], [3800, 340], [4500, 240], [4900, 0]],
     gears: [-4.1, 0, 4.2, 2.45, 1.5, 1.05], final: 4.1, redline: 4600, shiftUp: 0.66, engI: 0.32,
-    brake: 3600, brakeBias: 0.62, lsdPre: 260, lsdK: 0.7, cdA: 1.35, centrePre: 500, centreK: 0.7, grip: 1.42, float: 0.42, esp: 1, top: 29,
+    brake: 3600, brakeBias: 0.62, lsdPre: 260, lsdK: 0.7, cdA: 1.35, centrePre: 500, centreK: 0.7, grip: 1.5, float: 0.42, esp: 1.4, top: 29,
   },
 };
+// Довший, ширший і трохи прудкіший американець 1967 року на тій самій схемі
+CARS.bokaroo = { ...CARS.defender, name: 'Bokaroo 67', mass: 1960, inertia: [3300, 3650, 1150], a: 1.27, b: 1.345, track: 1.565, cg: 0.63, r: 0.385, half: [0.95, 2.2], kF: 24500, kR: 24000, cF: 3450, cR: 3400, torque: CARS.defender.torque.map(([n, t]) => [n, t * 1.12]), top: 32, grip: 1.5, float: 0.38 };
 const G = 9.81;
 const S1 = {}, S2 = {};
 // Скільки снігу лишається під колесом: тонкий шар ущільнюється, товстий продавлюється майже до землі
@@ -376,7 +378,8 @@ export class Vehicle {
     this.belly = belly; this.plow += (plow / 60000 - this.plow) * 0.02;
     for (const c of this.obstacles(this.p[0], this.p[2])) this.collide(c);
   }
-  collide([cx, cz, cr, cvx = 0, cvz = 0, onHit]) {
+  collide([cx, cz, cr, cvx = 0, cvz = 0, onHit, body]) { // body: у того, в кого влучили, є маса й обертання; без нього це стіна або дерево
+    const B = body?.c; if (B) { cvx = B.vx ?? 0; cvz = B.vz ?? 0; } // швидкість беремо живу: за один кадр ударів може бути кілька
     const { R, F, p, spec: s } = this, [HX, HZ] = s.half ?? [0.86, 2.2];
     const dx = cx - p[0], dz = cz - p[2];
     if (dx * dx + dz * dz > 9) return;
@@ -388,17 +391,18 @@ export class Vehicle {
     else { nx /= d; nz /= d; }
     const wn = [R[0] * nx + F[0] * nz, 0, R[2] * nx + F[2] * nz], nl = Math.hypot(wn[0], wn[2]); wn[0] /= nl; wn[2] /= nl;
     const r = [R[0] * px + F[0] * pz, 0, R[2] * px + F[2] * pz];
-    const v = this.velAt(r); v[0] -= cvx; v[2] -= cvz; const vn = v[0] * wn[0] + v[2] * wn[2];
+    const X = p[0] + r[0], Z = p[2] + r[2], qx = B ? X - B.p[0] : 0, qz = B ? Z - B.p[2] : 0, w2 = B?.w ?? 0;
+    const v = this.velAt(r); v[0] -= cvx + w2 * qz; v[2] -= cvz - w2 * qx; const vn = v[0] * wn[0] + v[2] * wn[2];
     const pen = cr - d;
-    p[0] += wn[0] * pen * 0.3; p[2] += wn[2] * pen * 0.3;
+    const give = body ? 0.12 : 0.3; p[0] += wn[0] * pen * give; p[2] += wn[2] * pen * give;
     if (vn >= 0) return;
-    const rn = r[2] * wn[0] - r[0] * wn[2], j = -vn * 1.12 / (1 / s.mass + rn * rn / s.inertia[1]);
+    const rn = r[2] * wn[0] - r[0] * wn[2], qn = qz * wn[0] - qx * wn[2], e = body ? clamp(0.32 + 0.025 * vn, 0.06, 0.3) : 0.12, j = -vn * (1 + e) / (1 / s.mass + rn * rn / s.inertia[1] + (body ? 1 / body.m + qn * qn / body.I : 0));
     const t = [-wn[2], 0, wn[0]], vt = v[0] * t[0] + v[2] * t[2], jt = clamp(-vt * s.mass * 0.3, -0.35 * j, 0.35 * j);
     const J = [wn[0] * j + t[0] * jt, 0, wn[2] * j + t[2] * jt];
     this.v[0] += J[0] / s.mass; this.v[2] += J[2] / s.mass;
     this.o[1] += (r[2] * J[0] - r[0] * J[2]) / s.inertia[1];
     this.o[0] += wn[2] * j * 0.00006; this.o[2] -= wn[0] * j * 0.00006;
-    onHit?.(-J[0], -J[2], -vn);
+    onHit?.(-J[0], -J[2], -vn, X, Z);
     if (-vn > 0.5) this.hit = Math.max(this.hit, -vn);
   }
 }

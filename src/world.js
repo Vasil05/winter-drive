@@ -1,15 +1,16 @@
 // Нескінченна траса: шматки по 40 м створюються попереду й зникають позаду.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { surface, traceAt, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, city, VILLAGE_PERIOD } from './road.js';
+import { surface, traceAt, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, city, VILLAGE_PERIOD, ringNear, roadGap, ringC } from './road.js';
 import { rng, noise2, clamp, hash2 } from './noise.js';
 import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
 import { Wild } from './wild.js';
+import { Ring } from './ring.js';
 
 const LEN = 40;
-const NAMES = ['Соснівка', 'Вербове', 'Дачне', 'Лісова Поляна', 'Стара Гута', 'Калинівка', 'Бережанка', 'Тихий Яр'];
+export const NAMES = ['Мости', 'Городок', 'Обарів', 'Квасилів', 'Шпанів', 'Біла Криниця', 'Корнин', 'Олександрія']; // Мости, далі справжні села навколо Рівного
 // Поперечні точки сітки: густо на дорозі, рідко в лісі
 const US = (() => { const a = []; for (let u = 0; u < 5.6; u += 0.115) a.push(u); for (let u = 5.75; u < 8.4; u += 0.19) a.push(u); let s = 0.3; for (let u = 8.6; u < 82; u += s) { a.push(u); s *= 1.13; } return [...a.slice(1).reverse().map((v) => -v), ...a]; })();
 // Дикі місця: там їздять по всій ширині, тож і поза дорогою крок не більший за метр
@@ -31,8 +32,8 @@ function snowMaterial(detail, road) {
       float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
       // vS: колія, глибина снігу, лід, перемет; vP: u впоперек, z уздовж шматка
-      vec2 vP = vPP.xy; float wide = vPP.z, lx = vP.x - sign(vP.x) * 3.36 * step(3.36, abs(vP.x)) * step(0.6, wide); // друга смуга повторює першу
-      float onRoad = 1.0 - smoothstep(3.0, 3.9, abs(vP.x) - wide);
+      vec2 vP = vPP.xy; float ringK = step(vPP.z, -0.5), wide = max(vPP.z, 0.0), rx = mix(vP.x, -vPP.z - 1.0, ringK), lx = rx - sign(rx) * 3.36 * step(3.36, abs(rx)) * step(0.6, wide); // біля кільця відстань до осі приходить готовою; // друга смуга повторює першу
+      float onRoad = 1.0 - smoothstep(3.0, 3.9, abs(rx) - wide);
       vec4 d1 = texture2D(tDet, vP * vec2(0.37, 0.4)), d2 = texture2D(tDet, vP.yx * vec2(0.1, 0.093)), d3 = texture2D(tDet, vP * vec2(1.7, 1.6));
       vec4 rd = texture2D(tRoad, vec2(lx / 8.0 + 0.5, vP.y / 10.0));
       float fluff = clamp(vS.w * 1.4, 0.0, 1.0);
@@ -61,8 +62,8 @@ function snowMaterial(detail, road) {
       // почищена міська вулиця: мокрий асфальт із латками, вузькі смуги каші, стерта розмітка
       float town = clamp(-vS.w, 0.0, 1.0) * smoothstep(0.25, 0.7, clamp(-vS.w, 0.0, 1.0) + 0.45 * (d1.z - 0.5) + 0.3 * (d2.z - 0.5)) * (1.0 - 0.8 * clamp(vS.y * 0.3, 0.0, 1.0));
       vec3 asph = vec3(0.062, 0.063, 0.068) * (0.65 + 0.7 * d3.z) * mix(1.0, 0.72, step(0.62, d2.z));
-      float slush = smoothstep(0.58, 0.8, d1.z * 0.6 + d2.z * 0.35 + 0.16 * exp(-pow((abs(abs(lx) - 1.68)) / 0.22, 2.0)) + 0.2 * exp(-pow(vP.x / 0.35, 2.0)));
-      float dbl = step(1.0, wide), ln = mix(abs(vP.x), abs(abs(vP.x) - 0.12), dbl); float dash = max((1.0 - smoothstep(0.055, 0.075, ln)) * max(dbl, step(fract(vP.y / 8.0), 0.42)), dbl * (1.0 - smoothstep(0.055, 0.075, abs(abs(vP.x) - 3.36))) * step(fract(vP.y / 8.0), 0.42)) * smoothstep(0.35, 0.55, d3.z + 0.12);
+      float slush = smoothstep(0.58, 0.8, d1.z * 0.6 + d2.z * 0.35 + 0.16 * exp(-pow((abs(abs(lx) - 1.68)) / 0.22, 2.0)) + 0.2 * exp(-pow(rx / 0.35, 2.0)));
+      float dbl = step(1.0, wide), ln = mix(abs(rx), abs(abs(rx) - 0.12), dbl); float dash = max((1.0 - smoothstep(0.055, 0.075, ln)) * max(dbl, step(fract(vP.y / 8.0), 0.42)), dbl * (1.0 - smoothstep(0.055, 0.075, abs(abs(vP.x) - 3.36))) * step(fract(vP.y / 8.0), 0.42)) * smoothstep(0.35, 0.55, d3.z + 0.12);
       asph = mix(asph, vec3(0.42, 0.42, 0.40), dash * 0.75); asph = mix(asph, vec3(0.36, 0.35, 0.34) * (0.7 + 0.6 * d3.z), slush * 0.6);
       // поземка: вітер тягне смуги снігу через асфальт
       float bl = texture2D(tDet, vec2(vP.x * 0.045 + uSnowT * 0.19, vP.y * 0.16 + uSnowT * 0.035)).z * 0.6 + texture2D(tDet, vec2(vP.x * 0.11 + uSnowT * 0.42, vP.y * 0.31 - uSnowT * 0.05)).z * 0.4;
@@ -145,7 +146,7 @@ export class World {
     this.signPole = cyl(0.035, 0.035, 3, 1.2, 0x8a8f94, 6); this.mSign = {};
     for (const k of ['left', 'right', 'slip']) this.mSign[k] = this.signMat(T.signTex(k));
     this.nameMat = NAMES.map((n) => this.signMat(T.signTex('name', n)));
-    this.town = new City(); this.wilds = new Wild();
+    this.town = new City(); this.wilds = new Wild(); this.ring = new Ring(this.town);
     this.wireM = lam({ color: 0x20242a });
   }
   signMat(t) { return retro(new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }), 0.06); }
@@ -186,9 +187,9 @@ export class World {
     this.scene.add(g); g.updateMatrixWorld(true); return c;
   }
   *terrain(c, z0) {
-    const off = wild(z0) > 0 || wild(z0 + LEN) > 0, U = off ? UW : US, rows = LEN * this.q.rows + 1, st = LEN / (rows - 1), nu = U.length, R = rows + 2, step = off ? Math.max(2, Math.round(this.q.rows)) : 1, k0 = off ? U.findIndex((u) => u > -NEAR) : 0, k1 = nu - 1 - k0, OY = off ? new Float32Array(((rows - 1) / step + 3) * nu) : null, OX = off ? new Float32Array(OY.length) : null;
+    const rg = ringNear(z0 + LEN / 2, 85), off = rg || wild(z0) > 0 || wild(z0 + LEN) > 0, U = off ? UW : US, rows = LEN * this.q.rows + 1, st = LEN / (rows - 1), nu = U.length, R = rows + 2, step = off ? Math.max(2, Math.round(this.q.rows)) : 1, k0 = off ? U.findIndex((u) => u > -NEAR) : 0, k1 = nu - 1 - k0, OY = off ? new Float32Array(((rows - 1) / step + 3) * nu) : null, OX = off ? new Float32Array(OY.length) : null;
     const X = new Float32Array(R * nu), Y = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), H = new Float32Array(R * nu), o = {};
-    const put = (m, s, z, k, w) => { S[m * 4] = s.rut; S[m * 4 + 1] = Math.max(s.pack, s.cut * 1.6); S[m * 4 + 2] = s.ice; S[m * 4 + 3] = s.drift - s.bare; P[m * 4] = U[k]; P[m * 4 + 1] = w; P[m * 4 + 2] = widen(z); P[m * 4 + 3] = off ? trailMark(s.s, z) : 9; };
+    const put = (m, s, z, k, w) => { S[m * 4] = s.rut; S[m * 4 + 1] = Math.max(s.pack, s.cut * 1.6); S[m * 4 + 2] = s.ice; S[m * 4 + 3] = s.drift - s.bare; P[m * 4] = U[k]; P[m * 4 + 1] = w; P[m * 4 + 2] = rg ? -1 - Math.abs(s.s) : widen(z); P[m * 4 + 3] = off ? trailMark(s.s, z) : 9; };
     for (let j = 0; j < R; j++) { if (j % 4 === 3) yield; const z = z0 + (j - 1) * st; for (let k = k0 + (off ? 1 : 0); k <= k1 - (off ? 1 : 0); k++) {
       const x = toWorldX(U[k], z), s = surface(x, z, o), n = j * nu + k; X[n] = x; Y[n] = s.h;
       H[n] = s.h + s.cut;
@@ -196,7 +197,7 @@ export class World {
     } }
     if (off) { // далі від дороги рахуємо кожен step-й рядок, решта лягає між ними
       const n0 = (rows - 1) / step; for (let q = -1; q <= n0 + 1; q++) { if (q % 3 === 2) yield; const j = 1 + q * step, z = z0 + (j - 1) * st; for (let k = 0; k < nu; k++) { if (k >= k0 && k <= k1 && k !== k0 && k !== k1) continue; const x = toWorldX(U[k], z), s = surface(x, z, o), n = (q + 1) * nu + k; OY[n] = s.h + s.cut; OX[n] = x; if (q >= 0 && q <= n0) put((j - 1) * nu + k, s, z, k, (j - 1) * st); } }
-      for (let j = 0; j < R; j++) { const f = (j - 1) / step, q = Math.floor(f), t = f - q, a = (q + 1) * nu, b = Math.min(q + 2, n0 + 2) * nu, z = z0 + (j - 1) * st; for (let k = 0; k < nu; k++) { if (k > k0 && k < k1) continue; const n = j * nu + k; H[n] = Y[n] = OY[a + k] + (OY[b + k] - OY[a + k]) * t; X[n] = toWorldX(U[k], z); } }
+      for (let j = 0; j < R; j++) { const f = (j - 1) / step, q = Math.floor(f), t = f - q, a = (q + 1) * nu, b = Math.min(q + 2, n0 + 2) * nu, z = z0 + (j - 1) * st; for (let k = 0; k < nu; k++) { if (k > k0 && k < k1) continue; const n = j * nu + k; H[n] = Y[n] = OY[a + k] + (OY[b + k] - OY[a + k]) * t; X[n] = toWorldX(U[k], z); if ((k === k0 || k === k1) && t > 0 && j > 0 && j <= rows) for (let v = 0; v < 4; v++) { const m0 = (q * step * nu + k) * 4 + v, m1 = ((q + 1) * step * nu + k) * 4 + v, m2 = ((j - 1) * nu + k) * 4 + v; S[m2] = S[m0] + (S[m1] - S[m0]) * t; P[m2] = P[m0] + (P[m1] - P[m0]) * t; } } }
       yield;
     }
     const pos = new Float32Array(rows * nu * 3), nor = new Float32Array(rows * nu * 3); yield;
@@ -240,13 +241,14 @@ export class World {
       if (city(z) > 0.2 && (a < 9.6 || r() > 0.05 || a > 10.6)) continue;
       if (v > 0.3 && a < 40) { if (r() > 0.05 || a < 13) continue; }
       if (wild(z) > 0 && (wildTaken(side * a, z) || (bush && a > 14 && a < 100 && noise2(a * side / 26 + 5, z / 26) < 0.42))) continue;
+      if (ringNear(z) && roadGap(sideX(side * a, z), z) < (a > 60 ? 6 : 8.5)) continue;
       const u = side * a, x0 = sideX(u, z), birchy = noise2(x0 / 60, z / 60) > 0.63, q = r();
       if (side > 0 && a < 8.8) continue; // просіка під лінією
       let kind = birchy && q < 0.65 ? 'birch' : q < 0.5 ? 'spruceA' : q < 0.85 ? 'spruceB' : 'spruceC';
       const s = 0.72 + r() * 0.62; if (a > (bush ? 104 : 19)) kind += 'Far';
-      const x = put(kind, u, z, s, (r() - 0.5) * 0.07); if (a < 26 || bush) c.obs.push([x, z, kind.startsWith('birch') ? 0.16 : 0.2 * s]);
+      const x = put(kind, u, z, s, (r() - 0.5) * 0.07); if (a < 26 || bush || ringNear(z)) c.obs.push([x, z, kind.startsWith('birch') ? 0.16 : 0.2 * s]);
     }
-    for (let k = 0; k < 26; k++) { const z = z0 + r() * LEN, s = r() < 0.5 ? -1 : 1; if (city(z) > 0.2 || trailDist(s * 6, z) < 4) continue; put(r() < 0.72 ? 'grass' : 'bush', s * (4.7 + r() * r() * 9), z, 0.6 + r() * 0.7, (r() - 0.5) * 0.4); }
+    for (let k = 0; k < 26; k++) { const z = z0 + r() * LEN, s = r() < 0.5 ? -1 : 1; if (city(z) > 0.2 || trailDist(s * 6, z) < 4 || ringNear(z, 40)) continue; put(r() < 0.72 ? 'grass' : 'bush', s * (4.7 + r() * r() * 9), z, 0.6 + r() * 0.7, (r() - 0.5) * 0.4); }
     // Зблизька справжні дерева, а тінь кидає їхній легкий силует; далі 80 м той самий силует стає видимим деревом
     for (const k in L) { const solo = !this.trees[k + 'Far']; for (const [g, m] of this.trees[k].parts) { const q = this.inst(c, g, m, L[k], solo && k === 'bush'); if (!solo) { q.userData.full = true; q.receiveShadow = true; } }
       if (!solo) { const [g, m] = this.trees[k + 'Far'].parts[0], q = this.inst(c, g, m, L[k], true), n = q.count; q.computeBoundingSphere(); q.userData.ghost = true; q.onBeforeShadow = () => { q.count = n; }; q.onAfterShadow = q.onBeforeRender = () => { q.count = q.userData.seen ? n : 0; }; } }
@@ -265,13 +267,14 @@ export class World {
     }
     if (v > 0.5) { mesh(this.arm, this.mPlain, ...a, ya); mesh(this.lampHead, this.mLamp, ...a, ya, false); this.lamps.push({ c, x: a[0] - Math.cos(ya) * 1.75, y: a[1] + 6.5, z: a[2] + Math.sin(ya) * 1.75 }); }
     // Віхи зі світловідбивачами
-    if (v < 0.5) for (const pz2 of [z0 + 6, z0 + 26]) for (const s of [-1, 1]) { if (trailDist(s * 4.55, pz2) < 4.6) continue; const x = sideX(s * 4.55, pz2), y = height(x, pz2) - 0.1, ry = yaw(pz2); const t = (hash2(i, s + pz2) - 0.5) * 0.16; for (const [q, m] of [[this.post, this.mPlain], [this.reflector, s > 0 ? this.mReflW : this.mRefl]]) mesh(q, m, x, y, pz2, ry).rotation.z = t; }
+    if (v < 0.5) for (const pz2 of [z0 + 6, z0 + 26]) for (const s of [-1, 1]) { if (trailDist(s * 4.55, pz2) < 4.6 || ringNear(pz2, 30)) continue; const x = sideX(s * 4.55, pz2), y = height(x, pz2) - 0.1, ry = yaw(pz2); const t = (hash2(i, s + pz2) - 0.5) * 0.16; for (const [q, m] of [[this.post, this.mPlain], [this.reflector, s > 0 ? this.mReflW : this.mRefl]]) mesh(q, m, x, y, pz2, ry).rotation.z = t; }
     const sign = (geo, mat, u, z, h, back) => { const x = sideX(u, z), y = height(x, z), ry = yaw(z) + (back ? 0 : Math.PI); mesh(this.signPole, this.mPlain, x, y, z); const m = mesh(geo, mat, x, y + h, z, ry); m.position.add(new THREE.Vector3(Math.sin(ry) * 0.05, 0, Math.cos(ry) * 0.05)); c.obs.push([x, z, 0.06]); };
     this.gTri ??= new THREE.PlaneGeometry(0.95, 0.95); this.gName ??= new THREE.PlaneGeometry(1.7, 0.58);
     // Попередження перед крутим поворотом
     for (let z = z0 + 5; z < z0 + LEN; z += 5) { const k = curvature(z + 45), k0 = curvature(z + 40); if (Math.abs(k) > 0.0088 && Math.abs(k0) <= 0.0088 && village(z) < 0.2) sign(this.gTri, this.mSign[k > 0 ? 'left' : 'right'], -5.0, z, 2.35); }
     if (i % 17 === 9 && v < 0.2) sign(this.gTri, this.mSign.slip, -5.0, z0 + 31, 2.35);
     for (let z = z0; z < z0 + LEN; z += 1) if (village(z) > 0.15 && village(z - 1) <= 0.15) { const n = ((Math.round((z - 420) / VILLAGE_PERIOD) % NAMES.length) + NAMES.length) % NAMES.length; sign(this.gName, this.nameMat[n], -5.3, z, 2.2); }
+    if (ringNear(z0 + 20, 90)) this.ring.build(this, c, z0, sign);
     if (wild(z0 + 20) > 0) this.wilds.build(this, c, z0, r, sign);
     if (v < 0.35) return;
     // Паркани й дачі

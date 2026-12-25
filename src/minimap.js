@@ -1,6 +1,6 @@
 // Кругла мапа на бурштиновому дисплеї, як у бортового комп'ютера 90-х: грубі точки, один колір.
 // Обертається за машиною: куди їдеш, те вгорі.
-import { roadX, toWorldX, sideX, widen, wildC, wild, trailU, city, village, SUMMIT, WILD_PERIOD, CITY_Z, CITY_PERIOD } from './road.js';
+import { roadX, toWorldX, sideX, widen, wildC, wild, trailU, city, village, SUMMIT, WILD_PERIOD, ringC, ringXZ, CITY_Z, CITY_PERIOD } from './road.js';
 import { hash2 } from './noise.js';
 
 const N = 92, DOT = 3; // точок на бік і їхній розмір
@@ -28,7 +28,8 @@ export class MiniMap {
     }
     // будинки
     if (m < 5) for (let z = Math.ceil(z0 / 20) * 20; z < z1; z += 20) { const k = city(z), v = village(z); if (k < 0.5 && v < 0.6) continue; for (const e of [-1, 1]) { if (hash2(z, e) < 0.2) continue; const u = e * (k > 0.5 ? 17 : 18), a = P(toWorldX(u, z), z), r = (k > 0.5 ? 6 : 3) / m; for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) this.dot(a[0] + i, a[1] + j, 1); } }
-    path((z) => roadX(z), z0, z1, 3, m > 5 ? 0 : 1); if (m < 5) path((z) => (widen(z) > 1.5 ? toWorldX(4, z) : null), z0, z1, 3, 1), path((z) => (widen(z) > 1.5 ? toWorldX(-4, z) : null), z0, z1, 3, 1);
+    const RC = ringC(pz), rp = (a, r) => P(...ringXZ(Math.cos(a) * r, Math.sin(a) * r, RC)), near = Math.abs(pz - RC) < reach + 90; path((z) => (near && m < 5 && Math.abs(z - RC) < 11 ? null : roadX(z)), z0, z1, 3, m > 5 ? 0 : 1);
+    if (near) { for (let k = 0; k < 24; k++) { const a = rp(k * 0.2618, 14), b = rp((k + 1) * 0.2618, 14); this.line(a[0], a[1], b[0], b[1], 3, m > 5 ? 0 : 1); } for (const a of [0, Math.PI]) { const p = rp(a, 14), q = rp(a, 108); this.line(p[0], p[1], q[0], q[1], 3, m > 5 ? 0 : 1); } } if (m < 5) path((z) => (widen(z) > 1.5 ? toWorldX(4, z) : null), z0, z1, 3, 1), path((z) => (widen(z) > 1.5 ? toWorldX(-4, z) : null), z0, z1, 3, 1);
     if (t % 0.8 < 0.62) for (const o of cars) { const n = P(o.p[0], o.p[2]); this.dot(n[0], n[1], 4); this.dot(n[0] + 1, n[1], 4); this.dot(n[0], n[1] + 1, 4); this.dot(n[0] + 1, n[1] + 1, 4); }
     // куди їхати: значки тримаються краю мапи, поки місце далеко
     const mark = (k, u, z) => { if (Math.abs(z - pz) < (this.mode === 2 ? 1800 : 900)) { const n = P(sideX(u, z), z); this.icon(k, n[0], n[1]); } };

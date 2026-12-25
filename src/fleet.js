@@ -7,38 +7,56 @@ import { GRIME_GLSL } from './grime.js';
 export const FLEET = [
   { url: 'cars/bmw-m5-e28.lite.glb', len: 4.6, lamp: [0.61, 0.64, 2.15], rear: [0.62, 0.72, -2.25], share: 1 },
   { url: 'cars/audi-s4-b5.lite.glb', len: 4.5, lamp: [0.57, 0.62, 2.05], rear: [0.6, 0.78, -2.2], share: 1 },
+  { url: 'cars/bokaroo.lite.glb', len: 4.6, lamp: [0.67, 0.98, 2.0], rear: [0.65, 0.98, -2.2], share: 0.45, half: 0.94, mass: 1950 },
+  { url: 'cars/defender.lite.glb', len: 4.1, lamp: [0.545, 0.88, 1.75], rear: [0.76, 1.08, -1.9], share: 0.3, half: 0.92, mass: 1900 },
+  { url: 'cars/baz-etalon.lite.glb', len: 8.2, lamp: [0.83, 0.87, 4.1], rear: [1.0, 1.02, -4.15], share: 0.35, half: 1.14, mass: 7800, ax: 2.4, bus: true }, // їздить і стає на зупинках, на узбіччі не паркується
 ];
 export const PAINTS = [0x5b0f0d, 0x8b8a84, 0x14284a, 0x26361f, 0x0b0c0f, 0x9a8f74, 0x3a3f47, 0x6d5a1e, 0x4a1420].map((c) => new THREE.Color(c));
+export const PARK = [0, 1, 0, 1, 2, 0, 1, 3]; // хто стоїть попід будинками й наскільки часто
 const MAX = [26, 60];
 
-function material(env) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.1, envMap: env, envMapIntensity: 3.2 });
+// map — текстура з готовим виглядом (автобус): у її прозорості позначено шибки
+function material(env, map = null) {
+  const m = new THREE.MeshStandardMaterial({ map, vertexColors: !map, roughness: 0.45, metalness: 0.1, envMap: env, envMapIntensity: 3.2 });
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute float _kind; attribute vec4 aI; attribute vec3 aC; varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn;`)
-      .replace('#include <begin_vertex>', `vec3 transformed = position; vK = _kind; vI = aI; vC2 = aC; vMp = position; vMn = normal;
+      attribute float _kind; attribute vec4 aI; attribute vec3 aC; attribute vec4 aWh; attribute vec2 aW; varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn;`)
+      .replace('#include <beginnormal_vertex>', `mat3 wM = mat3(1.0); // колесо: спершу обертання довкола осі, потім поворот керованих
+      if (aWh.w > 0.5) { float a = aW.x, b = aWh.w < 1.5 ? aW.y : 0.0, ca = cos(a), sa = sin(a), cb = cos(b), sb = sin(b); wM = mat3(cb, 0.0, -sb, 0.0, 1.0, 0.0, sb, 0.0, cb) * mat3(1.0, 0.0, 0.0, 0.0, ca, sa, 0.0, -sa, ca); }
+      vec3 objectNormal = wM * normal;`)
+      .replace('#include <begin_vertex>', `vec3 transformed = wM * (position - aWh.xyz) + aWh.xyz; vK = _kind - 10.0 * step(9.5, _kind); vI = aI; vC2 = aC; vMp = position; vMn = normal;
       transformed.y += max(0.0, aI.x - 0.55) * 0.2 * smoothstep(0.55, 0.95, normal.y) * step(0.6, position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn; vec2 gr;` + GRIME_GLSL)
       .replace('#include <color_fragment>', `#include <color_fragment>
       float k1 = 1.0 - step(0.5, abs(vK - 1.0)), k2 = 1.0 - step(0.5, abs(vK - 2.0)), k3 = 1.0 - step(0.5, abs(vK - 3.0)), k4 = 1.0 - step(0.5, abs(vK - 4.0)), k5 = 1.0 - step(0.5, abs(vK - 5.0));
-      diffuseColor.rgb = mix(diffuseColor.rgb, vC2, k1); gr = grime(vMp, normalize(vMn), vI.x, vI.y) * vec2(1.0, 1.0 - 0.6 * k2); diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
+      ${map ? 'k2 = 1.0 - step(0.75, diffuseColor.a); diffuseColor.a = 1.0; vec3 room = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.35 * k2;' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vC2, k1);'} gr = grime(vMp, normalize(vMn), vI.x, vI.y) * vec2(1.0, 1.0 - 0.6 * k2); diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.75, 0.3, k1), 0.07, k2), 0.22, k3); roughnessFactor = mix(roughnessFactor, 0.9, max(gr.x, gr.y));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = k3 * 0.85 * (1.0 - max(gr.x, gr.y));')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (k4 * vI.w * vec3(9.0, 6.0, 3.0) + k5 * vec3(1.0, 0.03, 0.01) * vI.z) * (1.0 - 0.5 * gr.y);');
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (k4 * vI.w * vec3(9.0, 6.0, 3.0) + k5 * vec3(1.0, 0.03, 0.01) * vI.z) * (1.0 - 0.5 * gr.y);' + (map ? ' totalEmissiveRadiance += k2 * vI.w * (0.05 + room * 0.9) * vec3(1.0, 0.72, 0.4) * (1.0 - gr.x);' : ''));
+
   };
   return m;
 }
+// Центри чотирьох коліс: кожна вершина колеса знає, довкола чого їй крутитися
+function wheels({ position: P, _kind: K }) {
+  const n = P.count, A = new Float32Array(n * 4), B = {}, key = (i) => (P.getZ(i) > 0 ? 0 : 2) + (P.getX(i) > 0 ? 0 : 1); let r = 0;
+  for (let i = 0; i < n; i++) if (K.getX(i) > 9.5) { const b = B[key(i)] ??= [9, -9, 9, -9, 9, -9]; [P.getX(i), P.getY(i), P.getZ(i)].forEach((v, q) => { b[q * 2] = Math.min(b[q * 2], v); b[q * 2 + 1] = Math.max(b[q * 2 + 1], v); }); }
+  for (let i = 0; i < n; i++) if (K.getX(i) > 9.5) { const k = key(i), b = B[k]; A.set([(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2, k < 2 ? 1 : 2], i * 4); r = (b[3] - b[2]) / 2; }
+  return { attr: new THREE.BufferAttribute(A, 4), r };
+}
 export class Fleet {
-  constructor(scene, env) { this.scene = scene; this.mat = material(env); this.kinds = FLEET.map(() => null); this.n = []; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); }
+  constructor(scene, env) { this.scene = scene; this.env = env; this.mat = material(env); this.kinds = FLEET.map(() => null); this.n = []; this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); }
   async load() {
     await Promise.all(FLEET.map(async (f, i) => {
-      const g = await loadModel(f.url).catch((e) => { console.warn(e); return null; }); if (!g) return; const lod = {};
-      g.scene.updateMatrixWorld(true); g.scene.traverse((o) => { if (o.isMesh) lod[/far/.test(o.name + (o.parent?.name ?? '')) ? 'far' : 'near'] = o.geometry; });
+      const g = await loadModel(f.url).catch((e) => { console.warn(e); return null; }); if (!g) return; const lod = {}; let mt = this.mat;
+      g.scene.updateMatrixWorld(true); g.scene.traverse((o) => { if (o.isMesh) lod[/far/.test(o.name + (o.parent?.name ?? '')) ? 'far' : 'near'] = o.geometry, o.material.map && mt === this.mat && (mt = material(this.env, o.material.map)); });
       this.kinds[i] = ['near', 'far'].map((k, j) => {
         const geo = new THREE.InstancedBufferGeometry(); for (const a in lod[k].attributes) geo.setAttribute(a, lod[k].attributes[a]); geo.setIndex(lod[k].index);
+        { const w = wheels(geo.attributes); geo.setAttribute('aWh', w.attr); f.r = w.r || f.r; }
+        const aW = new THREE.InstancedBufferAttribute(new Float32Array(MAX[j] * 2), 2); aW.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aW', aW);
         const aI = new THREE.InstancedBufferAttribute(new Float32Array(MAX[j] * 4), 4), aC = new THREE.InstancedBufferAttribute(new Float32Array(MAX[j] * 3), 3); aI.setUsage(THREE.DynamicDrawUsage); aC.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aI', aI); geo.setAttribute('aC', aC);
-        const m = new THREE.InstancedMesh(geo, this.mat, MAX[j]); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = j === 0; m.receiveShadow = false; m.count = 0; this.scene.add(m); return m;
+        const m = new THREE.InstancedMesh(geo, mt, MAX[j]); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.castShadow = j === 0; m.receiveShadow = false; m.count = 0; this.scene.add(m); return m;
       });
     }));
   }
@@ -47,9 +65,9 @@ export class Fleet {
   add(o) {
     const K = this.kinds[o.kind]; if (!K) return; const d = Math.hypot(o.p[0] - this.cam.x, o.p[2] - this.cam.z); if (d > 170) return; let j = d < 28 ? 0 : 1; if (K[j].userData.n >= MAX[j]) j = 1; const m = K[j], n = m.userData.n; if (n >= MAX[j]) return; m.userData.n++;
     m.setMatrixAt(n, this.m.compose(this.v.set(o.p[0], o.p[1], o.p[2]), this.q.setFromEuler(this.e.set(o.pit ?? 0, o.yaw, o.rol ?? 0, 'YXZ')), this.one));
-    const g = m.geometry.attributes; g.aI.setXYZW(n, o.snow ?? 0.5, o.dirt ?? 0.5, o.brake ?? 0.1, o.lit ? 1 : 0); g.aC.setXYZ(n, o.color.r, o.color.g, o.color.b);
+    const g = m.geometry.attributes; g.aI.setXYZW(n, o.snow ?? 0.5, o.dirt ?? 0.5, o.brake ?? 0.1, o.lit ? 1 : 0); g.aC.setXYZ(n, o.color.r, o.color.g, o.color.b); g.aW.setXY(n, o.roll ?? 0, o.st ?? 0);
   }
-  end() { for (const k of this.kinds) if (k) for (const m of k) { m.count = m.userData.n; if (!m.count) continue; m.instanceMatrix.needsUpdate = m.geometry.attributes.aI.needsUpdate = m.geometry.attributes.aC.needsUpdate = true; } }
+  end() { for (const k of this.kinds) if (k) for (const m of k) { m.count = m.userData.n; if (!m.count) continue; m.instanceMatrix.needsUpdate = m.geometry.attributes.aW.needsUpdate = m.geometry.attributes.aI.needsUpdate = m.geometry.attributes.aC.needsUpdate = true; } }
 }
 
 // Світні точки: чужі фари й стопи, ліхтарі, багаття, вогник на щоглі. Усі одним викликом

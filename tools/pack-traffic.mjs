@@ -1,6 +1,6 @@
 // Робить із моделі гравця дві полегшені: для машин у потоці й припаркованих. node pack-traffic.mjs вхід.glb вихід.glb
 // Потрібно: npm i @gltf-transform/core @gltf-transform/extensions meshoptimizer sharp
-// Колір кожної вершини береться з текстури, вид поверхні лягає в атрибут _KIND: 0 матове, 1 фарба, 2 скло, 3 хром, 4 фара, 5 задній ліхтар.
+// Колір кожної вершини береться з текстури, вид поверхні лягає в атрибут _KIND: 0 матове, 1 фарба, 2 скло, 3 хром, 4 фара, 5 задній ліхтар; +10 — деталь колеса, вона крутиться.
 import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptSimplifier as S } from 'meshoptimizer';
@@ -8,19 +8,19 @@ import sharp from 'sharp';
 const [, , src, dst] = process.argv, ERR = +(process.env.ERR ?? 0.0015), FAR = +(process.env.FAR ?? 5.7), PAINT = +(process.env.PAINT ?? 0.13), NW = +(process.env.NW ?? 0.02), // похибка у частках довжини машини
   io = new NodeIO().registerExtensions(ALL_EXTENSIONS), doc = await io.read(src); await S.ready;
 const EXT = /lod0|cockpit_(hood|mirror|glass)|wheel_/i, SKIP = /undercarriage|_misc|rotor|caliper|frame|interior|defrost|steering|exhaust|emblem|badge|stitching|trunk_(black|chrome)/i, tex = new Map(), groups = {};
-const kindOf = (n) => (/window|mirror/.test(n) ? 2 : /head_light/.test(n) ? 4 : /tail_light|glass_red|lights_glass/.test(n) ? 5 : /^body/.test(n) ? 1 : /chrome|reflector|rim|^material/.test(n) ? 3 : 0);
+const kindOf = (n) => (/window|mirror/.test(n) ? 2 : /head_light/.test(n) ? 4 : /tail_light|glass_red|lights_glass/.test(n) ? 5 : /^body/.test(n) ? 1 : /chrome|reflector|(^|_)rim|^material|trim_steel/.test(n) ? 3 : 0);
 for (const node of doc.getRoot().listNodes()) {
   const mesh = node.getMesh(); if (!mesh) continue; const nm = node.getName() + ' ' + (node.getParentNode()?.getName() ?? ''); if (!EXT.test(nm) || SKIP.test(nm)) continue; const M = node.getWorldMatrix();
   for (const p of mesh.listPrimitives()) {
     const m = p.getMaterial(), n = m?.getName() ?? '', k = kindOf(n); if (/^glass$|glass_clear|glass_amber|bottom/.test(n)) continue;
     const P = p.getAttribute('POSITION'), N = p.getAttribute('NORMAL'), U = p.getAttribute('TEXCOORD_0'), I = p.getIndices(), f = m?.getBaseColorFactor() ?? [1, 1, 1, 1], t = m?.getBaseColorTexture(); let img = null;
     if (t) { if (!tex.has(t)) tex.set(t, await sharp(Buffer.from(t.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true })); img = tex.get(t); }
-    const g = groups[k] ??= { pos: [], nor: [], col: [], idx: [] }, base = g.pos.length / 3, v = [0, 0, 0], q = [0, 0, 0], u = [0, 0];
+    const g = groups[k + (/wheel_/i.test(nm) ? 10 : 0)] ??= { pos: [], nor: [], col: [], idx: [] }, base = g.pos.length / 3, v = [0, 0, 0], q = [0, 0, 0], u = [0, 0];
     for (let i = 0; i < P.getCount(); i++) {
       P.getElement(i, v); N.getElement(i, q); g.pos.push(M[0] * v[0] + M[4] * v[1] + M[8] * v[2] + M[12], M[1] * v[0] + M[5] * v[1] + M[9] * v[2] + M[13], M[2] * v[0] + M[6] * v[1] + M[10] * v[2] + M[14]);
       const w = [M[0] * q[0] + M[4] * q[1] + M[8] * q[2], M[1] * q[0] + M[5] * q[1] + M[9] * q[2], M[2] * q[0] + M[6] * q[1] + M[10] * q[2]], l = 1 / (Math.hypot(...w) || 1); g.nor.push(...w.map((x) => x * l));
       let c = f.slice(0, 3); if (img && U) { U.getElement(i, u); const { width: W, height: H, channels: C } = img.info, x = Math.min(W - 1, Math.floor((u[0] - Math.floor(u[0])) * W)), y = Math.min(H - 1, Math.floor((u[1] - Math.floor(u[1])) * H)), o = (y * W + x) * C; c = c.map((a, j) => a * Math.pow(img.data[o + Math.min(j, C - 1)] / 255, 2.2)); }
-      if (n === 'tire') c = [0.018, 0.018, 0.02]; if (k === 1) c = [1, 1, 1]; if (k === 2) c = [0.01, 0.013, 0.017]; if (k === 3) c = [0.42, 0.43, 0.45]; g.col.push(...c);
+      if (n === 'tire' && !/bokaroo/.test(src)) c = [0.018, 0.018, 0.02]; if (k === 1) c = [1, 1, 1]; if (k === 2) c = [0.01, 0.013, 0.017]; if (k === 3) c = [0.42, 0.43, 0.45]; g.col.push(...c);
     }
     for (let i = 0, c = I ? I.getCount() : P.getCount(); i < c; i++) g.idx.push(base + (I ? I.getScalar(i) : i));
   }

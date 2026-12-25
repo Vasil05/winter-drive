@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL } from './grime.js';
-import { makeJeep } from './jeep.js';
+import { fitJeep } from './jeep.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
@@ -15,11 +15,14 @@ export const MODELS = {
   audi: { url: 'cars/audi-s4-b5.glb', drop: /lod0_body_plastic2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.10, 0.05],
     lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], glass: { y0: 0.82, y1: 1.14, w0: 0.65, w1: 0.545 }, wipers: [[-0.50, 0.56], [0.10, 0.52]],
     speed: curve([[0, 0], [257, 265]]), tach: curve([[0, 0], [1, 28], [7, 242]]) },
-  jeep: { url: 'cars/jeep.glb', build: makeJeep, drop: /$^/, eye: [0.35, 1.4, -0.2], pitch: -0.10, glow: [0.55, 0.95, 0.5],
-    lamps: [0.63, 0.84, 1.98], tail: [0, 0.45, -2.7], glass: { y0: 1.15, y1: 1.71, w0: 0.69, w1: 0.69 }, wipers: [[-0.60, 0.48], [0.06, 0.48]],
+  // У джипів нуль на шкалі вниз-ліворуч, а стрілка намальована вгору: звідси turnFrom
+  defender: { url: 'cars/defender.glb', fit: fitJeep, drop: /$^/, eye: [0.42, 1.605, -0.66], pitch: -0.10, glow: [0.55, 0.95, 0.5], turnFrom: -125,
+    lamps: [0.545, 0.89, 1.42], tail: [0, 0.6, -3.1], glass: { y0: 1.41, y1: 1.77, w0: 0.69, w1: 0.67 }, wipers: [[-0.62, 0.36], [-0.02, 0.36]],
+    speed: curve([[0, 0], [140, 250]]), tach: curve([[0, 0], [6, 240]]) },
+  bokaroo: { url: 'cars/bokaroo.glb', fit: fitJeep, drop: /$^/, eye: [0.385, 1.5, -0.24], pitch: -0.10, glow: [0.35, 0.8, 1.0], turnFrom: -125,
+    lamps: [0.67, 1.01, 2.12], tail: [0, 0.6, -2.9], glass: { y0: 1.36, y1: 1.77, w0: 0.71, w1: 0.66 }, wipers: [[-0.6, 0.4], [0.02, 0.4]],
     speed: curve([[0, 0], [140, 250]]), tach: curve([[0, 0], [6, 240]]) },
 };
-MODELS.jeep.turnFrom = -125; // нуль на шкалах джипа вниз-ліворуч, а стрілка намальована вгору
 const loader = new GLTFLoader(), cache = {};
 // Деякі хостинги не віддають .glb: тоді беремо ту саму модель текстом (base64) з .glb.json
 async function fetchModel(url) {
@@ -88,7 +91,7 @@ export class Car {
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
-    const C = MODELS[key], gltf = C.build ? C.build() : await load(C.url); if (this.model) this.model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }), this.mount.remove(this.model);
+    const C = MODELS[key], file = await load(C.url), gltf = C.fit ? C.fit(key, file) : file; if (this.model) this.model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }), this.mount.remove(this.model);
     const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.mats = {}; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
     gltf.scene.updateMatrixWorld(true);
     const stat = {}, wheel = [0, 1, 2, 3].map(() => ({ spin: {}, fix: {} })), dyn = { steer: {}, speed: {}, tach: {} }, tyre = [], put = (o, m, g) => (o[m.name] ??= { m, l: [] }).l.push(g);
@@ -125,7 +128,7 @@ export class Car {
   }
   mat(src) {
     const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, m = new THREE.MeshStandardMaterial({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
-    if (/^(body|body_2|plastic2|rubber_trim|bottom|tire|rim|material|material_48|outer_rim|inner_rim|tail_light_lod0|lights_glass|detail_glass_red|head_light)$/.test(n)) this.soil(m, /tire|rim|material/.test(n));
+    if (/^(body|body_2|plastic2|rubber_trim|bottom|tire|rim|material|material_48|outer_rim|inner_rim|tail_light_lod0|lights_glass|detail_glass_red|head_light|trim_\w+|lens_\w+|plate)$/.test(n)) this.soil(m, /tire|^(outer_|inner_)?rim$|material/.test(n));
     if (m.map) m.map.anisotropy = 8;
     const glow = (k, c = C.glow) => { m.emissive.setRGB(...c); m.emissiveMap = m.map; m.emissiveIntensity = k; };
     if (/^(window|glass)$/.test(n)) { m.color.setRGB(0.01, 0.012, 0.014); m.opacity = 0.16; m.roughness = 0.05; }
@@ -136,7 +139,7 @@ export class Car {
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
     if (n === 'head_light') { m.emissive.setRGB(1, 0.72, 0.36); m.emissiveMap = null; m.emissiveIntensity = 9; this.mHead = m; }
     if (n === 'tail_light_lod0') { m.emissive.setRGB(1, 0.03, 0.01); m.emissiveIntensity = 2; this.mTail = m; }
-    if (n === 'detail_glass_red' || n === 'lights_glass') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
+    if (n === 'detail_glass_red' || n === 'lights_glass' || n === 'lens_red') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
     if (n === 'reverse_light_lod0') { m.emissive.setRGB(1, 0.9, 0.75); m.emissiveIntensity = 0; this.mRev = m; }
     if (/chrome|metal/.test(n)) m.envMapIntensity = 0.55; if (/cloth|headliner|mottled|leather|plastic|rubber|solid/.test(n)) m.envMapIntensity = 0.45;
     return this.mats[n] = m;

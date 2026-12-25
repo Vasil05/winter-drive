@@ -1,1 +1,1 @@
-{ "name": "winter-drive", "private": true, "type": "module", "scripts": { "test": "node tools/test-physics.mjs && node tools/test-jeep.mjs" } }
+{ "name": "winter-drive", "private": true, "type": "module", "scripts": { "test": "node tools/test-physics.mjs && node tools/test-jeep.mjs && node tools/test-crash.mjs" } }

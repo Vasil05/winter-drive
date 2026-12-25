@@ -37,7 +37,7 @@ export class Sound {
     this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
     await this.engine(this.car ?? 'bmw');
   }
-  async engine(name) { const car = name === 'jeep' ? 'bmw' : name; // набір петель під обрану машину
+  async engine(name) { const car = name === 'defender' || name === 'bokaroo' ? 'bmw' : name; // набір петель під обрану машину
     this.car = car; if (!this.buf[car + '-1']) await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`${car}-${k}`] = await fetchBuf(this.c, `${car}-${k}`).catch(() => null); }));
     if (this.car !== car || this.eng.car === car) return; this.eng.l?.forEach((x) => x?.s.stop()); this.eng = { car, l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`${car}-${k}`, this.engSum)) };
   }
@@ -73,6 +73,7 @@ export class Sound {
     if (v.plow > 1.1 && !this.bank) { this.bank = true; this.hit('thump', clamp(v.plow * 0.45, 0.3, 1.3), 0.6, this.out); } else if (v.plow < 0.3) this.bank = false;
   }
   // Зустрічна машина: двигун і шурхіт коліс із боку, з ефектом Доплера
+  crash(v) { const h = clamp(v / 9, 0.1, 0.9); this.hit('hit-' + (1 + Math.floor(Math.random() * 4)), h, 0.8 + Math.random() * 0.3, this.cab); this.hit('thump', h, 0.7, this.cab); } // хтось ударив когось поруч
   traffic(d, side, closing, horn) {
     if (!this.buf['bmw-2']) return; const C = this.c, t = C.currentTime;
     if (!this.tr) { const pan = C.createStereoPanner(); pan.connect(this.cab); this.tr = { pan, e: this.loop('bmw-3', pan), r: this.loop('snow-plow', pan), h: this.loop('horn', pan) }; }

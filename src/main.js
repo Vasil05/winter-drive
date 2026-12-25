@@ -106,7 +106,7 @@ async function boot() {
   const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
   const intro = (route) => { // вітальні титри: раз на запуск сторінки
     S.intro = true; S.seen = placeAt(veh.p[2]); const where = [['Рівненська область. Село Мости.'], ['Рівненська область. Місто Рівне.'], ['Рівненська область. Траса на Рівне.'], ['Рівненська область. Село Мости.']][route] ?? ['Рівненська область.'];
-    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, { t: '1990', k: 'year' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
+    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, { t: '90-х', k: 'year' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
   };
   const titles = new Titles($('titles'), () => { if (sound && !sound.muted && S.playing) typeTick(sound.c, sound.out); });
   // Де ми зараз: назва, коли в'їжджаємо в село чи місто
@@ -215,7 +215,7 @@ async function boot() {
     if (veh.U[1] < 0.2 && S.tour) toRoad();
     if (Math.abs(roadU(veh.p[0], veh.p[2])) > edge(veh.p[2]) || veh.p[2] < 20) { toRoad(); toast('Далі непролазні хащі, повертаємо'); }
     if (veh.jump) { const j = veh.jump; veh.jump = null; if (S.playing && j.d > 2.5) { const best = +store.get('jump', 0), rec = j.d > best; if (rec) store.set('jump', j.d.toFixed(1)); toast(`Стрибок ${j.d.toFixed(1).replace('.', ',')} м${rec ? ', рекорд!' : ''}`); } }
-    if (S.playing && S.intro && !$('titles').className) { const n = placeAt(veh.p[2]); if (n !== S.seen) { S.seen = n; if (n) titles.show([{ t: n, k: 'big' }, { t: n === 'Рівне' ? 'Обласний центр, 1990' : 'Село, Рівненська область', k: 'place' }], { hold: 2200, cps: 18 }); } }
+    if (S.playing && S.intro && !$('titles').className) { const n = placeAt(veh.p[2]); if (n !== S.seen) { S.seen = n; if (n) titles.show([{ t: n, k: 'big' }, { t: n === 'Рівне' ? 'Обласний центр, 90-ті' : 'Село, Рівненська область', k: 'place' }], { hold: 2200, cps: 18 }); } }
     world.update(veh.p[2], false, veh.F[2]); if ((S.treads += dt) > 0.045) { S.treads = 0; if (Math.abs(veh.speed) > 0.1) world.imprint(veh.p[0], veh.p[2]); S.turn = (S.turn ?? 0) + 1; const L = traffic.cars.filter((c) => c.trod && Math.abs(c.z - veh.p[2]) < 60); if (L.length) { const c = L[S.turn % L.length]; c.trod = false; world.imprint(c.p[0], c.p[2], 2.6); } }
     if ((S.old = (S.old ?? 0) + dt) > 20) { S.old = 0; forget(veh.p[2]); }
     if (S.playing || S.warm) traffic.update(dt, veh, head.on && head.isHigh, sound, performance.now() / 1000 % 1000);

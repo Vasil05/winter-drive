@@ -36,12 +36,13 @@
   <div class="push" id="push"></div>
   <section id="pKeys" class="paper-in" hidden><dl>
     <div><dt>W A S D</dt><dd>газ, гальмо, кермо (або стрілки)</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div>
-    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
+    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>3</dt><dd>мапа: поруч, здалеку, сховати</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
     <div><dt>F</dt><dd>ближнє / дальнє</dd></div><div><dt>Z X</dt><dd>фари нижче / вище</dd></div><div><dt>J</dt><dd>протитуманки</dd></div><div><dt>H</dt><dd>вимкнути фари</dd></div><div><dt>V</dt><dd>двірники</dd></div><div><dt>I</dt><dd>світло в салоні</dd></div>
     <div><dt>B</dt><dd>музика</dd></div><div><dt>, .</dt><dd>попередня / наступна пісня</dd></div><div><dt>N</dt><dd>звук</dd></div><div><dt>Y</dt><dd>сигнал</dd></div>
-    <div><dt>K</dt><dd>погода</dd></div><div><dt>L</dt><dd>світліша ніч</dd></div><div><dt>G</dt><dd>машина їде сама</dd></div><div><dt>T</dt><dd>протибуксувальна</dd></div><div><dt>M</dt><dd>ручна коробка (E, Q)</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
+    <div><dt>K</dt><dd>погода</dd></div><div><dt>L</dt><dd>світліша ніч</dd></div><div><dt>G</dt><dd>машина їде сама</dd></div><div><dt>T</dt><dd>протибуксувальна</dd></div><div><dt>M</dt><dd>ручна коробка (E, Q)</dd></div><div><dt>U</dt><dd>лебідка (джип)</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
    </dl>
    <p><b>Застряг у заметі?</b> Розгойдуй: S, потім W, і так кілька разів. З кожним ходом сніг утрамбовується, і машина виїжджає.</p>
+   <p><b>Бездоріжжя:</b> обери «Горами» на крутилці маршруту. З широкої траси ліворуч з'їзд на Лису гору, праворуч до озера. Джип проїде всюди, а легковик на підйомі сяде.</p>
    <p><b>Вільна камера:</b> W A S D летіти, E вгору, Q вниз, Shift швидше, миша дивитися. Машиною тоді кермують стрілки.</p>
    <p>Геймпад теж працює. Музика лишається у твоєму браузері; файли можна просто перетягнути на гру.</p></section>
   <section id="pAuth" class="paper-in" hidden>
@@ -51,9 +52,10 @@
  </div>
 </main>
 <div id="hud"><div id="kVol2" class="mini"></div><div class="lcd"><div class="sp"><span id="speed">0</span><small>км/год</small></div><div class="st"><span id="gear">D</span><span id="now"></span></div></div><button data-act="Digit1"><b>1</b>Меню</button><button data-act="Digit2" class="fs"><b>2</b>Екран</button></div>
+<div id="mapBox" hidden><div class="lcd"><canvas id="map" aria-label="Мапа місцевості"></canvas></div><button data-act="Digit3"><b>3</b>Мапа</button></div>
 <div id="dropHint">Кидай сюди, заграє в магнітолі</div>
 <div id="toast" role="status"></div>
-<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
+<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="Digit3">Мапа</button><button data-act="KeyU" class="off4">Лебідка</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

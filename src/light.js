@@ -15,33 +15,39 @@ function beam(high, fog) {
   const d = new Uint16Array(N * N * 4), T = Math.tan(CONE), H = THREE.DataUtils.toHalfFloat;
   for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     const x = Math.atan(((i + 0.5) / N * 2 - 1) * T) * 57.3, y = Math.atan(((j + 0.5) / N * 2 - 1) * T) * 57.3; // градуси: вправо, вгору
-    const cut = -0.75 + (x > 0 ? Math.min(x * 0.27, 1.7) : 0); // права обочина освітлена далі
+    const cut = -0.55 + (x > 0 ? Math.min(x * 0.27, 1.7) : 0); // права обочина освітлена далі
     const below = 1 - smooth(cut - 0.35, cut + 0.45, y);
     const down = cut - y;
     const spread = Math.exp(-Math.pow(Math.abs(x) / 25, 2.4));
-    let v = below * (0.62 * Math.exp(-((x - 2) ** 2) / 130) * Math.exp(-down / 2.1) + 0.26 * spread * Math.exp(-down / 3.4) + 0.02 * spread * Math.exp(-down / 10));
+    // Біля бампера дорога близько, тож туди світла треба зовсім мало, а далеко багато: інакше пляма під носом сліпить, а траси не видно
+    let v = below * (1.0 * Math.exp(-((x - 1.0) ** 2) / 260) * Math.exp(-down / 0.95) + 0.42 * spread * Math.exp(-down / 1.6) + 0.03 * spread * Math.exp(-down / 5));
     v += 0.015 * Math.exp(-(x * x) / 700) * Math.exp(-Math.max(0, y) / 13); // розсіяне світло над межею
-    if (high) v = v * 0.75 + 0.8 * Math.exp(-(x * x) / 40 - (y - 0.3) ** 2 / 10) + 0.12 * Math.exp(-(x * x) / 260 - (y * y) / 60);
+    if (high) v = v * 0.8 + 0.85 * Math.exp(-(x * x) / 75 - (y - 0.5) ** 2 / (y > 0.5 ? 9 : 2.6)) + 0.14 * Math.exp(-(x * x) / 420 - (y - 1) ** 2 / 30);
     // протитуманні: низько, широко, під завісою снігу
     if (fog) v += 0.3 * Math.exp(-Math.pow(Math.abs(x) / 33, 4)) * (1 - smooth(-2.6, -1.7, y)) * Math.exp(-(-2 - y) / 6.5);
     // скло фари дає вертикальні смуги
     v *= 1 + 0.09 * Math.sin(x * 2.3) + 0.06 * Math.sin(x * 5.1 + 1);
-    v *= 1 - smooth(0.5, 0.98, Math.hypot(i / N * 2 - 1, j / N * 2 - 1));
+    v *= 1 - 0.86 * smooth(5, 21, down); // перед самим капотом м'яко гасне, без різкого краю плями
+    v *= 1 - smooth(0.4, 0.98, Math.hypot(i / N * 2 - 1, j / N * 2 - 1));
     const k = (j * N + i) * 4; d[k] = d[k + 1] = d[k + 2] = H(Math.max(0, v)); d[k + 3] = H(1);
   }
   const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
 export const HEAD = { // спільні uniform-и
-  uHeadM: { value: new THREE.Matrix4() }, uHeadP: { value: new THREE.Vector3() }, uHeadC: { value: new THREE.Vector3() }, uCookie: { value: null },
+  uHeadM: { value: new THREE.Matrix4() }, uHeadP: { value: new THREE.Vector3() }, uHeadC: { value: new THREE.Vector3() }, uHeadS: { value: new THREE.Vector3() }, uCookie: { value: null },
 };
 export const HEAD_GLSL = /* glsl */`
-uniform mat4 uHeadM; uniform vec3 uHeadP; uniform vec3 uHeadC; uniform sampler2D uCookie;
-vec3 headlight(vec3 p){
+uniform mat4 uHeadM; uniform vec3 uHeadP; uniform vec3 uHeadC; uniform vec3 uHeadS; uniform sampler2D uCookie;
+// uHeadS — від середини до правої фари: кожна фара світить зі свого місця
+vec3 headOne(vec3 p, float soft, float cap){
   vec4 q = uHeadM * vec4(p, 1.0); if (q.w < 0.05) return vec3(0.0);
   vec2 uv = q.xy / q.w; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
-  vec3 d = p - uHeadP; return uHeadC * textureLod(uCookie, uv, 0.0).r / max(dot(d, d), 0.6);
+  vec3 d = p - uHeadP; return uHeadC * 0.5 * min(textureLod(uCookie, uv, 0.0).r, cap) / (dot(d, d) + soft);
 }
+vec3 headlight(vec3 p){ return headOne(p - uHeadS, 0.6, 9.0) + headOne(p + uHeadS, 0.6, 9.0); }
+// Світло в повітрі: м'якше біля самої фари й без сліпучої середини, щоб крізь нього було видно дорогу
+vec3 headAir(vec3 p){ return headOne(p - uHeadS, 6.0, 0.085) + headOne(p + uHeadS, 6.0, 0.085); }
 // Світло, розсіяне снігом і повітрям навколо пучка: підсвічує сніжинки над межею фар
 float halo(vec3 p){ vec4 q = uHeadM * vec4(p, 1.0); if (q.w < 0.05) return 0.0; vec2 a = q.xy / q.w * 2.0 - 1.0; a.y -= 0.1; return exp(-a.x * a.x * 2.6 - a.y * a.y * 3.6); }`;
 const STEP = 0.066, LEVELS = [-4, 5]; // один крок коректора ≈ 0.38°
@@ -66,10 +72,11 @@ export class Headlights {
   update(t, dt = 1 / 60) {
     this.tilt += (this.level * STEP - this.tilt) * Math.min(1, dt * 5); if (this.pos) for (const l of this.lamps) l.target.position.y = this.pos[1] + this.tilt; // моторчики коректора
     for (const l of this.lamps) l.target.updateMatrixWorld();
-    const I = this.on ? 9000 * (1 + 0.012 * Math.sin(t * 31)) : 0;
+    const I = this.on ? 15000 * (1 + 0.012 * Math.sin(t * 31)) : 0;
     const l = this.lamps[0], m = this.lamps[1];
     for (const k of this.lamps) k.intensity = I;
     const p = HEAD.uHeadP.value.setFromMatrixPosition(l.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)).multiplyScalar(0.5);
+    HEAD.uHeadS.value.setFromMatrixPosition(l.matrixWorld).sub(p);
     const tg = new THREE.Vector3().setFromMatrixPosition(l.target.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.target.matrixWorld)).multiplyScalar(0.5);
     const cam = this.cam ??= new THREE.PerspectiveCamera(CONE * 2 * 57.29578, 1, 0.5, 130);
     cam.position.copy(p); cam.lookAt(tg); cam.updateMatrixWorld();

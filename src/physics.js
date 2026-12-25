@@ -22,6 +22,16 @@ export const CARS = {
     gears: [-3.2, 0, 3.5, 1.89, 1.32, 1.03, 0.79, 0.67], final: 3.89, redline: 6800, engI: 0.22,
     brake: 2900, brakeBias: 0.66, lsdPre: 25, lsdK: 0.1, cdA: 0.66, turbo: true, centrePre: 90, centreK: 0.45,
   },
+  // Джип: рамний позашляховик 90-х. Довгоходова м'яка підвіска (strut, arb), високий кліренс (clear), зубаті шини (grip, float),
+  // блокування диференціалів і стабілізація (esp). Повільніший, зате лізе всюди й майже не зривається в занос.
+  jeep: {
+    name: 'Джип 4×4', drive: 'awd', offroad: true, mass: 1880, inertia: [3000, 3300, 1050],
+    a: 1.24, b: 1.30, track: 1.56, cg: 0.63, r: 0.39, strut: 0.29, clear: 0.33, half: [0.9, 2.05],
+    kF: 23500, kR: 23500, cF: 3300, cR: 3300, arbF: 5200, arbR: 2600,
+    torque: [[600, 250], [1200, 350], [1900, 410], [3000, 400], [3800, 340], [4500, 240], [4900, 0]],
+    gears: [-4.1, 0, 4.2, 2.45, 1.5, 1.05], final: 4.1, redline: 4600, shiftUp: 0.66, engI: 0.32,
+    brake: 3600, brakeBias: 0.62, lsdPre: 260, lsdK: 0.7, cdA: 1.35, centrePre: 500, centreK: 0.7, grip: 1.42, float: 0.42, esp: 1, top: 29,
+  },
 };
 const G = 9.81;
 const S1 = {}, S2 = {};
@@ -39,18 +49,18 @@ export class Vehicle {
     const L = spec.a + spec.b, t = spec.track / 2, W = spec.mass * G;
     this.wheels = [[t, spec.a, 1], [-t, spec.a, 1], [t, -spec.b, 0], [-t, -spec.b, 0]].map(([x, z, front]) => {
       const load = W * (front ? spec.b : spec.a) / L / 2, k = front ? spec.kF : spec.kR;
-      return { x, z, front: !!front, k, c: front ? spec.cF : spec.cR, L0: 0.2 + load / k, load0: load, comp: load / k, w: 0, rot: 0, steer: 0,
+      return { x, z, front: !!front, k, c: front ? spec.cF : spec.cR, L0: (spec.strut ?? 0.2) + load / k, load0: load, comp: load / k, w: 0, rot: 0, steer: 0,
         load, fx: 0, fy: 0, slip: 0, kap: 0, tanA: 0, sink: 0, depth: 0, ice: 0, y: 0, contact: true, cx: 0, cy: 0, cz: 0, vlat: 0, vlong: 0, dig: 0, frac: 0.7 };
     });
   }
-  reset(z, u = -1.68) {
-    const x = toWorldX(u, z), yaw = Math.atan(roadDX(z));
+  reset(z, u = -1.68, turn = 0) { this.winch = null;
+    const x = toWorldX(u, z), yaw = Math.atan(roadDX(z)) + turn;
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.o = [0, 0, 0]; // o — кутова швидкість у світі
     this.q = [0, 0, 0, 1];
     this.p[0] = x; this.p[2] = z;
     this.p[1] = surface(x, z, S1).h - S1.depth * 0.6 + this.spec.cg + 0.03;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9;
+    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null;
     for (const w of this.wheels) { w.w = 0; w.comp = w.load0 / w.k; w.dig = 0; }
     this.basis();
   }
@@ -94,6 +104,7 @@ export class Vehicle {
     this.control(dt, input);
     for (let i = 0; i < n; i++) this.step(h);
     this.tread(dt); this.rocking(dt);
+    if (this.wheels.some((w) => w.contact)) { if (this.air > 0.28) this.jump = { t: this.air, d: Math.hypot(this.p[0] - this.air0[0], this.p[2] - this.air0[2]) }; this.air = 0; } else { if (!this.air) this.air0 = [...this.p]; this.air = (this.air ?? 0) + dt; }
     for (let i = 0; i < 3; i++) this.acc[i] = lerp(this.acc[i], (this.v[i] - v0[i]) / dt, 1 - Math.exp(-dt * 14));
     const moving = Math.hypot(...this.v);
     this.stuck = this.throttle > 0.4 && moving < 0.7 ? this.stuck + dt : Math.max(0, this.stuck - dt * 3);
@@ -122,14 +133,14 @@ export class Vehicle {
       for (const o of [-0.1, 0, 0.1]) d += press(x + R[0] * o, z + R[2] * o, w.cy + (o ? 0.012 : 0), 1);
       if (d > 0.09) for (const o of [-0.29, 0.29]) pile(x + R[0] * o, z + R[2] * o, Math.min(d * 0.05, 0.03));
     }
-    const P = [0, 0, 0];
+    const P = [0, 0, 0], low = -this.spec.cg + (this.spec.clear ?? 0.16) + 0.09;
     for (const [z0, on] of [[2.0, this.speed > 0], [-1.95, this.speed < 0]]) if (on) {
       let gone = 0;
-      for (let o = -0.8; o <= 0.81; o += 0.1) { this.toWorld(o, -0.27, z0, P); gone += press(P[0], P[2], P[1], 0.45); }
+      for (let o = -0.8; o <= 0.81; o += 0.1) { this.toWorld(o, low, z0, P); gone += press(P[0], P[2], P[1], 0.45); }
       if (gone > 0.12) for (const o of [-1.02, -1.18, 1.02, 1.18]) { this.toWorld(o, 0, z0 - 0.4, P); pile(P[0], P[2], Math.min(gone * 0.012, 0.035)); }
     }
     // Боком: пороги загрібають так само
-    const lat = v[0] * R[0] + v[2] * R[2]; if (Math.abs(lat) > 0.5) for (let o = -1.8; o <= 1.81; o += 0.12) { this.toWorld(Math.sign(lat) * 0.8, -0.3, o, P); press(P[0], P[2], P[1], 0.45); }
+    const lat = v[0] * R[0] + v[2] * R[2]; if (Math.abs(lat) > 0.5) for (let o = -1.8; o <= 1.81; o += 0.12) { this.toWorld(Math.sign(lat) * 0.8, low - 0.03, o, P); press(P[0], P[2], P[1], 0.45); }
   }
   control(dt, inp) {
     const v = this.speed;
@@ -141,12 +152,12 @@ export class Vehicle {
       else this.reverseWish = 0;
       this.cool = Math.max(0, (this.cool ?? 0) - dt);
       if (this.gear >= 2 && this.cool <= 0) {
-        const up = lerp(2300, 6100, Math.pow(th, 1.5)), down = lerp(1150, 2900, th * th);
+        const sh = this.spec.shiftUp ?? 1, up = lerp(2300, 6100, Math.pow(th, 1.5)) * sh, down = lerp(1150, 2900, th * th) * sh;
         // Перемикаємось за швидкістю кузова: буксування не змушує коробку стрибати
         const rpmAt = (g) => Math.abs(v) / this.spec.r * this.spec.gears[g] * this.spec.final * 9.55;
         if (rpmAt(this.gear) > up && this.gear < this.spec.gears.length - 1) this.shift(1);
-        else if (this.gear > 2 && rpmAt(this.gear) < down && rpmAt(this.gear - 1) < up * 0.86 && this.rpm < 4200) this.shift(-1);
-        else if (this.rpm > lerp(3300, 6000, th * th) && this.rpm > rpmAt(this.gear) * 1.35 && this.gear < 4 && v > 1.5) this.shift(1); // буксує: вища передача чіпляється краще
+        else if (this.gear > 2 && rpmAt(this.gear) < down && rpmAt(this.gear - 1) < up * 0.86 && this.rpm < 4200 * sh) this.shift(-1);
+        else if (this.rpm > lerp(3300, 6000, th * th) * sh && this.rpm > rpmAt(this.gear) * 1.35 && this.gear < 4 && v > 1.5) this.shift(1); // буксує: вища передача чіпляється краще
       }
     }
     if (this.assist.asc && this.gear > 1) {
@@ -156,6 +167,7 @@ export class Vehicle {
     }
     this.gasWish = Math.max(inp.throttle, this.gear === 0 ? inp.brake : 0);
     this.ascOn = this.assist.asc && (this.ascCut ?? 1) < 0.8;
+    if (this.spec.top) th *= clamp((this.spec.top - Math.abs(v)) * 0.5, 0, 1);
     this.throttle = th; this.brake = br; this.hand = inp.handbrake;
     this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? 2.6 : 7)));
     this.steer = inp.steer * 0.6; // рад на колесах, максимум ~34°
@@ -170,11 +182,11 @@ export class Vehicle {
     const base = Math.abs(st) > 1e-3 ? L / Math.tan(Math.abs(st)) : 1e6;
     const inner = Math.atan(L / (base - s.track / 2)), outer = Math.atan(L / (base + s.track / 2));
 
-    const loosen = 1 - 0.75 * this.rock;
+    const loosen = (1 - 0.75 * this.rock) * (s.float ?? 1), strut = s.strut ?? 0.2;
     // --- Підвіска й шини
     for (const w of W) {
       w.steer = w.front ? (st >= 0 ? (w.x > 0 ? inner : outer) : (w.x > 0 ? -outer : -inner)) : 0;
-      const ay = -s.cg + s.r + 0.2 + 0.0; // верхня точка ходу підвіски відносно ЦМ
+      const ay = -s.cg + s.r + strut; // верхня точка ходу підвіски відносно ЦМ
       const at = this.toWorld(w.x, ay, w.z);
       surface(at[0], at[2], S1);
       // Колесо відчуває не видимий сніг, а те, що лишилося під ним після продавлювання
@@ -215,7 +227,7 @@ export class Vehicle {
       w.vlong = vx; w.vlat = vy;
       // Зчеплення: накатана колія слизька, лід — дуже, пухкий сніг дає шині «зачепитись»
       const loose = smooth(0.03, 0.16, w.depth);
-      let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.66, S1.bare ?? 0); mu = lerp(mu, 0.25, w.ice); if (!w.front) mu *= 1.13; // шиповані шини; корма тримається трохи краще за ніс
+      let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.66, S1.bare ?? 0); mu = lerp(mu, s.grip ? 0.33 : 0.25, w.ice); if (s.grip) mu *= lerp(s.grip, 1.12, S1.bare ?? 0); w.bare = S1.bare ?? 0; if (!w.front) mu *= 1.13; // шиповані шини; корма тримається трохи краще за ніс
       mu *= (1 - 0.06 * (N / 3600 - 1)) * (1 + 0.45 * this.rock * smooth(0.02, 0.1, w.depth));
       const kp = lerp(0.11, 0.24, loose), ap = lerp(0.13, 0.22, loose), fall = lerp(lerp(0.12, 0.02, loose), 0.24, w.ice);
       const D = Math.max(Math.abs(vx), 0.6);
@@ -242,6 +254,8 @@ export class Vehicle {
 
     this.driveline(dt);
     this.body(dt);
+    if (s.esp) this.stabilize();
+    if (this.winch) this.pull(dt);
 
     // --- Інтегрування
     const v = this.v, spd = Math.hypot(...v), dr = 0.5 * 1.29 * s.cdA * spd;
@@ -258,6 +272,20 @@ export class Vehicle {
     const ql = 1 / Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] *= ql;
   }
 
+  // Стабілізація джипа: пригальмовує потрібне колесо, щоб машина повертала саме туди, куди дивляться колеса
+  stabilize() {
+    const { R, F, U, spec: s } = this, v = this.speed; let on = 0; for (const w of this.wheels) if (w.contact) on += 0.25; if (on < 0.5 || Math.abs(v) < 2.5) return;
+    const lat = this.v[0] * R[0] + this.v[2] * R[2], lim = 5.2 / Math.abs(v), want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -lim, lim), yaw = this.o[1];
+    const M = clamp((want - yaw) * 15000 + Math.atan2(lat, Math.abs(v)) * Math.sign(v) * 22000, -9000, 9000) * on * s.esp * clamp((Math.abs(v) - 2.5) / 3, 0, 1);
+    const roll = -R[1], rate = this.o[0] * F[0] + this.o[1] * F[1] + this.o[2] * F[2], T = Math.abs(roll) > 0.3 ? clamp(roll * 9000 - rate * 2600, -9000, 9000) : 0; // на межі перекидання система підхоплює
+    for (let i = 0; i < 3; i++) this.To[i] += U[i] * M + F[i] * T;
+  }
+  // Лебідка: трос від переднього бампера до дерева чи стовпа
+  pull(dt) {
+    const w = this.winch, h = this.toWorld(0, -this.spec.cg + 0.62, this.spec.half?.[1] ?? 2.15), d = [w.x - h[0], w.y - h[1], w.z - h[2]], l = Math.hypot(...d); w.hook = h; w.t = (w.t ?? 0) + dt;
+    if (l < 1.7 || l > 60) { this.winch = null; return; } if (w.t < 0.7) return; // трос натягується
+    const r = [h[0] - this.p[0], h[1] - this.p[1], h[2] - this.p[2]], v = this.velAt(r), in_ = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / l, f = clamp((1.7 - in_) * 26000, 0, 21000); this.addForce(r, d.map((q) => q / l * f));
+  }
   driveline(dt) {
     const s = this.spec, W = this.wheels, Iw = 1.15, awd = s.drive === 'awd';
     const drv = awd ? W : [W[2], W[3]];
@@ -317,7 +345,7 @@ export class Vehicle {
 
   // Днище, бампери й дах у снігу та об землю; дерева, стовпи, паркани
   body() {
-    const s = this.spec, y0 = -s.cg + 0.16;
+    const s = this.spec, y0 = -s.cg + (s.clear ?? 0.16), fl = s.float ?? 1;
     let belly = 0, plow = 0;
     for (const [bx, by, bz, area] of BODY) {
       const P = this.toWorld(bx, by === 0 ? y0 : by, bz);
@@ -327,7 +355,7 @@ export class Vehicle {
       const hard = pen - S1.depth;
       // Пухкий сніг під днищем ущільнюється: трохи тримає вагу й гальмує
       const soft = Math.min(pen, S1.depth);
-      let N = area * soft * 3200 * (1 + soft * 7) * (1 - 0.65 * this.rock), drag = area * soft * (2600 + 260 * sp) * (1 - 0.75 * this.rock);
+      let N = area * soft * 3200 * (1 + soft * 7) * (1 - 0.65 * this.rock), drag = area * soft * (2600 + 260 * sp) * (1 - 0.75 * this.rock) * fl;
       if (v[1] < 0) N -= v[1] * area * soft * 6000;
       if (hard > 0) { N += hard * 90000 - Math.min(0, v[1]) * 5000; drag += 0.35 * N; }
       N = Math.min(N, 40000);
@@ -338,25 +366,25 @@ export class Vehicle {
     // Кузов як плуг: щоб іти крізь сніг, треба його розштовхати. Опір = зрізаний переріз × (міцність + ρ·v²),
     // тому на швидкості замет б'є важко й з'їдає хід, а повільно машина просто грузне.
     for (const [bx, bz, nx, nz, width] of EDGE) {
-      const P = this.toWorld(bx, -s.cg + 0.22, bz); surface(P[0], P[2], S1);
+      const P = this.toWorld(bx, -s.cg + (s.clear ?? 0.16) + 0.06, bz); surface(P[0], P[2], S1);
       const pen = Math.min(S1.h - P[1], S1.depth, 0.85); if (pen <= 0.01) continue;
       const r = [P[0] - this.p[0], P[1] + pen * 0.4 - this.p[1], P[2] - this.p[2]], v = this.velAt(r), { R, F } = this;
       const n = [R[0] * nx + F[0] * nz, R[1] * nx + F[1] * nz, R[2] * nx + F[2] * nz], vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; if (vn <= 0) continue;
-      const f = Math.min(width * pen * (3600 * Math.min(1, vn / 0.4) + 125 * vn * vn), 14000) * (1 - 0.75 * this.rock);
+      const f = Math.min(width * pen * (3600 * Math.min(1, vn / 0.4) + 125 * vn * vn), 14000) * (1 - 0.75 * this.rock) * (0.5 + 0.5 * fl);
       this.addForce(r, [-n[0] * f, -n[1] * f, -n[2] * f]); plow += f * vn;
     }
     this.belly = belly; this.plow += (plow / 60000 - this.plow) * 0.02;
     for (const c of this.obstacles(this.p[0], this.p[2])) this.collide(c);
   }
   collide([cx, cz, cr, cvx = 0, cvz = 0, onHit]) {
-    const { R, F, p, spec: s } = this;
+    const { R, F, p, spec: s } = this, [HX, HZ] = s.half ?? [0.86, 2.2];
     const dx = cx - p[0], dz = cz - p[2];
     if (dx * dx + dz * dz > 9) return;
     const lx = dx * R[0] + dz * R[2], lz = dx * F[0] + dz * F[2];
-    const px = clamp(lx, -0.86, 0.86), pz = clamp(lz, -2.2, 2.2);
+    const px = clamp(lx, -HX, HX), pz = clamp(lz, -HZ, HZ);
     let nx = px - lx, nz = pz - lz, d = Math.hypot(nx, nz);
     if (d > cr) return;
-    if (d < 1e-4) { const ex = 0.86 - Math.abs(lx), ez = 2.2 - Math.abs(lz); if (ex < ez) { nx = -Math.sign(lx); nz = 0; d = -ex; } else { nx = 0; nz = -Math.sign(lz); d = -ez; } }
+    if (d < 1e-4) { const ex = HX - Math.abs(lx), ez = HZ - Math.abs(lz); if (ex < ez) { nx = -Math.sign(lx); nz = 0; d = -ex; } else { nx = 0; nz = -Math.sign(lz); d = -ez; } }
     else { nx /= d; nz /= d; }
     const wn = [R[0] * nx + F[0] * nz, 0, R[2] * nx + F[2] * nz], nl = Math.hypot(wn[0], wn[2]); wn[0] /= nl; wn[2] /= nl;
     const r = [R[0] * px + F[0] * pz, 0, R[2] * px + F[2] * pz];

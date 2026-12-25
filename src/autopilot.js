@@ -1,9 +1,9 @@
 // Спокійний водій: тримає смугу, контркермує, скидає газ при буксуванні.
-import { roadDX, toWorldX, curvature } from './road.js';
+import { roadDX, toWorldX, curvature, laneU } from './road.js';
 import { clamp } from './noise.js';
-export function autopilot(v, target, lane = -1.68) {
+export function autopilot(v, target, lane = null) {
   const sp = Math.hypot(v.v[0], v.v[2]), z = v.p[2], la = 4 + sp * 0.75;
-  const tz = z + la / Math.hypot(1, roadDX(z)), tx = toWorldX(lane, tz), yaw = Math.atan2(v.F[0], v.F[2]);
+  const tz = z + la / Math.hypot(1, roadDX(z)), tx = toWorldX(lane ?? laneU(tz, -1), tz), yaw = Math.atan2(v.F[0], v.F[2]);
   let err = Math.atan2(tx - v.p[0], tz - v.p[2]) - yaw; err = Math.atan2(Math.sin(err), Math.cos(err));
   const st = Math.atan(2 * 2.72 * Math.sin(err) / la) * 1.3 - 0.12 * (v.o[1] - sp * curvature(z + 3));
   const spin = Math.max(...v.wheels.map((w) => w.w * v.spec.r)) - sp - 0.7, slide = Math.abs(v.o[1] - sp * curvature(z));

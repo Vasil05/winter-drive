@@ -1,6 +1,8 @@
 :root { color-scheme: dark; --ink: #ece6da; --dim: #a9a49b; --lamp: #ffa02e; --lcd: #1c0d03; --night: #0a0e14; --plate: #232427; --plate2: #17181a; --edge: #3b3d41; --silk: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif; --dots: Handjet, "Courier New", monospace; }
 /* Підсвітка панелі як у справжніх машинах: BMW бурштинова, Audi червона */
 body[data-car=audi] { --lamp: #ff5a42; --lcd: #1d0504; }
+body[data-car=jeep] { --lamp: #9be86a; --lcd: #071405; }
+body:not([data-car=jeep]) .off4 { display: none; }
 * { box-sizing: border-box; min-width: 0; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); color: var(--ink); font: 16px/1.45 "Sofia Sans", system-ui, sans-serif; }
@@ -59,10 +61,15 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 /* --- у грі */
 #hud { position: fixed; right: 16px; bottom: 14px; display: none; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: linear-gradient(#2c2d30, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #55585d; } .playing #hud { display: flex; }
 #hud .lcd { width: 218px; height: 56px; padding: 4px 12px; display: flex; align-items: center; gap: 12px; }
-.sp { display: flex; align-items: baseline; gap: 5px; flex: none; width: 92px; justify-content: flex-end; } .sp small { font-size: 15px; } #speed { font-size: 44px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.sp { display: flex; align-items: baseline; gap: 5px; flex: none; width: 92px; justify-content: flex-end; } .sp small { font-size: 15px; white-space: nowrap; } #speed { font-size: 44px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .st { display: grid; font-size: 17px; line-height: 1.1; } #gear { font-weight: 600; } #now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hud button { height: 56px; padding: 4px 9px; display: grid; align-content: center; gap: 4px; font-size: 15px; } #hud button b { color: var(--lamp); font: 600 20px/1 var(--dots); }
 .mini .cap, .mini .val { display: none; } .mini .dial { --d: 58px; }
+/* мапа: круглий дисплей у тому ж пластику, що й магнітола */
+#mapBox { position: fixed; left: 16px; bottom: 14px; display: none; padding: 9px; border-radius: 50%; background: linear-gradient(#3a3c40, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #6a6d72, 0 8px 22px #0008; } .playing #mapBox:not([hidden]) { display: block; }
+#mapBox .lcd { width: 196px; height: 196px; border-radius: 50%; } #mapBox.far .lcd { width: 270px; height: 270px; } #map { width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--lamp) 55%, transparent)); }
+#mapBox .lcd::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(155deg, #ffffff1c, #fff0 38%), repeating-linear-gradient(#0000 0 2px, #0002 2px 3px); box-shadow: inset 0 3px 14px #000; pointer-events: none; }
+#mapBox button { position: absolute; right: -14px; bottom: 6px; min-height: 34px; padding: 4px 9px; font-size: 14px; } #mapBox button b { color: var(--lamp); font: 600 17px/1 var(--dots); margin-right: 5px; }
 #toast { position: fixed; left: 50%; top: 8%; transform: translateX(-50%); padding: 8px 18px 9px; background: var(--lcd); color: var(--lamp); border-radius: 5px; box-shadow: 0 0 0 3px #1c1d1f, 0 0 0 4px #000; font: 600 25px/1.15 var(--dots); opacity: 0; transition: opacity .2s; pointer-events: none; text-align: center; max-width: 92vw; } .playing #toast.on { opacity: 1; }
 #dropHint { position: fixed; inset: 0; display: none; place-items: center; font: 600 38px/1 var(--dots); color: var(--lamp); background: rgba(6, 9, 14, .8); border: 4px dashed var(--lamp); pointer-events: none; } .drop #dropHint { display: grid; }
 .nofs .fs { display: none !important; }
@@ -77,6 +84,7 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 }
 @media (pointer: coarse) {
   .playing #touch { display: block; } #hud { bottom: auto; top: 64px; } #hud button, .mini { display: none; } #hud .lcd { height: 50px; }
+  #mapBox { bottom: auto; top: 120px; left: 10px; padding: 5px; } #mapBox .lcd, #mapBox.far .lcd { width: 116px; height: 116px; } #mapBox button { display: none; }
   #tSteer { position: fixed; left: 14px; bottom: 26px; width: 44vw; max-width: 330px; height: 84px; border-radius: 42px; background: rgba(35, 36, 39, .7); box-shadow: inset 0 0 0 1px #55585d; touch-action: none; }
   #tKnob { position: absolute; left: 50%; top: 12px; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%; background: repeating-conic-gradient(#0f1011 0 5deg, #46484c 5deg 10deg); box-shadow: 0 0 0 2px var(--lamp); }
   .ped { position: fixed; right: 14px; bottom: 26px; display: flex; gap: 10px; } .ped button { width: 86px; height: 100px; touch-action: none; user-select: none; }

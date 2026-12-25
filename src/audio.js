@@ -1,0 +1,78 @@
+// Звук: двигун зібрано з петель на сталих обертах (1000, 2000 … 7000), між якими йде плавний перехід;
+// сніг, вітер, сигнал і удари — записи. Звідки що взято — у README.
+import { clamp, lerp } from './noise.js';
+
+const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
+const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
+const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3`); if (!r.ok) throw new Error(n); return c.decodeAudioData(await r.arrayBuffer()); };
+
+export class Sound {
+  constructor() {
+    const C = this.c = new (window.AudioContext || window.webkitAudioContext)();
+    this.muted = false; this.buf = {}; this.eng = {}; this.wasHit = 0; this.lastGear = 1; this.pop = 0;
+    this.master = this.G(0, C.destination);
+    const comp = C.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3.5; comp.connect(this.master); this.out = comp;
+    // Кабіна: усе, що звучить зовні, приходить у салон приглушеним
+    this.cab = this.F('lowpass', 20000, 0.5, this.out); this.boom = this.F('peaking', 95, 0.9, this.cab); this.boom.gain.value = 0;
+    this.engBus = this.G(1, this.boom); this.engLp = this.F('lowpass', 3000, 0.6, this.engBus); this.engIn = this.G(1, this.engLp);
+    // Легке насичення під навантаженням робить випуск злішим
+    const ws = C.createWaveShaper(), k = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; k[i] = Math.tanh(x * 2.6 + 0.12) * 0.72; } ws.curve = k; ws.oversample = '2x';
+    this.drive = this.G(0, ws); this.dry = this.G(1, this.engIn); ws.connect(this.engIn); this.engSum = this.G(1, this.dry); this.engSum.connect(this.drive);
+    this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8);
+    this.ready = this.load();
+  }
+  G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
+  F(type, f, q, to) { const b = this.c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; }
+  makeNoise() { const C = this.c, b = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = C.createBufferSource(); s.buffer = b; s.loop = true; s.start(); return s; }
+  noiseChan(type, f, q) { const g = this.G(0, this.cab), b = this.F(type, f, q, g); this.noise.connect(b); return g; }
+  loop(name, to, gain = 0) {
+    const b = this.buf[name]; if (!b) return null; const s = this.c.createBufferSource(), g = this.G(gain, to);
+    s.buffer = b; s.loop = true; s.loopStart = WRAP; s.loopEnd = WRAP + this.len(name); s.connect(g); s.start(0, WRAP); return { s, g: g.gain, r: s.playbackRate, node: g };
+  }
+  len(name) { return /^(bmw|audi)-/.test(name) ? 1.92 : { turbo: 3, 'snow-roll': 4, 'snow-plow': 4, wind: 4.4, horn: 56807 / 44100 }[name]; }
+  async load() {
+    await Promise.all([...LOOPS, ...HITS].map(async (n) => { this.buf[n] = await fetchBuf(this.c, n).catch(() => null); }));
+    this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
+    await this.engine(this.car ?? 'bmw');
+  }
+  async engine(car) { // набір петель під обрану машину
+    this.car = car; if (!this.buf[car + '-1']) await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`${car}-${k}`] = await fetchBuf(this.c, `${car}-${k}`).catch(() => null); }));
+    if (this.car !== car || this.eng.car === car) return; this.eng.l?.forEach((x) => x?.s.stop()); this.eng = { car, l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`${car}-${k}`, this.engSum)) };
+  }
+  resume() { this.c.resume(); }
+  mute() { this.muted = !this.muted; return this.muted; }
+  hit(name, gain, rate = 1, to = this.cab) { const b = this.buf[name]; if (!b) return; const s = this.c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(this.G(gain, to)); s.start(); }
+  update(v, inside, wph, on, o = {}) {
+    const t = this.c.currentTime, S = (p, x, k = 0.05) => p?.setTargetAtTime(x, t, k), sp = Math.hypot(v.v[0], v.v[2]);
+    S(this.master.gain, this.muted || !o.playing ? 0 : 0.85, 0.12);
+    S(this.cab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
+    // --- двигун
+    const rpm = clamp(v.rpm, 550, 7400), th = v.limiter ? 0 : v.throttle * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
+    const live = rpm * (1 + (rpm < 1100 ? 0.012 * Math.sin(t * 7.3) + 0.008 * Math.sin(t * 17.1) : 0)), x = clamp(live / 1000, 1, 7), a = Math.min(6, Math.floor(x)), f = x - a;
+    this.eng.l?.forEach((e, i) => { if (!e) return; const k = i + 1, w = k === a ? Math.cos(f * 1.5708) : k === a + 1 ? Math.sin(f * 1.5708) : 0; S(e.r, live / (k * 1000), 0.018); S(e.g, w, 0.03); });
+    const T = this.th, over = T < 0.08 && rpm > 1900 ? 1 : 0; // 1 — гальмування двигуном
+    S(this.dry.gain, IDLE + 0.62 * T + 0.2 * (rpm / 7000)); S(this.drive.gain, T * T * 0.55 + (rpm > 4500 ? 0.12 : 0)); S(this.engLp.frequency, (inside ? 420 : 1100) + rpm * (0.18 + T * (inside ? 0.42 : 0.95)));
+    S(this.engBus.gain, inside ? 1.15 : 1);
+    if (over && Math.random() < 0.035 && rpm > 2600) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
+    if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }
+    if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.out); this.lastGear = v.gear;
+    // --- колеса на снігу
+    let slip = 0, deep = 0, con = 0, ice = 0; for (const w of v.wheels) if (w.contact) { slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
+    const s1 = Math.min(6, slip), act = sp + s1 * 1.6;
+    S(this.roll?.g, con * Math.min(1.15, act * 0.045 + Math.min(1, act * 0.3) * deep * 1.6) * (1 - 0.6 * ice) * (inside ? 1.5 : 1)); S(this.roll?.r, clamp(0.62 + act * 0.024, 0.6, 1.35));
+    S(this.plow?.g, Math.min(1.7, Math.min(1.4, v.plow * 0.9) + con * Math.min(0.75, act * 0.02 + deep * Math.min(1, sp) * 1.1)) * (inside ? 1.8 : 1), 0.04); S(this.plow?.r, clamp(0.55 + sp * 0.03 + slip * 0.03, 0.55, 1.4));
+    // --- вітер
+    const g = o.wind ?? 1, q = 0.5 + 0.5 * Math.sin(t * 0.41) * Math.sin(t * 0.17 + 1);
+    S(this.wind?.g, Math.min(0.85, sp * sp * 0.00075) * (inside ? 0.6 : 1), 0.15); S(this.wind?.r, 0.9 + sp * 0.022, 0.2); S(this.gust?.g, (0.05 + 0.1 * g * q) * g * (inside ? 0.5 : 1), 0.4); S(this.gust?.r, 0.6 + 0.3 * q, 0.5);
+    S(this.wipeG.gain, on ? 0.03 * Math.pow(Math.abs(Math.sin(wph * 6.283)), 1.5) : 0, 0.02); if (on && ((this.wp ?? 0) < 0.5) !== (wph < 0.5)) this.hit('shift', 0.09, 0.62, this.out); this.wp = wph;
+    S(this.hornL?.g, o.horn ? 0.95 : 0, 0.012);
+    if (v.hit > 1 && this.wasHit < 0.6) { const h = clamp(v.hit / 9, 0.15, 1); this.hit('hit-' + (1 + Math.floor(Math.random() * 4)), h * 1.4, 0.85 + Math.random() * 0.25, this.out); this.hit('thump', h * 1.5, 0.8, this.out); } this.wasHit = v.hit;
+    if (v.plow > 1.1 && !this.bank) { this.bank = true; this.hit('thump', clamp(v.plow * 0.45, 0.3, 1.3), 0.6, this.out); } else if (v.plow < 0.3) this.bank = false;
+  }
+  // Зустрічна машина: двигун і шурхіт коліс із боку, з ефектом Доплера
+  traffic(d, side, closing, horn) {
+    if (!this.buf['bmw-2']) return; const C = this.c, t = C.currentTime;
+    if (!this.tr) { const pan = C.createStereoPanner(); pan.connect(this.cab); this.tr = { pan, e: this.loop('bmw-3', pan), r: this.loop('snow-plow', pan), h: this.loop('horn', pan) }; }
+    const T = this.tr, a = d < 90 ? 1 / (1 + (d / 7) ** 2) : 0, k = 343 / (343 - closing); T.pan.pan.setTargetAtTime(clamp(side, -0.9, 0.9), t, 0.04); T.e?.g.setTargetAtTime(a * 0.55, t, 0.05); T.e?.r.setTargetAtTime(0.82 * k, t, 0.05); T.r?.g.setTargetAtTime(a * 1.8, t, 0.05); T.r?.r.setTargetAtTime(1.15 * k, t, 0.05); T.h?.g.setTargetAtTime(horn ? 0.6 / (1 + d / 25) : 0, t, 0.03); T.h?.r.setTargetAtTime(0.9 * k, t, 0.05);
+  }
+}

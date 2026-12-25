@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>Перемети</title>
+<meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою в старій німецькій машині. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, у магнітолі грає власна музика. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="Вид із машини"></canvas>
+<main id="menu">
+  <h1>Перемети</h1>
+  <p class="lead">Ніч, сніг, лісова траса. Зчеплення мало, гальмуй заздалегідь.</p>
+  <p id="load" role="status">Заводимо…</p>
+  <div class="go"><button id="go">Їхати</button><button id="town">Їхати містом</button><button id="tour" class="alt">Подивитися трасу</button></div>
+  <fieldset><legend>Машина</legend><button data-car="bmw">BMW M5 E28, задній привід</button><button data-car="audi">Audi S4, quattro</button></fieldset>
+  <fieldset><legend>Графіка</legend><button data-q="low">Проста</button><button data-q="medium">Середня</button><button data-q="high">Висока</button></fieldset>
+  <fieldset class="radio"><legend>Радіо</legend>
+    <label class="file">Додати музику<input id="rFile" type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac,.wav" multiple></label><button id="rPlay">Увімкнути</button><button id="rNext">Далі</button><label class="vol">Гучність <input id="rVol" type="range" min="0" max="1" step="0.05"></label>
+    <div id="tracks"></div><p class="note">Будь-які твої файли: можна просто перетягнути їх на гру. Вони лишаються у твоєму браузері.</p></fieldset>
+  <dl>
+    <div><dt>W A S D</dt><dd>газ, гальмо, кермо</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div><div><dt>C</dt><dd>камера</dd></div>
+    <div><dt>F</dt><dd>ближнє / дальнє</dd></div><div><dt>Z X</dt><dd>фари нижче / вище</dd></div><div><dt>J</dt><dd>протитуманки</dd></div><div><dt>V</dt><dd>двірники</dd></div>
+    <div><dt>B</dt><dd>радіо</dd></div><div><dt>, .</dt><dd>попередня / наступна пісня</dd></div><div><dt>Y</dt><dd>сигнал</dd></div><div><dt>I</dt><dd>світло в салоні</dd></div>
+    <div><dt>K</dt><dd>погода</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
+  </dl>
+  <p class="note">Ще: H вимкнути фари, L світліша ніч, G машина їде сама, T протибуксувальна система, M ручна коробка (E, Q), N звук. Геймпад теж працює.</p>
+  <p class="note">3D-моделі: <a href="https://sketchfab.com/3d-models/1988-bmw-m5-e28-475e8664b683493ca019157791163161">1988 BMW M5 E28</a> і <a href="https://sketchfab.com/3d-models/2000-audi-s4-9ce3220522c547eba9d36ca7a37699c3">2000 Audi S4</a>, автор OUTPISTON, ліцензія <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>; стиснуто й анімовано для гри.</p>
+  <p class="note">Звуки: двигун, турбіна й удари зі <a href="https://github.com/stuntrally/stuntrally3">Stunt Rally 3</a> (CryHam та автори Freesound shimsewn, Artninja, Halleck, barrigan, CGEffex, The_Matt_Freeman, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>); сніг, вітер і сигнал з Freesound через <a href="https://github.com/karolpiczak/ESC-50">ESC-50</a>: lwdickens, klangfabrik, krissyeliot (CC0), soundmary (CC BY). Усе перероблено для гри.</p>
+</main>
+<div id="now"></div>
+<div id="hud"><span id="speed">0</span> км/год</div>
+<div id="dropHint">Кидай сюди, заграє в магнітолі</div>
+<div id="toast" role="status"></div>
+<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Escape">Меню</button><button data-act="KeyC">Камера</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

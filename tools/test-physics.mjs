@@ -1,6 +1,8 @@
 // Перевірка фізики без браузера: чи схожі цифри на справжню зимову дорогу.
 import { Vehicle, CARS } from '../src/physics.js';
-import { roadU, traceAt } from '../src/road.js';
+import { roadU, traceAt, laneU, toWorldX, ringCap } from '../src/road.js';
+// Відстань до свого шляху: на кільці він огинає острів, тож дивимось на найближчу точку
+const offLane = (p) => { let d = 99; for (let q = -6; q <= 6; q += 0.25) d = Math.min(d, Math.hypot(toWorldX(laneU(p[2] + q, -1), p[2] + q) - p[0], q)); return d; };
 import { autopilot } from '../src/autopilot.js';
 const DT = 1 / 120;
 const start = (car, z = 185, u = -1.68) => { const v = new Vehicle(CARS[car]); v.reset(z, u); return v; };
@@ -15,7 +17,7 @@ for (const car of ['bmw', 'audi']) {
   check(`${car}: 0–50 км/год на снігу`, t, 4, 14, ' с');
   const z0 = [...v.p]; t = 0; while (v.speed > 0.3 && t < 30) { v.update(DT, drive(v, 0, { throttle: 0, brake: 1 })); t += DT; }
   check(`${car}: гальмівний шлях із 50`, Math.hypot(v.p[0] - z0[0], v.p[2] - z0[2]), 16, 45, ' м');
-  v = start(car); let mu = 0, maxB = 0; for (let i = 0; i < 120 * 150; i++) { v.update(DT, drive(v, 11)); mu = Math.max(mu, Math.abs(roadU(v.p[0], v.p[2]) + 1.68)); }
+  v = start(car); let mu = 0, maxB = 0; for (let i = 0; i < 120 * 150; i++) { v.update(DT, drive(v, ringCap(v.p[2], 1, 11, 5.6))); if (i % 12 === 0) mu = Math.max(mu, offLane(v.p)); }
   check(`${car}: 150 с дорогою 40 км/год, макс. відхилення`, mu, 0, 2.2, ' м'); console.log('     проїхав', v.p[2].toFixed(0), 'м');
   // Занос: газ у підлогу в повороті
   v = start(car); for (let i = 0; i < 120 * 6; i++) v.update(DT, drive(v, 9)); let beta = 0;

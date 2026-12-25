@@ -19,6 +19,8 @@ export class Sound {
     const ws = C.createWaveShaper(), k = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; k[i] = Math.tanh(x * 2.6 + 0.12) * 0.72; } ws.curve = k; ws.oversample = '2x';
     this.drive = this.G(0, ws); this.dry = this.G(1, this.engIn); ws.connect(this.engIn); this.engSum = this.G(1, this.dry); this.engSum.connect(this.drive);
     this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8);
+    // Асфальт: низький гул протектора й мокре шипіння замість хрускоту
+    this.humG = this.noiseChan('bandpass', 190, 1.1); this.wetG = this.noiseChan('bandpass', 2600, 0.5); this.rattleG = this.noiseChan('bandpass', 95, 2.4);
     this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
@@ -35,7 +37,7 @@ export class Sound {
     this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
     await this.engine(this.car ?? 'bmw');
   }
-  async engine(car) { // набір петель під обрану машину
+  async engine(name) { const car = name === 'defender' || name === 'bokaroo' ? 'bmw' : name; // набір петель під обрану машину
     this.car = car; if (!this.buf[car + '-1']) await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`${car}-${k}`] = await fetchBuf(this.c, `${car}-${k}`).catch(() => null); }));
     if (this.car !== car || this.eng.car === car) return; this.eng.l?.forEach((x) => x?.s.stop()); this.eng = { car, l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`${car}-${k}`, this.engSum)) };
   }
@@ -57,10 +59,11 @@ export class Sound {
     if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }
     if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.out); this.lastGear = v.gear;
     // --- колеса на снігу
-    let slip = 0, deep = 0, con = 0, ice = 0; for (const w of v.wheels) if (w.contact) { slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
-    const s1 = Math.min(6, slip), act = sp + s1 * 1.6;
-    S(this.roll?.g, con * Math.min(1.15, act * 0.045 + Math.min(1, act * 0.3) * deep * 1.6) * (1 - 0.6 * ice) * (inside ? 1.5 : 1)); S(this.roll?.r, clamp(0.62 + act * 0.024, 0.6, 1.35));
-    S(this.plow?.g, Math.min(1.7, Math.min(1.4, v.plow * 0.9) + con * Math.min(0.75, act * 0.02 + deep * Math.min(1, sp) * 1.1)) * (inside ? 1.8 : 1), 0.04); S(this.plow?.r, clamp(0.55 + sp * 0.03 + slip * 0.03, 0.55, 1.4));
+    let slip = 0, deep = 0, con = 0, ice = 0, bare = 0; for (const w of v.wheels) if (w.contact) { bare += (w.bare ?? 0) / 4; slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
+    const s1 = Math.min(6, slip), act = sp + s1 * 1.6, dry = this.dryK = lerp(this.dryK ?? 0, bare, 0.12);
+    S(this.humG.gain, dry * Math.min(0.55, sp * 0.02) * (inside ? 1.5 : 0.8), 0.08); S(this.wetG.gain, dry * Math.min(0.12, sp * 0.0055) * (inside ? 0.9 : 1.3), 0.08); S(this.rattleG.gain, v.spec.offroad ? Math.min(0.5, sp * 0.018) * (inside ? 1.3 : 0.7) : 0, 0.1);
+    S(this.roll?.g, con * Math.min(1.15, act * 0.045 + Math.min(1, act * 0.3) * deep * 1.6) * (1 - 0.6 * ice) * (1 - 0.82 * dry) * (inside ? 1.5 : 1)); S(this.roll?.r, clamp(0.62 + act * 0.024, 0.6, 1.35));
+    S(this.plow?.g, Math.min(1.7, Math.min(1.4, v.plow * 0.9) + (1 - 0.85 * dry) * con * Math.min(0.75, act * 0.02 + deep * Math.min(1, sp) * 1.1)) * (inside ? 1.8 : 1), 0.04); S(this.plow?.r, clamp(0.55 + sp * 0.03 + slip * 0.03, 0.55, 1.4));
     // --- вітер
     const g = o.wind ?? 1, q = 0.5 + 0.5 * Math.sin(t * 0.41) * Math.sin(t * 0.17 + 1);
     S(this.wind?.g, Math.min(0.85, sp * sp * 0.00075) * (inside ? 0.6 : 1), 0.15); S(this.wind?.r, 0.9 + sp * 0.022, 0.2); S(this.gust?.g, (0.05 + 0.1 * g * q) * g * (inside ? 0.5 : 1), 0.4); S(this.gust?.r, 0.6 + 0.3 * q, 0.5);
@@ -70,6 +73,7 @@ export class Sound {
     if (v.plow > 1.1 && !this.bank) { this.bank = true; this.hit('thump', clamp(v.plow * 0.45, 0.3, 1.3), 0.6, this.out); } else if (v.plow < 0.3) this.bank = false;
   }
   // Зустрічна машина: двигун і шурхіт коліс із боку, з ефектом Доплера
+  crash(v) { const h = clamp(v / 9, 0.1, 0.9); this.hit('hit-' + (1 + Math.floor(Math.random() * 4)), h, 0.8 + Math.random() * 0.3, this.cab); this.hit('thump', h, 0.7, this.cab); } // хтось ударив когось поруч
   traffic(d, side, closing, horn) {
     if (!this.buf['bmw-2']) return; const C = this.c, t = C.currentTime;
     if (!this.tr) { const pan = C.createStereoPanner(); pan.connect(this.cab); this.tr = { pan, e: this.loop('bmw-3', pan), r: this.loop('snow-plow', pan), h: this.loop('horn', pan) }; }

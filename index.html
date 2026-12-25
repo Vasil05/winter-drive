@@ -12,6 +12,7 @@
 </head>
 <body>
 <canvas id="view" aria-label="Вид із машини"></canvas>
+<div id="titles" aria-live="polite"></div>
 <main id="menu">
  <div class="deck">
   <div class="face">
@@ -36,24 +37,27 @@
   <div class="push" id="push"></div>
   <section id="pKeys" class="paper-in" hidden><dl>
     <div><dt>W A S D</dt><dd>газ, гальмо, кермо (або стрілки)</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div>
-    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
+    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>3</dt><dd>мапа: поруч, здалеку, сховати</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
     <div><dt>F</dt><dd>ближнє / дальнє</dd></div><div><dt>Z X</dt><dd>фари нижче / вище</dd></div><div><dt>J</dt><dd>протитуманки</dd></div><div><dt>H</dt><dd>вимкнути фари</dd></div><div><dt>V</dt><dd>двірники</dd></div><div><dt>I</dt><dd>світло в салоні</dd></div>
     <div><dt>B</dt><dd>музика</dd></div><div><dt>, .</dt><dd>попередня / наступна пісня</dd></div><div><dt>N</dt><dd>звук</dd></div><div><dt>Y</dt><dd>сигнал</dd></div>
-    <div><dt>K</dt><dd>погода</dd></div><div><dt>L</dt><dd>світліша ніч</dd></div><div><dt>G</dt><dd>машина їде сама</dd></div><div><dt>T</dt><dd>протибуксувальна</dd></div><div><dt>M</dt><dd>ручна коробка (E, Q)</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
+    <div><dt>K</dt><dd>погода</dd></div><div><dt>L</dt><dd>світліша ніч</dd></div><div><dt>G</dt><dd>машина їде сама</dd></div><div><dt>T</dt><dd>протибуксувальна</dd></div><div><dt>M</dt><dd>ручна коробка (E, Q)</dd></div><div><dt>U</dt><dd>лебідка (джип)</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
    </dl>
    <p><b>Застряг у заметі?</b> Розгойдуй: S, потім W, і так кілька разів. З кожним ходом сніг утрамбовується, і машина виїжджає.</p>
+   <p><b>Бездоріжжя:</b> обери «Горами» на крутилці маршруту. З широкої траси ліворуч з'їзд на Лису гору, праворуч до озера. Джип проїде всюди, а легковик на підйомі сяде.</p>
    <p><b>Вільна камера:</b> W A S D летіти, E вгору, Q вниз, Shift швидше, миша дивитися. Машиною тоді кермують стрілки.</p>
    <p>Геймпад теж працює. Музика лишається у твоєму браузері; файли можна просто перетягнути на гру.</p></section>
   <section id="pAuth" class="paper-in" hidden>
   <p>3D-моделі: <a href="https://sketchfab.com/3d-models/1988-bmw-m5-e28-475e8664b683493ca019157791163161">1988 BMW M5 E28</a> і <a href="https://sketchfab.com/3d-models/2000-audi-s4-9ce3220522c547eba9d36ca7a37699c3">2000 Audi S4</a>, автор OUTPISTON, ліцензія <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>; стиснуто й анімовано для гри.</p>
+  <p>Також за ліцензією <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: <a href="https://sketchfab.com/3d-models/land-rover-defender-7c482fc5dffa419888482d104e1621d2">Land Rover Defender</a> (zhe_kan), <a href="https://sketchfab.com/3d-models/bokaroo-67-low-poly-model-22015d1863d6455aa31cfd738b972c50">Bokaroo 67</a> (Daniel Zhabotinsky), <a href="https://sketchfab.com/3d-models/07923-655-6cb713d9ac0b4840ad43ffa9522dbdbd">БАЗ А079.23 «Еталон»</a> (Ozzy4), <a href="https://sketchfab.com/3d-models/abandoned-soviet-gas-station-76f8b45993f14303a5071e456b668290">Abandoned Soviet gas station</a> (olegolegperepelica); моделі спрощено, стиснуто й анімовано для гри</p>
   <p>Звуки: двигун, турбіна й удари зі <a href="https://github.com/stuntrally/stuntrally3">Stunt Rally 3</a> (CryHam та автори Freesound shimsewn, Artninja, Halleck, barrigan, CGEffex, The_Matt_Freeman, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY</a>); сніг, вітер і сигнал з Freesound через <a href="https://github.com/karolpiczak/ESC-50">ESC-50</a>: lwdickens, klangfabrik, krissyeliot (CC0), soundmary (CC BY). Усе перероблено для гри.</p>
   </section>
  </div>
 </main>
 <div id="hud"><div id="kVol2" class="mini"></div><div class="lcd"><div class="sp"><span id="speed">0</span><small>км/год</small></div><div class="st"><span id="gear">D</span><span id="now"></span></div></div><button data-act="Digit1"><b>1</b>Меню</button><button data-act="Digit2" class="fs"><b>2</b>Екран</button></div>
+<div id="mapBox" hidden><div class="lcd"><canvas id="map" aria-label="Мапа місцевості"></canvas></div><button data-act="Digit3"><b>3</b>Мапа</button></div>
 <div id="dropHint">Кидай сюди, заграє в магнітолі</div>
 <div id="toast" role="status"></div>
-<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
+<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="Digit3">Мапа</button><button data-act="KeyU" class="off4">Лебідка</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

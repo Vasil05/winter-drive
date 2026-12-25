@@ -19,7 +19,7 @@ export class Post {
         float j = ign(gl_FragCoord.xy + fract(uT) * 64.0); vec3 s = vec3(0.0); float pt = 0.0;
         for (int i = 0; i < STEPS; i++) { float k = (float(i) + j) / float(STEPS); float t = L * k * k; vec3 p = uCam + rd * t;
           float den = 0.45 + 1.1 * ns(p * vec3(0.35, 0.6, 0.35) + vec3(uT * 0.7, uT * 0.5, 0.0));
-          s += headlight(p) * den * (t - pt); pt = t; }
+          s += headAir(p) * den * (t - pt); pt = t; }
         gl_FragColor = vec4(s * uDens, 1.0); }`.replace(/STEPS/g, q.vol), { tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() }, uT: { value: 0 }, uNear: { value: 0.05 }, uFar: { value: 600 }, uDens: { value: 0.0016 }, tN: { value: noise3() }, ...HEAD });
     this.down = mat(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; uniform float uFirst; void main(){ vec3 c = vec3(0.0); 
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 s = min(texture2D(t, vUv + vec2(x, y) * px * 1.33).rgb, vec3(40.0)); if (uFirst > 0.5) s /= 1.0 + 0.04 * max(s.r, max(s.g, s.b)); c += s * (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0); } gl_FragColor = vec4(c / 16.0, 1.0); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, uFirst: { value: 0 } });

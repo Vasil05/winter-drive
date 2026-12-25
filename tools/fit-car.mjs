@@ -1,0 +1,66 @@
+// Готує чужу модель до гри: повертає носом у +z, дає деталям імена, які розуміє src/car.js, прибирає дрібноту, стискає.
+// node fit-car.mjs defender|bokaroo вхід.glb вихід.glb
+// Потрібно: npm i @gltf-transform/core @gltf-transform/extensions meshoptimizer sharp
+import { NodeIO, Document } from '@gltf-transform/core';
+import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
+import { MeshoptSimplifier as S } from 'meshoptimizer';
+import sharp from 'sharp';
+const [, , key, src, dst] = process.argv, io = new NodeIO().registerExtensions(ALL_EXTENSIONS), doc = await io.read(src); await S.ready;
+// Правило: [назва деталі | матеріал, вузол у грі, матеріал у грі, похибка в мм, межі шматка]. Перше, що підійшло, перемагає; null викидає
+const inBox = (c, lo, hi) => c.lo.every((v, i) => v >= lo[i] - 0.015) && c.hi.every((v, i) => v <= hi[i] + 0.015), near = (c, x, z) => c.hi[0] * Math.sign(x) > Math.abs(x);
+const CFG = {
+  defender: {
+    turn: (v) => v, mat: { rubber_trim: { color: [0.018, 0.018, 0.02], rough: 0.7 }, plastic2: { color: [0.022, 0.022, 0.024], rough: 0.6 }, dash_plastic: { color: [0.03, 0.028, 0.026], rough: 0.85 }, trim_steel: { color: [0.3, 0.3, 0.31], metal: 0.6, rough: 0.4 }, material: { color: [0.05, 0.05, 0.055], metal: 0.5, rough: 0.35 }, trim_box: { color: [0.15, 0.1, 0.03], rough: 0.8 }, trim_belt: { color: [0.2, 0.02, 0.01], rough: 0.8 }, trim_floor: { color: [0.25, 0.25, 0.25], metal: 0.4, rough: 0.6 } },
+    tex: { body: 2048, tire: 1024, trim_tex: 1024, trim_floor: 256, trim_cap: 512, plate: 256 },
+    rules: [
+      [/Bolt-gayka|LAND ROVER|Text_90|hinge\.001|Light Number/, null], [/Wipers/, null],
+      [/Interior_70/, null, null, 0, (c) => inBox(c, [0.22, 1.16, -0.39], [0.63, 1.51, -0.16]) || inBox(c, [0.31, 1.12, -0.29], [0.54, 1.37, 0.06])], // кермо робить jeep.js
+      [/Interior_70|Windows frame|blacktrim|Floor_62/, 'cockpit_inner', 'dash_plastic', 0.5],
+      [/Window_93.*Glass/, 'cockpit_glassF', 'window', 0.5, (c) => c.lo[2] > -0.15 && c.lo[0] < -0.5], [/Glass_window/, 'lod0_glass', 'window', 1],
+      [/Mirror_83.*Mirror$/, 'cockpit_mirrorL', 'mirrorLeft', 0.5, (c) => c.lo[0] > 0], [/Mirror_83.*Mirror$/, 'cockpit_mirrorR', 'mirrorRight', 0.5],
+      [/Light_72.*Mirror/, 'lod0_headlight', 'head_light', 1, (c) => c.lo[1] > 0.78 && c.hi[0] - c.lo[0] > 0.12], [/Cube\.005.*Mirror/, 'lod0_fog', 'chrome', 1],
+      [/Light\.004.*Mirror|Light stop.*(stop|Mirror)/, 'lod0_tail', 'tail_light_lod0', 1], [/Light\.003.*Mirror/, 'lod0_rev', 'reverse_light_lod0', 1, (c) => c.lo[0] < -0.58 && c.hi[0] < -0.58 && c.lo[0] > -0.72], [/Light\.003.*Mirror/, 'lod0_tail', 'tail_light_lod0', 1, (c) => c.lo[0] > 0.58 && c.hi[0] < 0.72],
+      [/Glass_light_stop$/, 'lod0_lens', 'lens_red', 2], [/Glass_light_signal$/, 'lod0_lens', 'lens_amber', 2], [/Glass_light$/, 'lod0_lens', 'glass', 2], [/Glass_light_stop/, 'lod0_lens', 'lens_red', 2], [/Glass_light_signal\.001/, 'lod0_lens', 'lens_amber', 2],
+      [/Tire(\.001)?_L|Rim\.001|Cube\.00[6-9]/, 'wheel_wheel_tire', 'tire', 2.5, (c) => / Tire$/.test(c.id)], [/Tire(\.001)?_L|Rim\.001/, 'wheel_rim', 'material', 2.5],
+      [/Body_Paint/, 'lod0_body', 'body', 1], [/Metall$/, 'lod0_floor', 'trim_floor', 1], [/Screenshot.*Screenshot_/, 'lod0_plate', 'plate', 0],
+      [/Plastic$/, 'lod0_trim', 'trim_tex', 2], [/Cap_fog_light/, 'lod0_cap', 'trim_cap', 1], [/Box_safe/, 'lod0_box', 'trim_box', 5], [/Belt$/, 'lod0_belt', 'trim_belt', 2],
+      [/Frame_63|Bump rear|Cube\.002|Bump belth/, 'lod0_frame', 'rubber_trim', 5, (c) => /Black|Paint_Mod/.test(c.id)], [/(Metal_2|Metal|Mirror)$/, 'lod0_steel', 'trim_steel', 4], [/Paint_Mod$/, 'lod0_bars', 'plastic2', 1.5], [/./, 'lod0_black', 'rubber_trim', 2.5],
+    ],
+  },
+  bokaroo: {
+    turn: ([x, y, z]) => [-z, y, x], mat: { body: { color: [0.05, 0.19, 0.3], metal: 0.15, rough: 0.35 }, trim_tex: { metal: 0.15, rough: 0.45 }, dash_tex: { rough: 0.85 }, plate: {}, tire: { rough: 0.9 } },
+    tex: { trim_tex: 1024, dash_tex: 2048, tire: 512, plate: 512, head_light: 512, badge: 512 },
+    rules: [
+      [/Steering_Wheel/, null], [/Bottom_UCB/, null, null, 0, (c) => inBox(c, [-0.45, 1.33, 0.72], [0.7, 1.41, 0.77]) && c.hi[0] - c.lo[0] < 0.45], [/WheelStock/, 'wheel_wheel_tire', 'tire', 0], [/Body_BUCK|Hood_BUCK/, 'lod0_body', 'body', 0],
+      [/Headlight/, 'lod0_headlight', 'head_light', 0], [/Brakelights/, 'lod0_tail', 'tail_light_lod0', 0], [/Reverse/, 'lod0_rev', 'reverse_light_lod0', 0],
+      [/Windshield/, 'cockpit_glassF', 'window', 0], [/Transperent/, 'lod0_glass', 'window', 0], [/Interiors_2/, 'cockpit_inner', 'dash_tex', 0], [/Numberplate/, 'lod0_plate', 'plate', 0], [/Badges/, 'lod0_badge', 'badge', 0],
+      [/./, 'lod0_trim', 'trim_tex', 0],
+    ],
+  },
+}[key];
+const out = {}, tint = {}; let before = 0, after = 0;
+for (const node of doc.getRoot().listNodes()) {
+  const mesh = node.getMesh(); if (!mesh) continue; const M = node.getWorldMatrix(), nm = node.getName() + ' ' + (node.getParentNode()?.getName() ?? '');
+  for (const p of mesh.listPrimitives()) {
+    const m = p.getMaterial(), id = nm + ' ' + m.getName(), P = p.getAttribute('POSITION'), N = p.getAttribute('NORMAL'), U = p.getAttribute('TEXCOORD_0'), n = P.getCount(), I = p.getIndices()?.getArray() ?? Uint32Array.from({ length: n }, (_, i) => i);
+    const pos = [], nor = [], uv = [], v = [0, 0, 0], same = new Map(), rep = new Uint32Array(n), par = new Uint32Array(n).map((_, i) => i), find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }; before += I.length / 3;
+    const xf = m.getBaseColorTextureInfo()?.getExtension('KHR_texture_transform'), so = xf?.getOffset() ?? [0, 0], ss = xf?.getScale() ?? [1, 1];
+    for (let i = 0; i < n; i++) { P.getElement(i, v); const w = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2] + M[12 + r])); pos.push(...w); N.getElement(i, v); const q = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2])), l = Math.hypot(...q) || 1; nor.push(...q.map((x) => x / l)); if (U) { U.getElement(i, v); uv.push(v[0] * ss[0] + so[0], v[1] * ss[1] + so[1]); } else uv.push(0, 0); const k = w.map((x) => x.toFixed(4)).join(); if (!same.has(k)) same.set(k, i); rep[i] = same.get(k); }
+    for (let i = 0; i < I.length; i += 3) { const a = find(rep[I[i]]); par[find(rep[I[i + 1]])] = a; par[find(rep[I[i + 2]])] = find(a); }
+    const comp = new Map(); for (let i = 0; i < I.length; i += 3) { const r = find(rep[I[i]]); let c = comp.get(r); if (!c) comp.set(r, c = { id, lo: [9, 9, 9], hi: [-9, -9, -9], t: [] }); c.t.push(I[i], I[i + 1], I[i + 2]); for (let q = 0; q < 3; q++) for (let a = 0; a < 3; a++) { const x = pos[I[i + q] * 3 + a]; c.lo[a] = Math.min(c.lo[a], x); c.hi[a] = Math.max(c.hi[a], x); } }
+    const by = new Map(); for (const c of comp.values()) { const r = CFG.rules.find(([re, , , , test]) => re.test(id) && (!test || test(c))); if (!r[1]) continue; if (!by.has(r)) by.set(r, []); by.get(r).push(c); }
+    for (const [r, cs] of by) { let idx = new Uint32Array(cs.flatMap((c) => c.t)); const [, name, mn, mm] = r;
+      if (mm) idx = S.simplifyWithAttributes(idx, new Float32Array(pos), 3, new Float32Array(nor.flatMap((_, i) => (i % 3 ? [] : [nor[i], nor[i + 1], nor[i + 2], uv[i / 3 * 2], uv[i / 3 * 2 + 1]]))), 5, [0.004, 0.004, 0.004, 0.3, 0.3], null, 0, mm / 1000, ['Prune', 'ErrorAbsolute'])[0];
+      const g = out[name + '|' + mn] ??= { name, mn, p: [], n: [], u: [], i: [] }, map = new Map(); tint[mn] ??= m;
+      for (const i of idx) { if (!map.has(i)) { map.set(i, g.p.length / 3); g.p.push(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); g.n.push(nor[i * 3], nor[i * 3 + 1], nor[i * 3 + 2]); g.u.push(uv[i * 2], uv[i * 2 + 1]); } g.i.push(map.get(i)); } after += idx.length / 3; }
+  }
+}
+const D = new Document(), buf = D.createBuffer(), scene = D.createScene(), mats = {}; D.createExtension(EXTTextureWebP).setRequired(true); D.getRoot().getAsset().extras = doc.getRoot().getAsset().extras;
+for (const g of Object.values(out)) {
+  const s = tint[g.mn], o = CFG.mat[g.mn] ?? {}, T = s.getBaseColorTexture();
+  if (!mats[g.mn]) { const a = s.getBaseColorFactor(), m = mats[g.mn] = D.createMaterial(g.mn).setBaseColorFactor([...(o.color ?? a.slice(0, 3)), a[3]]).setMetallicFactor(o.metal ?? 0).setRoughnessFactor(o.rough ?? 0.5).setAlphaMode(s.getAlphaMode()).setDoubleSided(s.getDoubleSided());
+    if (T && CFG.tex[g.mn]) m.setBaseColorTexture(D.createTexture(g.mn).setMimeType('image/webp').setImage(await sharp(Buffer.from(T.getImage())).resize(CFG.tex[g.mn], CFG.tex[g.mn], { fit: 'inside', withoutEnlargement: true }).webp({ quality: 84 }).toBuffer())); }
+  const pr = D.createPrimitive().setMaterial(mats[g.mn]).setIndices(D.createAccessor().setType('SCALAR').setArray(g.p.length / 3 > 65535 ? new Uint32Array(g.i) : new Uint16Array(g.i)).setBuffer(buf)).setAttribute('POSITION', D.createAccessor().setType('VEC3').setArray(new Float32Array(g.p)).setBuffer(buf)).setAttribute('NORMAL', D.createAccessor().setType('VEC3').setArray(new Int8Array(g.n.map((x) => Math.round(x * 127)))).setNormalized(true).setBuffer(buf)).setAttribute('TEXCOORD_0', D.createAccessor().setType('VEC2').setArray(new Float32Array(g.u)).setBuffer(buf));
+  scene.addChild(D.createNode(g.name + '_' + g.mn).setMesh(D.createMesh(g.name + '_' + g.mn).addPrimitive(pr))); console.log(g.name, g.mn, g.i.length / 3);
+}
+await io.write(dst, D); console.log(key, Math.round(before), '→', Math.round(after));

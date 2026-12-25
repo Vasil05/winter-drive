@@ -15,7 +15,7 @@ export class Radio {
   // Підключити до звуку гри: у салоні грають динаміки, зовні чути глухий бас
   wire(sound) {
     if (this.node) return; const C = sound.c; this.node = C.createMediaElementSource(this.el); this.hp = sound.F('highpass', 70, 0.7); this.lp = sound.F('lowpass', 11000, 0.6); this.mid = sound.F('peaking', 1400, 0.8); this.mid.gain.value = 2.5; this.g = sound.G(this.vol);
-    this.node.connect(this.hp).connect(this.mid).connect(this.lp).connect(this.g).connect(sound.master); this.c = C;
+    this.node.connect(this.hp).connect(this.mid).connect(this.lp).connect(this.g).connect(sound.master); this.c = C; this.an = C.createAnalyser(); this.an.fftSize = 64; this.an.smoothingTimeConstant = 0.5; this.node.connect(this.an); // рівні на дисплеї
   }
   async add(files) {
     const ok = [...files].filter((f) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|ogg|oga|opus|flac|wav|webm|mp4)$/i.test(f.name)); if (!ok.length) { this.toast('Це не схоже на музику. Підійдуть MP3, M4A, OGG, FLAC, WAV'); return; }

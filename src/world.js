@@ -92,7 +92,7 @@ export class World {
     const cyl = (a, b, h, y, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(0, y, 0), c);
     this.pole = mergeGeometries([cyl(0.09, 0.14, 8.6, 3.9, 0x4a4038), box(1.7, 0.1, 0.1, 0, 7.6, 0, 0x4a4038), ...[-0.75, 0, 0.75].map((x) => cyl(0.035, 0.045, 0.14, 7.72, 0x9aa79a, 6).translate(x, 0, 0)), box(1.7, 0.05, 0.12, 0, 7.67, 0, SNOW)]);
     this.arm = mergeGeometries([box(1.7, 0.06, 0.06, -0.85, 6.6, 0, 0x555a5e, -0.12), box(0.55, 0.1, 0.24, -1.75, 6.72, 0, 0x777c80)]);
-    this.lampHead = box(0.4, 0.03, 0.17, -1.75, 6.655, 0); this.mLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 1.9) });
+    this.lampHead = box(0.4, 0.03, 0.17, -1.75, 6.655, 0); this.mLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 1.9) }); this.mLampC = new THREE.MeshBasicMaterial({ color: new THREE.Color(6.6, 7.6, 9.2) });
     this.post = mergeGeometries([box(0.12, 1.25, 0.09, 0, 0.45, 0, 0xd6dade), box(0.125, 0.24, 0.095, 0, 0.83, 0, 0x101214), box(0.14, 0.07, 0.11, 0, 1.11, 0, SNOW)]);
     this.reflector = box(0.07, 0.15, 0.11, 0, 0.83, 0); this.mRefl = retro(new THREE.MeshLambertMaterial({ color: 0xffb27a }), 0.55); this.mReflW = retro(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.55);
     this.signPole = cyl(0.035, 0.035, 3, 1.2, 0x8a8f94, 6); this.mSign = {};
@@ -231,6 +231,8 @@ export class World {
       const wg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 12, 0.014, 3); c.own.push(wg); const w = new THREE.Mesh(wg, this.wireM); g.add(w);
     } }
     if (v > 0.5) { mesh(this.arm, this.mPlain, ...a, ya); mesh(this.lampHead, this.mLamp, ...a, ya, false); this.lamps.push({ c, x: a[0] - Math.cos(ya) * 1.75, y: a[1] + 6.5, z: a[2] + Math.sin(ya) * 1.75 }); }
+    // Поодинокі ліхтарі серед лісу: то холодний, то теплий, між ними темрява. Деякі давно перегоріли
+    else if (i % 2 === 0 && wild(z0 + 20) < 0.2 && pz < Z1 - 60 && pz > Z0 + 40 && !ringNear(pz + 20, 110) && city(z0 + 60) < 0.2 && city(z0 - 40) < 0.2 && hash2(i, 77) > 0.12) { const cool = i % 4 === 0; mesh(this.arm, this.mPlain, ...a, ya); mesh(this.lampHead, cool ? this.mLampC : this.mLamp, ...a, ya, false); this.lamps.push({ c, x: a[0] - Math.cos(ya) * 1.75, y: a[1] + 6.5, z: a[2] + Math.sin(ya) * 1.75, cool, lone: true }); }
     // Віхи зі світловідбивачами
     if (v < 0.5) for (const pz2 of [z0 + 6, z0 + 26]) for (const s of [-1, 1]) { if (trailDist(s * 4.55, pz2) < 4.6 || taken(sideX(s * 4.55, pz2), pz2, null, pz2, 1.5)) continue; const x = sideX(s * 4.55, pz2), y = height(x, pz2) - 0.1, ry = yaw(pz2); const t = (hash2(i, s + pz2) - 0.5) * 0.16; for (const [q, m] of [[this.post, this.mPlain], [this.reflector, s > 0 ? this.mReflW : this.mRefl]]) mesh(q, m, x, y, pz2, ry).rotation.z = t; }
     const sign = (geo, mat, u, z, h, back) => { const x = sideX(u, z), y = height(x, z), ry = yaw(z) + (back ? 0 : Math.PI); mesh(this.signPole, this.mPlain, x, y, z); const m = mesh(geo, mat, x, y + h, z, ry); m.position.add(new THREE.Vector3(Math.sin(ry) * 0.05, 0, Math.cos(ry) * 0.05)); c.obs.push([x, z, 0.06]); };

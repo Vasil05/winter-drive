@@ -19,7 +19,7 @@ const bend = (P, a, b, v, tag) => { // плавна дуга від точки a
 export const lanePt = (p, lane = 1, off = 0) => { const o = off - p.b - lane * p.w; return [p.x + p.lx * o, p.z + p.lz * o]; };
 export class Route {
   // turnP — як охоче звертати на перехрестях; pick(список) — свій вибір
-  constructor(road, s, dir, o = {}) { this.road = road; this.s = s; this.dir = dir; this.turnP = o.turnP ?? 0.25; this.bus = o.bus; this.P = [axis(road, s, dir)]; this.d = 0; this.grow(); }
+  constructor(road, s, dir, o = {}) { this.road = road; this.s = s; this.dir = dir; this.turnP = o.turnP ?? 0.25; this.P = [axis(road, s, dir)]; this.d = 0; this.grow(); }
   get head() { return this.P[0]; }
   grow(n = 46) { let k = 0; while (this.P.length < n && k++ < 90) this.step(); }
   step() {
@@ -38,12 +38,12 @@ export class Route {
     this.s = s; P.push(axis(road, s, dir));
   }
   turn(t, s) { // повернути з головної на бічну
-    const { dir } = this, a = t.s - 14 * dir; if (this.road !== t.on || (s - a) * dir < 0 || (s - ST * dir - a) * dir >= 0 || this.bus || Math.random() > this.turnP) return false;
+    const { dir } = this, a = t.s - 14 * dir; if (this.road !== t.on || (s - a) * dir < 0 || (s - ST * dir - a) * dir >= 0 || Math.random() > this.turnP) return false;
     const last = this.P.at(-1), to = axis(t.road, t.road.len - 13, -1); last.give = true; bend(this.P, last, to, 4.4); this.road = t.road; this.s = t.road.len - 13; this.dir = -1; this.P.push(to); return true;
   }
   hop(road, s, dir) { this.road = road; this.s = s; this.dir = dir; this.P.push(axis(road, s, dir)); }
   ring(q) { // в'їзд q: з'їзд, дуга кільцем, виїзд. Туди, звідки приїхав, майже ніхто не вертає
-    const A = ARMS[q], W = this.bus ? [0, 0, 1, 0] : [[0, 0.25, 0.5, 0.25], [0.35, 0, 0.35, 0.3], [0.5, 0.2, 0, 0.3], [0.25, 0.2, 0.55, 0]][q]; let e = 2; if (this.bus) e = q === 2 ? 0 : 2; else { let r = Math.random(); for (e = 0; e < 3; e++) if ((r -= W[e]) <= 0 && e !== q) break; if (e === q) e = (q + 2) % 4; } if (this.exit) { e = this.exit(q) ?? e; }
+    const A = ARMS[q], W = [[0, 0.25, 0.5, 0.25], [0.35, 0, 0.35, 0.3], [0.5, 0.2, 0, 0.3], [0.25, 0.2, 0.55, 0]][q]; let e = 0, r = Math.random(); for (; e < 3; e++) if ((r -= W[e]) <= 0 && e !== q) break; if (e === q) e = (q + 2) % 4; if (this.exit) { e = this.exit(q) ?? e; }
     const B = ARMS[e], P = this.P; for (let s = ST; s < A.in.len; s += ST) { const p = axis(A.in, s, 1); if (s > A.in.len - 12 && s <= A.in.len - 12 + ST) p.yield = q; P.push(p); }
     const n = mod(B.so - A.si, RING.len); for (let s = 0; s < n; s += ST) { const p = axis(RING, mod(A.si + s, RING.len), 1); p.out = B.so; P.push(p); }
     for (let s = 0; s < B.out.len; s += ST) P.push(axis(B.out, s, 1)); this.road = B.road; this.s = B.s; this.dir = B.dir; P.push(axis(B.road, B.s, B.dir));

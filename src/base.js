@@ -29,7 +29,7 @@ export function laneU(z, dir, lane = 1) { return dir * (1.68 + lane * widen(z));
 export const VILLAGES = [[420, 'Мости'], [2330, 'Городок'], [3800, 'Обарів']];
 export const villageAt = (z) => VILLAGES.reduce((a, b) => (Math.abs(b[0] - z) < Math.abs(a[0] - z) ? b : a));
 export function village(z) { let v = 0; for (const [c] of VILLAGES) v = Math.max(v, 1 - smooth(110, 170, Math.abs(z - c))); return v; }
-// Рівне 90-х: кілометр Соборної. 1 — вулиця, 0 — траса
+// Рівне: кілометр Соборної. 1 — вулиця, 0 — траса
 export const CITY_Z = 1500;
 export function city(z) { return 1 - smooth(455, 500, Math.abs(z - CITY_Z)); }
 // Дике місце: ліворуч гора з ґрунтівкою через вершину, праворуч замерзле озеро, а дорогу перетинає річка
@@ -47,8 +47,6 @@ export function deep(z) { return z < 300 ? 0 : smooth(0.6, 0.72, noise1(z / 130,
 export const LIGHTS = [-7, -3, 0, 5, 9], blockN = (z) => Math.floor(z / 40) - Math.floor(CITY_Z / 40);
 const STOP = LIGHTS.map((n) => (n + Math.floor(CITY_Z / 40)) * 40 + 36);
 export function stopLines() { return STOP; }
-// Найближча зупинка попереду (автобуси їдуть уздовж +z): павільйони розставляє city.js у кварталах n = ±2, ±7, ±12
-export function busStop(z) { for (let i = Math.floor((z - 34) / 40), k = 0; k < 3; k++, i++) { const s = i * 40 + 34; if (s > z && Math.abs(blockN(s)) % 5 === 2 && city(i * 40 + 20) > 0.5) return s; } return null; }
 export function signal(t) { const p = t % 34; return p < 20 ? 0 : p < 23 ? 1 : p < 33 ? 2 : 1; }
 // Перемети: ділянки, де колію замело
 export function drift(z) { return z < 240 ? 0 : Math.max(smooth(0.65, 0.82, noise1(z / 23, 11)) * (1 - 0.6 * village(z)) * (1 - clean(z)), 0.85 * deep(z)) * (1 - city(z)); }

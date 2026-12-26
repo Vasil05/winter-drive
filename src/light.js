@@ -8,6 +8,12 @@ import { smooth } from './noise.js';
 {
   const k = 'lights_fragment_begin', C = THREE.ShaderChunk, wrap = (src, light, cond) => src.replace(new RegExp(`(for \\( int i = 0; i < ${light}; i \\+\\+ \\) \\{)([\\s\\S]+?)(\\n\\t\\}\\s+#pragma unroll_loop_end)`), `$1\n#if ${cond}$2\n#endif$3`);
   C[k] = wrap(wrap(C[k], 'NUM_POINT_LIGHTS', '( ! defined( CAR ) && UNROLLED_LOOP_INDEX < 4 || defined( CAR ) ) && ( ! defined( WALL ) || UNROLLED_LOOP_INDEX > 2 )'), 'NUM_SPOT_LIGHTS', '! defined( CAR ) || UNROLLED_LOOP_INDEX > 1');
+  // Зблизька фара б'є в чужий бампер у сотні разів яскравіше, ніж у дорогу. Око й камера так не бачать: притишуємо те, на що світло падає прямо,
+  // тож на машині попереду немає вибілених кругів, а дорога, куди воно лягає навскоси, лишається така сама
+  C[k] = C[k].replace(/(inSpotLightMap \? [\s\S]+?)(\n\t\tRE_Direct\()/, `$1
+    #if UNROLLED_LOOP_INDEX < 2
+    { float hNL = saturate( dot( geometryNormal, directLight.direction ) ); directLight.color /= 1.0 + smoothstep( 0.12, 0.45, hNL ) * hNL * directLight.color.r / HEAD_SOFT; }
+    #endif$2`).replace('IncidentLight directLight;', 'IncidentLight directLight;\n#define HEAD_SOFT 6.5');
 }
 export const CONE = 0.66;
 const N = 256;

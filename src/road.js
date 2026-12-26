@@ -2,7 +2,7 @@
 // тому колесо їде точно по тій колії, яку видно. Де які дороги, знають base.js (головна) і net.js (решта).
 import { noise1, noise2, smooth, clamp, lerp } from './noise.js';
 import { ROAD_HALF, LANE_W, WILD_Z, wild, roadY, roadU, widen, sideU, drift, city, clean, village, iceAt } from './base.js';
-import { gather, field, ringC } from './net.js';
+import { gather, field, ringC, at } from './net.js';
 export * from './base.js';
 
 const hump = (t) => (t > -1 && t < 1 ? (1 - t * t) * (1 - t * t) : 0);
@@ -153,3 +153,14 @@ export function untouched(x, z, o) {
   o.depth = clamp(o.depth, 0, 1.15); return o;
 }
 export function height(x, z) { return surface(x, z, out).h; }
+// Крута дуга під машиною: кільце, серпантин. side — куди вона завертає (+ ліворуч), vx, vz — куди їде. Повертає, чи є тут така;
+// в o: k — кривина в напрямку руху (+ ліворуч), yaw — напрям дороги, u — скільки машина лівіше від осі, hw — півширини, loop — чи це кільце
+const BQ = [{}, {}, {}];
+export function bend(x, z, vx, vz, side, o) {
+  const N = gather(x, z, false), sp = Math.hypot(vx, vz); o.k = 0; if (sp < 1) return false;
+  for (let i = 0; i < N.n; i++) {
+    const c = N.c[i], p = c.p; if (c.e > 1.6) continue; const way = vx * -p.NZ[c.i] + vz * p.NX[c.i] < 0 ? -1 : 1, a = at(p, c.s, 0, BQ[0]), b = at(p, c.s + way * (3 + sp * 0.12), 0, BQ[1]), d = at(p, c.s + way * (11 + sp * 0.12), 0, BQ[2]);
+    const t = d.yaw - b.yaw, k = Math.atan2(Math.sin(t), Math.cos(t)) / 8; if (k * side <= Math.abs(o.k)) continue; o.k = k; o.yaw = way > 0 ? a.yaw : a.yaw + Math.PI; o.u = c.u * way; o.hw = p.hw[c.i]; o.loop = !!p.closed;
+  }
+  return o.k !== 0;
+}

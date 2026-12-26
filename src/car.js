@@ -4,10 +4,11 @@ import * as THREE from 'three';
 import { fitCabin } from './cabin.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { lerp } from './noise.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, get, BUMP, VER } from './layers.js';
-import { Glass, wiper, A0, A1 } from './glass.js';
+import { Glass, wiper, A0, A1, DROP } from './glass.js';
 import { gloss, FLAKES } from './paint.js';
 import { bakeAO } from './ao.js';
 
@@ -15,27 +16,27 @@ const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
 export const MODELS = {
   bmw: { url: 'cars/bmw-m5-e28.glb', drop: /hooda_plastic2|body_chrome_2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.42, 0.10],
-    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], glass: { y0: 0.77, y1: 1.19, w0: 0.70, w1: 0.565 }, wipers: [[-0.52, 0.60], [0.10, 0.56]],
+    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], wipers: [[-0.52, 0.60], [0.10, 0.56]],
     speed: curve([[20, 0], [140, 135], [280, 270]]), tach: curve([[0, 0], [8, 230]]) },
   audi: { url: 'cars/audi-s4-b5.glb', drop: /lod0_body_plastic2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.10, 0.05],
-    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], glass: { y0: 0.82, y1: 1.14, w0: 0.65, w1: 0.545 }, wipers: [[-0.50, 0.56], [0.10, 0.52]],
+    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], wipers: [[-0.50, 0.56], [0.10, 0.52]],
     speed: curve([[0, 0], [257, 265]]), tach: curve([[0, 0], [1, 28], [7, 242]]) },
   e34: { url: 'cars/bmw-m5-e34.glb', drop: /$^/, eye: [0.36, 1.07, -0.16], pitch: -0.10, glow: [1.0, 0.42, 0.10], paint: 0x7d0a0c,
-    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], glass: { y0: 0.80, y1: 1.15, w0: 0.68, w1: 0.545 }, wipers: [[-0.52, 0.58], [0.10, 0.54]],
+    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], wipers: [[-0.52, 0.58], [0.10, 0.54]],
     speed: curve([[0, 0], [280, 270]]), tach: curve([[0, 0], [8, 240]]) },
   rs2: { url: 'cars/audi-rs2.glb', drop: /$^/, eye: [0.31, 1.045, -0.15], pitch: -0.10, glow: [1.0, 0.10, 0.05], paint: 0x0a2f86,
-    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], glass: { y0: 0.80, y1: 1.12, w0: 0.62, w1: 0.50 }, wipers: [[-0.50, 0.54], [0.10, 0.50]],
+    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], wipers: [[-0.50, 0.54], [0.10, 0.50]],
     speed: curve([[0, 0], [300, 270]]), tach: curve([[0, 0], [8, 240]]) },
   s1: { url: 'cars/audi-quattro-s1.glb', drop: /$^/, eye: [0.30, 0.95, -0.30], pitch: -0.09, glow: [1.0, 0.35, 0.08], paint: 0xffffff,
-    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], glass: { y0: 0.73, y1: 1.0, w0: 0.65, w1: 0.55 }, wipers: [[-0.48, 0.5], [0.08, 0.46]],
+    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], wipers: [[-0.48, 0.5], [0.08, 0.46]],
     speed: curve([[0, 0], [260, 260]]), tach: curve([[0, 0], [9, 250]]) },
   a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitCabin, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
-    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], glass: { y0: 0.90, y1: 1.27, w0: 0.72, w1: 0.58 }, wipers: [[-0.55, 0.6], [0.10, 0.56]],
+    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], wipers: [[-0.55, 0.6], [0.10, 0.56]],
     speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
-  g81: { url: 'cars/bmw-m3-g81.glb', cabin: [0.78, 1.12, 0.95, -2.3], fit: fitCabin, drop: /$^/, eye: [0.376, 1.15, -0.18], pitch: -0.10, glow: [0.9, 0.95, 1.0],
-    lamps: [0.66, 0.70, 2.12], tail: [0, 0.4, -3.1], glass: { y0: 1.05, y1: 1.335, w0: 0.63, w1: 0.53 }, wipers: [[-0.55, 0.58], [0.08, 0.54]] },
+  g81: { url: 'cars/bmw-m3-g81.glb', cabin: [0.78, 1.12, 0.95, -2.3], fit: fitCabin, drop: /$^/, eye: [0.376, 1.16, -0.32], pitch: -0.10, glow: [0.9, 0.95, 1.0],
+    lamps: [0.66, 0.70, 2.12], tail: [0, 0.4, -3.1], wipers: [[-0.55, 0.58], [0.08, 0.54]] },
   p911: { url: 'cars/porsche-911-rs.glb', fit: fitCabin, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
-    lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], glass: { y0: 0.89, y1: 1.23, w0: 0.62, w1: 0.50 }, wipers: [[-0.48, 0.5], [0.08, 0.48]],
+    lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], wipers: [[-0.48, 0.5], [0.08, 0.48]],
     speed: curve([[0, 0], [300, 240]]), tach: curve([[0, 0], [8, 240]]) },
 };
 // Кольори кузова. null — як у моделі
@@ -57,6 +58,11 @@ function bake(mesh) { // геометрія у координатах модел
   for (let i = 0; i < n; i++) { v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld).toArray(P, i * 3); v.fromBufferAttribute(q, i).applyMatrix3(N).normalize().toArray(Q, i * 3); if (uv) { U[i * 2] = uv.getX(i); U[i * 2 + 1] = uv.getY(i); } }
   g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Q, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2));
   g.setIndex(s.index ? Array.from(s.index.array) : [...Array(n).keys()]); return g;
+}
+function outline(p) { // лобове скло: висота й півширина внизу та вгорі
+  let y0 = 9, y1 = -9; for (let i = 0; i < p.count; i++) { y0 = Math.min(y0, p.getY(i)); y1 = Math.max(y1, p.getY(i)); }
+  const wide = (a, b) => { let w = 0; for (let i = 0; i < p.count; i++) { const f = (p.getY(i) - y0) / (y1 - y0); if (f >= a && f <= b) w = Math.max(w, Math.abs(p.getX(i))); } return w; };
+  return { y0, y1, w0: wide(0, 0.3), w1: wide(0.75, 1) };
 }
 function pick(g, test) { // лише трикутники, чий центр проходить перевірку
   const p = g.attributes.position, I = g.index.array, out = []; for (let i = 0; i < I.length; i += 3) { const a = I[i], b = I[i + 1], c = I[i + 2]; if (test((p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3, (p.getY(a) + p.getY(b) + p.getY(c)) / 3)) out.push(a, b, c); }
@@ -203,19 +209,23 @@ export class Car {
   clean() { this.soilU.uSoil.value.set(0, 0); this.pane.clear(); }
   get dirty() { const v = this.soilU.uSoil.value; return Math.max(v.x, v.y); }
   makeGlass(g, C) {
-    const G = C.glass, p = g.attributes.position, uv = new Float32Array(p.count * 2), test = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
+    // Межі беремо з самого скла, а не з таблиці: так сніг доходить до країв у кожній машині
+    const p = g.attributes.position, G = outline(p), uv = new Float32Array(p.count * 2), test = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
     // Точка на склі за (вправо, висота): промінь із салону вперед
     const hit = (gx, y) => { rc.set(V3(-gx, y, -0.4), V3(0, 0, 1)); const h = rc.intersectObject(test)[0]; return h ? h.point.z : null; };
-    const zb = hit(0, G.y0 + 0.02), zt = hit(0, G.y1 - 0.02), k = Math.hypot(zb - zt, G.y1 - G.y0 - 0.04) / (G.y1 - G.y0 - 0.04), L = (G.y1 - G.y0) * k; this.pane.fit(C, L);
+    const zb = hit(0, G.y0 + 0.02), zt = hit(0, G.y1 - 0.02), k = Math.hypot(zb - zt, G.y1 - G.y0 - 0.04) / (G.y1 - G.y0 - 0.04), L = (G.y1 - G.y0) * k, blades = C.wipers.map(([gx, len]) => [gx, Math.min(len + 0.07, L + DROP - 0.03, G.w0 - gx)]); const low = (x) => { let y = G.y0; while (y < G.y1 && hit(x, y) == null) y += 0.004; return (y - G.y0) * k; }, mid = low(0); this.pane.fit({ ...G, len: L, low: [mid, (mid - low(0.5)) / 0.25] }, blades);
     for (let i = 0; i < p.count; i++) { uv[i * 2] = -p.getX(i); uv[i * 2 + 1] = (p.getY(i) - G.y0) * k; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     this.glass = new THREE.Mesh(g, this.pane.show); this.glass.layers.set(1); this.glass.renderOrder = 5; this.model.add(this.glass);
     this.seats = C.seats ? unseat(this.model, ...C.seats) : [];
     // Сітка поверхні скла для щіток
-    const nx = 25, ny = 15, Z = []; for (let j = 0; j < ny; j++) { const row = []; for (let i = 0; i < nx; i++) row.push(hit((i / (nx - 1) * 2 - 1) * 0.72, G.y0 + 0.012 + j / (ny - 1) * (G.y1 - G.y0 - 0.024))); for (let i = 1; i < nx; i++) row[i] ??= row[i - 1]; for (let i = nx - 2; i >= 0; i--) row[i] ??= row[i + 1]; Z.push(row); }
-    this.surf = (gx, gy, o) => { const a = Math.min(nx - 1.001, Math.max(0, (gx / 0.72 + 1) / 2 * (nx - 1))), y = G.y0 + gy / k, b = Math.min(ny - 1.001, Math.max(0, (y - G.y0 - 0.012) / (G.y1 - G.y0 - 0.024) * (ny - 1))), i = a | 0, j = b | 0, u = a - i, v = b - j; return o.set(-gx, y, (Z[j][i] * (1 - u) + Z[j][i + 1] * u) * (1 - v) + (Z[j + 1][i] * (1 - u) + Z[j + 1][i + 1] * u) * v); };
+    const nx = 25, ny = 15, Z = [], q = 3; for (let j = 0; j < ny; j++) { const row = []; for (let i = 0; i < nx; i++) row.push(hit((i / (nx - 1) * 2 - 1) * 0.72, G.y0 + 0.012 + j / (ny - 1) * (G.y1 - G.y0 - 0.024))); Z.push(row); }
+    // Де скла вже немає (вигнутий низ, кути), продовжуємо його нахил по тому самому стовпчику: інакше важіль провалюється в салон
+    for (let i = 0; i < nx; i++) { const ok = Z.map((r, j) => (r[i] == null ? -1 : j)).filter((j) => j >= 0); if (ok.length <= q) continue; const a = ok[0], b = ok.at(-1), za = Z[a][i], zb = Z[b][i], da = (Z[ok[q]][i] - za) / (ok[q] - a), db = (zb - Z[ok.at(-1 - q)][i]) / (b - ok.at(-1 - q)); for (let j = 0; j < ny; j++) Z[j][i] ??= j < a ? za + da * (j - a) : j > b ? zb + db * (j - b) : lerp(za, zb, (j - a) / (b - a)); }
+    for (const row of Z) { for (let i = 1; i < nx; i++) row[i] ??= row[i - 1]; for (let i = nx - 2; i >= 0; i--) row[i] ??= row[i + 1]; }
+    this.surf = (gx, gy, o) => { const a = Math.min(nx - 1.001, Math.max(0, (gx / 0.72 + 1) / 2 * (nx - 1))), y = G.y0 + gy / k, b = Math.min(ny - 1.001, (y - G.y0 - 0.012) / (G.y1 - G.y0 - 0.024) * (ny - 1)), i = a | 0, j = Math.max(0, b | 0), u = a - i, v = b - j; return o.set(-gx, y, (Z[j][i] * (1 - u) + Z[j][i + 1] * u) * (1 - v) + (Z[j + 1][i] * (1 - u) + Z[j + 1][i + 1] * u) * v); };
     this.gN = V3(0, zb - zt, G.y1 - G.y0).normalize(); // назовні зі скла
     const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35, envMap: this.env, envMapIntensity: 1.6 }); steel.defines = { ...steel.defines, CAR: '' };
-    this.blades = C.wipers.map(([gx, len]) => { const g = wiper(len), n = g.attributes.position.count, q = new THREE.Mesh(g, steel); g.userData = { p: g.attributes.position.array.slice(), n: g.attributes.normal.array.slice() }; g.attributes.position.setUsage(THREE.DynamicDrawUsage); g.attributes.normal.setUsage(THREE.DynamicDrawUsage); q.layers.set(1); q.renderOrder = 4; this.model.add(q); return { q, gx, len, n }; });
+    this.blades = blades.map(([gx, len]) => { const g = wiper(len), n = g.attributes.position.count, q = new THREE.Mesh(g, steel); g.userData = { p: g.attributes.position.array.slice(), n: g.attributes.normal.array.slice() }; g.attributes.position.setUsage(THREE.DynamicDrawUsage); g.attributes.normal.setUsage(THREE.DynamicDrawUsage); q.layers.set(1); q.renderOrder = 4; this.model.add(q); return { q, gx, len, n }; });
   }
   sweep(ang) { // кладе щітку на скло: кожна деталь повторює його кривину
     const c = Math.cos(ang), s = Math.sin(ang), P = V3(), N = this.gN, A = V3(), B = V3(), T = V3();

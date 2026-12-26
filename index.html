@@ -13,12 +13,12 @@
 /* Заставка лежить тут, а не в style.css: її видно раніше за все інше. Рухається лише transform, тож сніг падає рівно й тоді, коли браузер зайнятий грою */
 #splash { visibility: visible; position: fixed; inset: 0; z-index: 9; overflow: hidden; background: #05070b; transition: opacity 1.1s ease; } #splash.off { opacity: 0; pointer-events: none; }
 #splash .pic { position: absolute; inset: 0; background: url(textures/splash.webp) 58% 60% / cover; animation: near 40s ease-out both; } @keyframes near { from { transform: scale(1.09); } to { transform: none; } }
-#splash i { position: absolute; left: -10%; right: -10%; top: calc(-1 * var(--n)); bottom: 0; background-size: var(--n) var(--n); will-change: transform; animation: fall var(--t) linear infinite; } @keyframes fall { to { transform: translate3d(var(--x), var(--n), 0); } }
+#splash i, #photo i { position: absolute; left: -10%; right: -10%; top: calc(-1 * var(--n)); bottom: 0; background-size: var(--n) var(--n); will-change: transform; animation: fall var(--t) linear infinite; } @keyframes fall { to { transform: translate3d(var(--x), var(--n), 0); } }
 #splash::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#05070b00 70%, #05070bd9); }
 #splash p { position: absolute; z-index: 1; left: 0; right: 0; bottom: 34px; margin: 0 auto; padding: 0 24px; max-width: 640px; text-align: center; color: #fff; font: 400 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
 #splash b { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 2px; background: #fff; transform: scaleX(0); transform-origin: 0 0; transition: transform .5s ease-out; }
 @media (max-aspect-ratio: 1/1) { #splash .pic { background-image: url(textures/splash-m.webp); background-position: 40% 60%; } }
-@media (prefers-reduced-motion: reduce) { #splash .pic, #splash i { animation: none; } }</style>
+@media (prefers-reduced-motion: reduce) { #splash .pic, #splash i, #photo i { animation: none; } }</style>
 <link rel="preload" as="image" href="textures/splash.webp" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
 <script>
 // Після оновлення сайту браузер ще 10 хвилин бере частину файлів зі свого кешу, і нова сторінка може зійтися зі старим кодом.
@@ -64,6 +64,7 @@
 <canvas id="view" aria-label="Вид із машини"></canvas>
 <div id="titles" aria-live="polite"></div>
 <main id="menu">
+ <div id="photo" aria-hidden="true"><img alt=""><img alt=""></div>
  <section class="start">
   <h1>Перемети</h1>
   <div class="car">

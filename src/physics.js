@@ -55,6 +55,8 @@ CARS.p911 = { name: 'Porsche 911 Carrera RS, 1995', drive: 'rwd', mass: 1310, in
   kF: 23000, kR: 35000, cF: 2500, cR: 3500, arbF: 15000, arbR: 11000, torque: [[600, 170], [1500, 235], [2500, 285], [3500, 315], [5400, 355], [6500, 325], [6900, 280], [7200, 0]],
   gears: [-3.15, 0, 3.15, 2.0, 1.52, 1.22, 1.0, 0.82], final: 3.44, redline: 6800, engI: 0.15, brake: 2700, brakeBias: 0.55, lsdPre: 110, lsdK: 0.4, cdA: 0.68, rear: 1.2 };
 const G = 9.81;
+// Аркадна поступка: поки машина не в заносі, шини на втоптаному снігу тримають краще, ніж насправді. Ручник вимикає її разом з електронікою, замети лишаються важкими
+const EASE = 0.42;
 const S1 = {}, S2 = {};
 // Скільки снігу лишається під колесом: тонкий шар ущільнюється, товстий продавлюється майже до землі
 const crust = (d, frac) => 0.13 * (1 - Math.exp(-d * (1 - frac) / 0.13));
@@ -251,7 +253,7 @@ export class Vehicle {
       // Зчеплення: накатана колія слизька, лід — дуже, пухкий сніг дає шині «зачепитись»
       const loose = smooth(0.03, 0.16, w.depth);
       const bare = S1.bare ?? 0, mud = S1.mud ?? 0; let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.5, mud); mu = lerp(mu, lerp(0.66, 0.84, S1.dry ?? 0), bare); // суха траса тримає майже як улітку
-      mu = lerp(mu, s.grip ? 0.33 : 0.25, w.ice); if (s.grip) mu *= lerp(s.grip, 1.12, bare); if (s.loose) mu *= lerp(s.loose, 1.06, bare); if (s.calm) mu *= lerp(lerp(s.calm, 1.1, bare), 1, this.drift); w.bare = bare; w.mud = mud; w.dry = S1.dry ?? 0; if (!w.front) mu *= lerp(s.rear ?? 1.13, (s.rear ?? 1.13) * (s.esp ? 0.7 : 0.94), this.drift); this.mu += (mu - this.mu) * Math.min(1, dt * 3); // шиповані шини; корма тримається трохи краще за ніс
+      mu = lerp(mu, s.grip ? 0.33 : 0.25, w.ice); if (s.grip) mu *= lerp(s.grip, 1.12, bare); if (s.loose) mu *= lerp(s.loose, 1.06, bare); if (s.calm) mu *= lerp(lerp(s.calm, 1.1, bare), 1, this.drift); mu *= 1 + EASE * (s.grip || s.calm || s.loose ? 0.4 : 1) * (1 - 0.55 * bare) * (1 - loose) * (1 - 0.5 * w.ice) * (1 - this.drift); w.bare = bare; w.mud = mud; w.dry = S1.dry ?? 0; if (!w.front) mu *= lerp(s.rear ?? 1.13, (s.rear ?? 1.13) * (s.esp ? 0.7 : 0.94), this.drift); this.mu += (mu - this.mu) * Math.min(1, dt * 3); // шиповані шини; корма тримається трохи краще за ніс
       mu *= (1 - 0.06 * (N / 3600 - 1)) * (1 + 0.45 * this.rock * smooth(0.02, 0.1, w.depth));
       const kp = lerp(0.11, 0.24, loose), ap = lerp(0.13, 0.22, loose) * (s.ang ?? 1), fall = lerp(lerp(0.12, 0.02, loose), 0.24, w.ice);
       const D = Math.max(Math.abs(vx), 0.6);
@@ -313,6 +315,8 @@ export class Vehicle {
     if (v < 4 || on < 0.5) return;
     const m = s.mass / 1090, b = Math.atan2(this.v[0] * R[0] + this.v[2] * R[2], v), x = Math.abs(b) - 0.55, g = clamp((v - 4) / 5, 0, 1) * on * m, k = (s.steady ?? 1.15) * g, y = this.o[1];
     let M = s.steady ? -y * 700 * k : 0; if (x > 0) M += (Math.sign(b) * Math.min(x, 0.6) * 16000 - y * 2600) * k; if (this.hand > 0.3) M *= 0.45; M -= y * 8000 * m * on * smooth(24, 50, v) * (1 - this.drift);
+    // Доворот: якщо кермо вже повернуте, а ніс ще ні, трохи підштовхуємо його в поворот. Лише в межах того, що дає зчеплення
+    if (!s.esp) { const lim = 0.85 * this.mu * 9.81 / v, want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -lim, lim), d = want - y; if (d * want > 0 && Math.abs(b) < 0.2) M += clamp(d * 9000, -4200, 4200) * m * on * clamp((v - 4) / 3, 0, 1) * (1 - this.drift) * smooth(34, 20, v); }
     for (let i = 0; i < 3; i++) this.To[i] += U[i] * M;
   }
   // Лебідка: трос від переднього бампера до дерева чи стовпа

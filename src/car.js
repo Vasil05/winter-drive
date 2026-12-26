@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { fitCabin } from './cabin.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, BUMP } from './layers.js';
@@ -38,7 +39,7 @@ export const MODELS = {
 // Кольори кузова з 90-х. null — як у моделі
 export const COLORS = [['Заводський', null], ['Білий', 0xe9e9e4], ['Срібний', 0x8d9299], ['Графіт', 0x23262b], ['Чорний', 0x07080a], ['Червоний', 0x9c0d0f], ['Вишневий', 0x3d060c], ['Помаранчевий', 0xb8430a], ['Жовтий', 0xc9a106], ['Зелений', 0x0d3a20], ['Мʼятний', 0x4f9d86], ['Блакитний', 0x3d7fae], ['Синій', 0x0b2a82], ['Фіолетовий', 0x35155c], ['Бежевий', 0x9a8a68], ['Рожевий', 0xb8557c]];
 const hexColor = (h) => new THREE.Color(h);
-const loader = new GLTFLoader(), cache = {};
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), cache = {};
 // Деякі хостинги не віддають .glb: тоді беремо ту саму модель текстом (base64) з .glb.json
 async function fetchModel(url) {
   let r = await fetch(url).catch(() => null); if (r?.ok) return r.arrayBuffer();

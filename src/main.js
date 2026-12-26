@@ -53,7 +53,7 @@ async function boot() {
   const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
   const sky = makeSky(scene), car = new Car(renderer, Q.mirror), head = new Headlights(scene, Q.shadow); scene.add(car.root); head.attach(car.mount); car.lamps = pool;
   const fall = new Snowfall(scene, Q.snow), spray = new Spray(scene, Math.round(900 + Q.snow / 11)), post = new Post(renderer, Q), live = new Live(renderer, Q.live);
-  const veh = new Vehicle(CARS[carName]); const traffic = new Traffic(scene, Q.cars); traffic.world = world; const fleet = new Fleet(scene, car.env), glows = new Glows(scene), map = new MiniMap($('map'));
+  const veh = new Vehicle(CARS[carName]); const traffic = new Traffic(scene, Q.cars); traffic.world = world; const fleet = new Fleet(scene, car.env, Q.cars), glows = new Glows(scene), map = new MiniMap($('map'));
   // Перешкоди в радіусі кількох метрів; список оновлюється раз на крок гри, а не 600 разів на секунду
   const look = (force) => { const h = Math.hypot(veh.F[0], veh.F[2]) || 1; world.update(veh.p[0], veh.p[2], force, veh.F[0] / h, veh.F[2] / h); };
   let obs = []; veh.obstacles = () => obs; const gather = () => { const x = veh.p[0], z = veh.p[2]; obs = [...world.near(x, z).filter((o) => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - z) < 7), ...traffic.circles(x, z)]; }; veh.reset(START_Z);
@@ -276,7 +276,7 @@ async function boot() {
     fleet.end(); glows.end(renderer.domElement.height, cam.fov, fog.density);
   }
   // Панорама для відблисків: без сніжинок і куряви, далечінь силуетами, вогники завбільшки з саму панораму
-  const panorama = (fn) => { const u = glows.m.uniforms.uS, h = u.value, a = fall.mesh.visible; world.mirror(true); fall.mesh.visible = spray.mesh.visible = false; u.value = Q.live / 2; fn(); u.value = h; fall.mesh.visible = a; spray.mesh.visible = true; world.mirror(false); };
+  const panorama = (fn) => { const u = glows.m.uniforms.uS, h = u.value, a = fall.mesh.visible; world.mirror(true); fleet.simple(true); fall.mesh.visible = spray.mesh.visible = false; u.value = Q.live / 2; fn(); u.value = h; fall.mesh.visible = a; spray.mesh.visible = true; world.mirror(false); fleet.simple(false); };
   let frame = 0; const draw = () => { if (S.cam === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, was = [c.x, c.y, c.z]; c.set(4, 14, 0.22); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); } if (S.cam > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; post.render(scene, cam, S.t, S.dt); };
   window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize, sky };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди

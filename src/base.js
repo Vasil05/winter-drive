@@ -47,8 +47,6 @@ export function deep(z) { return z < 300 ? 0 : smooth(0.6, 0.72, noise1(z / 130,
 export const LIGHTS = [-7, -3, 0, 5, 9], blockN = (z) => Math.floor(z / 40) - Math.floor(CITY_Z / 40);
 const STOP = LIGHTS.map((n) => (n + Math.floor(CITY_Z / 40)) * 40 + 36);
 export function stopLines() { return STOP; }
-// Найближча зупинка попереду (автобуси їдуть уздовж +z): павільйони розставляє city.js у кварталах n = ±2, ±7, ±12
-export function busStop(z) { for (let i = Math.floor((z - 34) / 40), k = 0; k < 3; k++, i++) { const s = i * 40 + 34; if (s > z && Math.abs(blockN(s)) % 5 === 2 && city(i * 40 + 20) > 0.5) return s; } return null; }
 export function signal(t) { const p = t % 34; return p < 20 ? 0 : p < 23 ? 1 : p < 33 ? 2 : 1; }
 // Перемети: ділянки, де колію замело
 export function drift(z) { return z < 240 ? 0 : Math.max(smooth(0.65, 0.82, noise1(z / 23, 11)) * (1 - 0.6 * village(z)) * (1 - clean(z)), 0.85 * deep(z)) * (1 - city(z)); }

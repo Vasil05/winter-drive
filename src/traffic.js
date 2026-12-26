@@ -22,7 +22,7 @@ export class Traffic {
   }
   want(l) { if (!l) return 3; if (l.road === RALLY.p) return 3; const z = l.s, wide = l.road ? l.road.hw[Math.min(l.road.n - 1, Math.round(l.s / l.road.ds))] > 5 : widen(z + 60) > 2; return Math.round((l.road ? (wide ? 11 : 4) : 4 + 11 * Math.max(city(z), city(z + 120), city(z - 80)) + (wide ? 4 : 0)) * this.amount); }
   make(road, s, dir, v) {
-    const kind = road === RALLY.p ? [1, 5, 4][Math.floor(Math.random() * 3)] : pick(), F = FLEET[kind], lane = F.bus || Math.random() < 0.62 ? 1 : 0, route = new Route(road, s, dir, { bus: F.bus, turnP: 0.22 }), a = route.P[0], [x, z] = lanePt(a, lane), yaw = Math.atan2(-a.lz, a.lx);
+    const kind = road === RALLY.p ? [1, 3, 2][Math.floor(Math.random() * 3)] : pick(), F = FLEET[kind], lane = F.bus || Math.random() < 0.62 ? 1 : 0, route = new Route(road, s, dir, { bus: F.bus, turnP: 0.22 }), a = route.P[0], [x, z] = lanePt(a, lane), yaw = Math.atan2(-a.lz, a.lx);
     const c = { kind, route, lane, lf: lane, o: 0, color: PAINTS[Math.floor(Math.random() * PAINTS.length)], snow: 0.15 + Math.random() * 0.5, dirt: road === RALLY.p ? 1 : 0.35 + Math.random() * 0.6, tempo: (0.88 + Math.random() * 0.2) * (lane ? 1 : 1.12), v: Math.min(v ?? 99, route.limit(1)), p: [x, 0, z], yaw, st: 0, vx: 0, vz: 0, w: 0, horn: 0, flash: 0, still: 0, mad: 0, brake: 0, bp: 0, br: 0, wait0: 0, lit: true, cool: 0 };
     route.advance(x, z); this.place(c, 0); return c;
   }

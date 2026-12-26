@@ -1,11 +1,11 @@
 // Машина з готової 3D-моделі: оживляє кермо, колеса, стрілки, дзеркала, ліхтарі, двірники.
 // Координати моделі: +z вперед, +x вліво, як у фізиці. Назви деталей спільні для обох моделей.
 import * as THREE from 'three';
+import { fitCabin } from './cabin.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, BUMP } from './layers.js';
-import { fitJeep } from './jeep.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
@@ -16,13 +16,6 @@ export const MODELS = {
   audi: { url: 'cars/audi-s4-b5.glb', drop: /lod0_body_plastic2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.10, 0.05],
     lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], glass: { y0: 0.82, y1: 1.14, w0: 0.65, w1: 0.545 }, wipers: [[-0.50, 0.56], [0.10, 0.52]],
     speed: curve([[0, 0], [257, 265]]), tach: curve([[0, 0], [1, 28], [7, 242]]) },
-  // У джипів нуль на шкалі вниз-ліворуч, а стрілка намальована вгору: звідси turnFrom
-  defender: { url: 'cars/defender.glb', fit: fitJeep, drop: /$^/, eye: [0.42, 1.605, -0.66], pitch: -0.10, glow: [0.55, 0.95, 0.5], turnFrom: -125,
-    lamps: [0.545, 0.89, 1.42], tail: [0, 0.6, -3.1], glass: { y0: 1.41, y1: 1.77, w0: 0.69, w1: 0.67 }, wipers: [[-0.62, 0.36], [-0.02, 0.36]],
-    speed: curve([[0, 0], [140, 250]]), tach: curve([[0, 0], [6, 240]]) },
-  bokaroo: { url: 'cars/bokaroo.glb', fit: fitJeep, drop: /$^/, eye: [0.385, 1.5, -0.24], pitch: -0.10, glow: [0.35, 0.8, 1.0], turnFrom: -125,
-    lamps: [0.67, 1.01, 2.12], tail: [0, 0.6, -2.9], glass: { y0: 1.36, y1: 1.77, w0: 0.71, w1: 0.66 }, wipers: [[-0.6, 0.4], [0.02, 0.4]],
-    speed: curve([[0, 0], [140, 250]]), tach: curve([[0, 0], [6, 240]]) },
   e34: { url: 'cars/bmw-m5-e34.glb', drop: /$^/, eye: [0.36, 1.07, -0.16], pitch: -0.10, glow: [1.0, 0.42, 0.10], paint: 0x7d0a0c,
     lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], glass: { y0: 0.80, y1: 1.15, w0: 0.68, w1: 0.545 }, wipers: [[-0.52, 0.58], [0.10, 0.54]],
     speed: curve([[0, 0], [280, 270]]), tach: curve([[0, 0], [8, 240]]) },
@@ -32,10 +25,10 @@ export const MODELS = {
   s1: { url: 'cars/audi-quattro-s1.glb', drop: /$^/, eye: [0.30, 0.95, -0.30], pitch: -0.09, glow: [1.0, 0.35, 0.08], paint: 0xffffff,
     lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], glass: { y0: 0.73, y1: 1.0, w0: 0.65, w1: 0.55 }, wipers: [[-0.48, 0.5], [0.08, 0.46]],
     speed: curve([[0, 0], [260, 260]]), tach: curve([[0, 0], [9, 250]]) },
-  a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitJeep, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
+  a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitCabin, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
     lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], glass: { y0: 0.90, y1: 1.27, w0: 0.72, w1: 0.58 }, wipers: [[-0.55, 0.6], [0.10, 0.56]],
     speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
-  p911: { url: 'cars/porsche-911-rs.glb', fit: fitJeep, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
+  p911: { url: 'cars/porsche-911-rs.glb', fit: fitCabin, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
     lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], glass: { y0: 0.89, y1: 1.23, w0: 0.62, w1: 0.50 }, wipers: [[-0.48, 0.5], [0.08, 0.48]],
     speed: curve([[0, 0], [300, 240]]), tach: curve([[0, 0], [8, 240]]) },
 };

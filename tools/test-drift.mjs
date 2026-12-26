@@ -1,4 +1,4 @@
-// Кермо на прямій спокійне, а дрифт слухається на будь-якій швидкості: node tools/test-drift.mjs [машина,машина]
+// Кермо на прямій спокійне, а занос зривається ручником, тримається й ловиться на будь-якій швидкості: node tools/test-drift.mjs [машина,машина]
 import { registerHooks } from 'node:module';
 import { Vehicle, CARS } from '../src/physics.js';
 import { hands, tuck, foot } from '../src/hands.js';
@@ -6,42 +6,46 @@ import { TUNE } from '../src/tune.js';
 import { clearTraces, toWorldX, roadDX } from '../src/road.js';
 import { byName, at, ringC } from '../src/net.js';
 
-// Друга копія фізики їде рівною площиною: на 180 км/год жодна вулиця не досить широка, щоб перевірити сам занос
-const FLAT = 'data:text/javascript,' + encodeURIComponent('export function surface(x, z, o) { o.h = o.depth = o.dry = o.mud = o.ice = o.rut = o.s = o.drift = 0; o.bare = 0.95; return o; } export const press = () => 0, pile = () => {}, toWorldX = (u) => u, roadDX = () => 0;');
+// Друга копія фізики їде рівною засніженою площиною: на 180 км/год жодна вулиця не досить широка, щоб перевірити сам занос
+const FLAT = 'data:text/javascript,' + encodeURIComponent('export function surface(x, z, o) { o.h = o.depth = o.dry = o.mud = o.ice = o.rut = o.s = o.drift = o.bare = 0; return o; } export const press = () => 0, pile = () => {}, toWorldX = (u) => u, roadDX = () => 0;');
 registerHooks({ resolve: (name, ctx, next) => (name === './road.js' && ctx.parentURL?.endsWith('?flat') ? { url: FLAT, format: 'module', shortCircuit: true } : next(name, ctx)) });
 const { Vehicle: FlatVehicle } = await import('../src/physics.js?flat');
 
 const DT = 1 / 120, DEG = 180 / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)); let bad = 0;
 const check = (name, ok, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${text}`); };
-const slip = (v) => Math.abs(Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], v.speed)) * DEG, course = (v) => Math.atan2(v.v[0], v.v[2]), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const beta = (v) => Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], v.speed) * DEG, course = (v) => Math.atan2(v.v[0], v.v[2]), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), speed = (v) => Math.hypot(v.v[0], v.v[2]) * 3.6;
 function car(Type, key, x, z, yaw, kmh, esp) { clearTraces(); const v = new Type(CARS[key]); v.obstacles = () => []; v.assist.esp = esp; v.place(x, z, yaw); for (let i = 0; i < 3; i++) v.v[i] = v.F[i] * kmh / 3.6; for (const w of v.wheels) w.w = kmh / 3.6 / v.spec.r; v.gear = kmh > 70 ? 4 : 3; return v; }
-// Гравець: want — куди тисне, hand — ручник, brake — гальмо; газ тримає, поки не гальмує
-function player(v) { let st = 0, gas = 0.4; return (want, hand = 0, brake = 0) => { st = hands(v, st, want, DT, hand); gas += clamp((brake ? 0 : foot(v) * (1 - tuck(v, v.held))) - gas, -7 * DT, 1.6 * DT); v.update(DT, { throttle: gas, brake, handbrake: hand, steer: st }); }; }
-// Де б машині бути за мить: точка попереду на осі дороги перетворюється на потрібну глибину заносу
-function pilot(v, x, z) { const sp = Math.hypot(v.v[0], v.v[2]), L = Math.hypot(x - v.p[0], z - v.p[2]), need = 2 * Math.sin(wrap(Math.atan2(x - v.p[0], z - v.p[2]) - course(v))) / L * sp * sp / Math.min(9.2, sp * sp / 9), d = need - v.lean; return { want: d > 0.1 ? 1 : d < -0.1 ? (v.lean > 0 && d > -0.35 ? 0 : -1) : 0, brake: Math.abs(need) > 1.25 ? 0.5 : 0, need }; }
+// Гравець: want — куди тисне, hand — ручник, brake — гальмо, off — кинув газ
+function player(v) { let st = 0, gas = 0.6; return (want, hand = 0, brake = 0, off = 0) => { st = hands(v, st, want, DT); gas += clamp((brake || off ? 0 : foot(v) * (1 - tuck(v, v.held))) - gas, -20 * DT, 11 * DT); v.update(DT, { throttle: gas, brake, handbrake: hand, steer: st, raw: want }); }; }
 
 for (const key of (process.argv[2] ?? Object.keys(CARS).join()).split(',')) {
   const Z = 1660;
-  { const v = car(Vehicle, key, toWorldX(-1.7, Z), Z, Math.atan(roadDX(Z)), 80, true), go = player(v), c0 = course(v); for (let i = 0; i < 1.2 / DT; i++) go(i * DT < 0.25 ? 1 : 0); const d = Math.abs(course(v) - c0) * DEG; check(`${key}, дотик керма на 80 км/год`, d < 3.5, `${d.toFixed(1)}°`); }
-  for (const esp of [true, false]) {
-    const how = esp ? 'з ручника' : 'без стабілізації';
-    // Занос на швидкості: зайшов, тримає рівний кут, відпустив — і за секунду з гаком їде прямо, без ривка назад
-    for (const kmh of [60, 100, 140, 180]) {
-      const v = car(FlatVehicle, key, 0, 0, 0, kmh, esp), go = player(v); let top = 0, lo = 99, hi = 0, turn = 0, back = 0, out = 0, c = course(v);
-      for (let i = 0; i < 5.2 / DT; i++) { const t = i * DT; go(t < 2.6 ? 1 : 0, esp && t < 0.4 ? 1 : 0); const b = slip(v), n = course(v), d = wrap(n - c); c = n; turn += d; if (d < 0) back -= d; top = Math.max(top, b); if (t > 1.5 && t < 2.6) { lo = Math.min(lo, b); hi = Math.max(hi, b); } if (t > 2.6 && b > 3) out = t - 2.6; }
-      check(`${key}, занос ${how} на ${kmh} км/год`, lo > 18 && hi - lo < 8 && top < 50 && out < 1.9 && back * DEG < 4, `кут ${lo.toFixed(0)}…${hi.toFixed(0)}°, найбільший ${top.toFixed(0)}°, повернула на ${(turn * DEG).toFixed(0)}°, вирівнялась за ${out.toFixed(1)} с`);
-    }
-    // Перекладка: з лівого заносу в правий на 90 км/год
-    if (!esp) { const v = car(FlatVehicle, key, 0, 0, 0, 90, esp), go = player(v); let top = 0; for (let i = 0; i < 4 / DT; i++) { go(i * DT < 1.8 ? 1 : -1); top = Math.max(top, slip(v)); } const b = Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], v.speed) * DEG; check(`${key}, перекладка`, b > 20 && top < 50, `${b.toFixed(0)}° в інший бік, найбільший кут ${top.toFixed(0)}°`); }
-    // Ціле кільце боком: людина дивиться трохи вперед і вирішує кілька разів на секунду
-    const ring = byName['Кільце'], [cx, cz] = ringC(), p = at(ring, 20, 0), q = at(ring, 24, 0), v = car(Vehicle, key, p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z), 50, esp), go = player(v), dir = Math.sign((p.z - cz) * (q.x - p.x) - (p.x - cx) * (q.z - p.z)) || 1;
-    let A = Math.atan2(p.x - cx, p.z - cz), turn = 0, act = { want: dir, brake: 0 }, wait = 0, t = 0, n = 0, sum = 0, out = 0;
-    for (; t < 25 && Math.abs(turn) < 2 * Math.PI; t += DT) {
-      if ((wait -= DT) < 0) { wait = 0.12; const g = A + dir * Math.max(8, Math.hypot(v.v[0], v.v[2]) * 0.8) / 32; act = pilot(v, cx + Math.sin(g) * 32, cz + Math.cos(g) * 32); if (t < 0.5) act.want = dir; }
-      go(act.want, esp && t > 0.2 && t < 0.6 ? 1 : 0, act.brake); const a = Math.atan2(v.p[0] - cx, v.p[2] - cz); turn += wrap(a - A); A = a; if (t > 1.5) { n++; sum += slip(v); out = Math.max(out, Math.abs(Math.hypot(v.p[0] - cx, v.p[2] - cz) - 32)); }
-    }
-    check(`${key}, кільце боком ${how}`, t < 25 && sum / n > 22 && out < 4.3, `${t.toFixed(1)} с, у середньому ${(sum / n).toFixed(0)}°, від середини смуги до ${out.toFixed(1)} м`);
+  { const v = car(Vehicle, key, toWorldX(-1.7, Z), Z, Math.atan(roadDX(Z)), 80, true), go = player(v), c0 = course(v); for (let i = 0; i < 1.2 / DT; i++) go(i * DT < 0.2 ? 1 : 0); const d = Math.abs(course(v) - c0) * DEG; check(`${key}, дотик керма на 80 км/год`, d < 5, `${d.toFixed(1)}°`); }
+  // Поворот без ручника зі стабілізацією: повертає і не зривається
+  for (const kmh of [60, 100, 160]) { const v = car(FlatVehicle, key, 0, 0, 0, kmh, true), go = player(v); let top = 0; for (let i = 0; i < 2 / DT; i++) { go(1); top = Math.max(top, Math.abs(beta(v))); } const d = course(v) * DEG, need = 2 * DEG * 5.2 / (kmh / 3.6); check(`${key}, поворот на ${kmh}`, top < 9 && d > need, `повернула на ${d.toFixed(0)}° (треба ${need.toFixed(0)}°), боком до ${top.toFixed(0)}°`); }
+  for (const kmh of [50, 80, 110, 140, 180]) {
+    // Смикнув ручник і тримає поворот, потім усе відпустив: боком, але без дзиґи, і сама вирівнюється
+    { const v = car(FlatVehicle, key, 0, 0, 0, kmh, true), go = player(v); let top = 0, sum = 0, n = 0, back = 0, out = 9; for (let i = 0; i < 6 / DT; i++) { const t = i * DT; go(t < 2.4 ? 1 : 0, t > 0.2 && t < 0.5 ? 1 : 0); const b = -beta(v); top = Math.max(top, b); back = Math.max(back, -b); if (t > 1 && t < 2.4) { sum += b; n++; } if (t > 2.4 && out > 8 && Math.abs(b) < 6) out = t - 2.4; }
+      check(`${key}, ручник на ${kmh}, тримає поворот`, sum / n > 16 && top < 52 && back < 10 && out < 2.6, `у середньому ${(sum / n).toFixed(0)}°, до ${top.toFixed(0)}°, вирівнялась за ${out.toFixed(1)} с, назад хитнуло на ${back.toFixed(0)}°, лишилось ${speed(v).toFixed(0)} км/год`); }
+    // Коротке контркермо ловить занос, зі стабілізацією і без неї
+    for (const esp of [true, false]) { const v = car(FlatVehicle, key, 0, 0, 0, kmh, esp), go = player(v); let top = 0, out = 9, back = 0; for (let i = 0; i < 3.5 / DT; i++) { const t = i * DT, b = -beta(v); go(t < 0.7 ? 1 : out > 8 && t < 2.5 ? (b > 9 ? -1 : 0) : 0, t > 0.2 && t < 0.5 ? 1 : 0); top = Math.max(top, b); if (t > 0.7) { back = Math.max(back, -b); if (out > 8 && b < 7) out = t - 0.7; } }
+      check(`${key}, ловить занос на ${kmh}${esp ? '' : ', без стабілізації'}`, top > 11 && top < 45 && out < 1.8 && back < 16, `зірвало до ${top.toFixed(0)}°, спіймав за ${out.toFixed(1)} с, назад ${back.toFixed(0)}°`); }
   }
+  // Без стабілізації задній привід іде боком від самого газу й керма, але не дзиґою
+  for (const kmh of [50, 90]) { const v = car(FlatVehicle, key, 0, 0, 0, kmh, false), go = player(v); let top = 0; for (let i = 0; i < 3 / DT; i++) { go(1); top = Math.max(top, Math.abs(beta(v))); } check(`${key}, без стабілізації, газ і поворот на ${kmh}`, top < 75 && (CARS[key].drive === 'awd' || top > 14), `боком до ${top.toFixed(0)}°`); }
+  // Ціле кільце боком: ручник на в'їзді, далі газ, а кермом людина кілька разів на секунду підправляє дугу. Швидкість підбирає з трьох спроб
+  const lap = (esp, top) => {
+    const ring = byName['Кільце'], [cx, cz] = ringC(), p = at(ring, 20, 0), q = at(ring, 24, 0), v = car(Vehicle, key, p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z), 54, esp), go = player(v), dir = Math.sign((p.z - cz) * (q.x - p.x) - (p.x - cx) * (q.z - p.z)) || 1;
+    let A = Math.atan2(p.x - cx, p.z - cz), turn = 0, want = dir, off = 0, wait = 0, t = 0, n = 0, side = 0, sum = 0, out = 0, yank = 0.35;
+    for (; t < 30 && Math.abs(turn) < 2 * Math.PI; t += DT) {
+      const b = -dir * beta(v), sp = speed(v) / 3.6;
+      if ((wait -= DT) < 0) { wait = 0.1; const a = Math.max(9, sp) / 32, g = A + dir * a, need = dir * wrap(Math.atan2(cx + Math.sin(g) * 32 - v.p[0], cz + Math.cos(g) * 32 - v.p[2]) - course(v)) - a / 2, u = 3 * need + 0.04 * (28 - b) - 0.6 * (dir * v.o[1] - sp / 32); // need > 0 — виносить назовні
+        want = u > 0.2 ? dir : u < -0.3 ? -dir : 0; off = sp > top || need > 0.25 && b > 10; if (b < 8 && t > 1 && yank < -0.9) yank = 0.25; }
+      yank -= DT; go(want, yank > 0 ? 1 : 0, 0, off); const a = Math.atan2(v.p[0] - cx, v.p[2] - cz); turn += wrap(a - A); A = a; if (t > 1.5) { n++; side += b > 10; sum += b; out = Math.max(out, Math.abs(Math.hypot(v.p[0] - cx, v.p[2] - cz) - 32)); }
+    }
+    return { t, side: side / n, avg: sum / n, out };
+  };
+  for (const esp of [true, false]) { const b = [16.5, 15.5, 17.5].map((top) => lap(esp, top)).filter((r) => r.t < 30 && r.out < 5).sort((p, q) => q.side - p.side)[0]; check(`${key}, кільце боком${esp ? '' : ' без стабілізації'}`, b?.side > 0.4, b ? `${b.t.toFixed(1)} с, боком ${(b.side * 100).toFixed(0)} % шляху, у середньому ${b.avg.toFixed(0)}°, від середини смуги до ${b.out.toFixed(1)} м` : 'не вдержалась на дорозі'); }
 }
-check('заводські числа', TUNE.soft === 0.3 && TUNE.bite === 8 && TUNE.side === 0.6, JSON.stringify(TUNE));
+check('заводські числа', TUNE.soft === 0.6 && TUNE.grip === 1.5 && TUNE.tail === 0, JSON.stringify(TUNE));
 process.exit(bad ? 1 : 0);

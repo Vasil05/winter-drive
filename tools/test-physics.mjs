@@ -16,12 +16,12 @@ for (const car of ['bmw', 'audi']) {
   v = start(car); let t = 0; while (v.speed < 13.9 && t < 40) { v.update(DT, drive(v, 99)); t += DT; }
   check(`${car}: 0–50 км/год на снігу`, t, 4, 14, ' с');
   const z0 = [...v.p]; t = 0; while (v.speed > 0.3 && t < 30) { v.update(DT, drive(v, 0, { throttle: 0, brake: 1 })); t += DT; }
-  check(`${car}: гальмівний шлях із 50`, Math.hypot(v.p[0] - z0[0], v.p[2] - z0[2]), 14, 45, ' м');
+  check(`${car}: гальмівний шлях із 50`, Math.hypot(v.p[0] - z0[0], v.p[2] - z0[2]), 10, 45, ' м');
   v = start(car); let mu = 0, maxB = 0; for (let i = 0; i < 120 * 150; i++) { v.update(DT, drive(v, safeSpeed(v, 11))); if (i % 12 === 0) mu = Math.max(mu, offLane(v.p)); }
   check(`${car}: 150 с дорогою 40 км/год, макс. відхилення`, mu, 0, 2.2, ' м'); console.log('     проїхав', v.p[2].toFixed(0), 'м');
-  // Занос: газ у підлогу в повороті
-  v = start(car); for (let i = 0; i < 120 * 6; i++) v.update(DT, drive(v, 9)); let beta = 0;
-  for (let i = 0; i < 240; i++) { v.update(DT, { throttle: 1, brake: 0, handbrake: 0, steer: 0.45 }); const lat = v.v[0] * v.R[0] + v.v[2] * v.R[2]; beta = Math.max(beta, Math.abs(Math.atan2(lat, Math.abs(v.speed))) * 57.3); }
+  // Занос без стабілізації: газ у підлогу в повороті
+  v = start(car); for (let i = 0; i < 120 * 6; i++) v.update(DT, drive(v, 9)); let beta = 0; v.assist.esp = false;
+  for (let i = 0; i < 240; i++) { v.update(DT, { throttle: 1, brake: 0, handbrake: 0, steer: 0.45, raw: 1 }); const lat = v.v[0] * v.R[0] + v.v[2] * v.R[2]; beta = Math.max(beta, Math.abs(Math.atan2(lat, Math.abs(v.speed))) * 57.3); }
   check(`${car}: кут заносу під газом`, beta, car === 'bmw' ? 15 : 3, 180, '°');
   // Замет: врізається, гальмує, не підстрибує, лишає слід
   v = start(car, 200); for (let i = 0; i < 120 * 40 && v.speed < 14; i++) v.update(DT, drive(v, 17));

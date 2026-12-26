@@ -20,7 +20,7 @@ export class Sound {
     this.drive = this.G(0, ws); this.dry = this.G(1, this.engIn); ws.connect(this.engIn); this.engSum = this.G(1, this.dry); this.engSum.connect(this.drive);
     this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8);
     // Асфальт: низький гул протектора й мокре шипіння замість хрускоту
-    this.humG = this.noiseChan('bandpass', 190, 1.1); this.wetG = this.noiseChan('bandpass', 2600, 0.5); this.rattleG = this.noiseChan('bandpass', 95, 2.4);
+    this.humG = this.noiseChan('bandpass', 190, 1.1); this.wetG = this.noiseChan('bandpass', 2600, 0.5);
     this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
@@ -61,7 +61,7 @@ export class Sound {
     // --- колеса на снігу
     let slip = 0, deep = 0, con = 0, ice = 0, bare = 0; for (const w of v.wheels) if (w.contact) { bare += (w.bare ?? 0) / 4; slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
     const s1 = Math.min(6, slip), act = sp + s1 * 1.6, dry = this.dryK = lerp(this.dryK ?? 0, bare, 0.12);
-    S(this.humG.gain, dry * Math.min(0.55, sp * 0.02) * (inside ? 1.5 : 0.8), 0.08); S(this.wetG.gain, dry * Math.min(0.12, sp * 0.0055) * (inside ? 0.9 : 1.3), 0.08); S(this.rattleG.gain, v.spec.offroad ? Math.min(0.5, sp * 0.018) * (inside ? 1.3 : 0.7) : 0, 0.1);
+    S(this.humG.gain, dry * Math.min(0.55, sp * 0.02) * (inside ? 1.5 : 0.8), 0.08); S(this.wetG.gain, dry * Math.min(0.12, sp * 0.0055) * (inside ? 0.9 : 1.3), 0.08);
     S(this.roll?.g, con * Math.min(1.15, act * 0.045 + Math.min(1, act * 0.3) * deep * 1.6) * (1 - 0.6 * ice) * (1 - 0.82 * dry) * (inside ? 1.5 : 1)); S(this.roll?.r, clamp(0.62 + act * 0.024, 0.6, 1.35));
     S(this.plow?.g, Math.min(1.7, Math.min(1.4, v.plow * 0.9) + (1 - 0.85 * dry) * con * Math.min(0.75, act * 0.02 + deep * Math.min(1, sp) * 1.1)) * (inside ? 1.8 : 1), 0.04); S(this.plow?.r, clamp(0.55 + sp * 0.03 + slip * 0.03, 0.55, 1.4));
     // --- вітер

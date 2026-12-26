@@ -30,7 +30,8 @@ const KIND = { paint: [0.075, 0.92, 0.0, 2.1], chrome: [0.62, 0.38, 0.4, 1.7], r
 export function gloss(s, kind, dirt = '0.0') {
   const [f0, f1, lod, k] = KIND[kind].map((v) => v.toFixed(3)), n = kind === 'paint' || kind === 'glass' ? 'nonPerturbedNormal' : 'normal'; Object.assign(s.uniforms, LIVE);
   if (!s.fragmentShader.includes('samplerCube tLive')) s.fragmentShader = s.fragmentShader.replace('void main() {', LIVE_GLSL + '\nvoid main() {');
-  s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `if (uLive > 0.5) { vec3 lv = normalize(vViewPosition), ln = ${n}; float dk = clamp(${dirt}, 0.0, 1.0), fr = pow(1.0 - saturate(dot(ln, lv)), 5.0), F = (${f0} + ${f1} * fr) * (1.0 - dk);
+  const cap = kind === 'chrome' ? 'outgoingLight /= 1.0 + 3.0 * max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)); ' : ''; // ліхтар поруч не заливає хромовану планку білим
+  s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', `${cap}if (uLive > 0.5) { vec3 lv = normalize(vViewPosition), ln = ${n}; float dk = clamp(${dirt}, 0.0, 1.0), fr = pow(1.0 - saturate(dot(ln, lv)), 5.0), F = (${f0} + ${f1} * fr) * (1.0 - dk);
     vec3 wp = cameraPosition - toWorld(vViewPosition, viewMatrix), rd = toWorld(reflect(-lv, ln), viewMatrix), rc = live(wp, rd, ${lod} + 4.0 * dk) * ${k}${kind === 'chrome' || kind === 'rim' ? ' * mix(diffuseColor.rgb + 0.25, vec3(1.0), 0.4)' : ''};
     ${kind === 'glass' ? 'float al = max(diffuseColor.a, F); outgoingLight = (outgoingLight * diffuseColor.a + rc * F) / max(al, 0.01); diffuseColor.a = al;' : `outgoingLight = outgoingLight * (1.0 - F * ${kind === 'paint' ? '0.8' : '0.6'}) + rc * F;`} }
   #include <opaque_fragment>`);

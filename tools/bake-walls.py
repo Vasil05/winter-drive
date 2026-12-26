@@ -2,7 +2,7 @@
 """Стіни й дрібні речі з фотосканів Poly Haven (CC0).
 Запуск: python3 tools/bake-walls.py [wall|prop|cabin] [номери]
 textures/wall-N(.webp, -n.webp): цегла, тиньк, плитка, крихта, бетон, метал, шифер (src/walls.js, розміри плиток у TILE)
-textures/cabin-N.webp: зерно шкіри й тканини в салоні, RG нахил, B яскравість (src/car.js)
+textures/cabin-1.webp: зерно тканини в салоні, RG нахил, B яскравість (src/car.js); шкіру й пластик рахує bake-cabin.py
 textures/prop-N(.webp, -n.webp): сніг, дошки, дерево, бетон, метал для парканів, дач, стовпів і відбійників (src/props.js)
 Середній колір кожного шару сталий (MEAN у src/walls.js і src/props.js): фарбу з гри ділимо на нього."""
 import sys
@@ -111,12 +111,14 @@ PROP = [
 ]
 
 
-CABIN = [('fabric_leather_02', 1.0), ('rough_linen', 1.0)]
+CABIN = [None, ('rough_linen', 1.0)]
 
 
 def run(a):
     kind, i = a
     if kind == 'cabin':
+        if not CABIN[i]:
+            return
         name, k = CABIN[i]
         l = lum(even(scan(name, 'Diffuse', '1k'), 1, 0.05, 0.9))
         s = slopes(name, k, res='1k')

@@ -147,7 +147,8 @@ export class Car {
     if (/^(window|glass)$/.test(n)) { m.color.setRGB(0.01, 0.012, 0.014); m.opacity = 0.16; m.roughness = 0.05; }
     if (/^(chrome|material|chrome_2|textured_reflector|reflector|reflector_cp)$/.test(n)) { m.metalness = Math.max(m.metalness, 0.85); m.roughness = Math.max(0.16, Math.min(0.35, m.roughness)); }
     if (lac) { m.roughness = 0.42; m.metalness = 0.3; m.clearcoat = 1; m.clearcoatRoughness = 0.05; if (m.color.r + m.color.g + m.color.b < 0.05) m.color.setRGB(0.012, 0.013, 0.016); }
-    if (n.startsWith('gauge_emissive')) glow(2.3); if (n.startsWith('display')) glow(1.6, [1, 1, 1]); if (n === 'ambient') glow(0.5, [0.08, 0.3, 1]); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 1.1; }
+    if (n.startsWith('gauge_emissive')) glow(2.3); if (n.startsWith('display')) { glow(1.6, [1, 1, 1]); m.color.setRGB(0, 0, 0); m.roughness = 1; m.envMapIntensity = 0; } // екран світить сам: чужі фари ззаду його не вибілюють
+      if (n === 'ambient') glow(0.5, [0.08, 0.3, 1]); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 1.1; }
     if (n === 'digital_gauge') { m.emissive.setRGB(0.5, 0.03, 0.01); m.emissiveIntensity = 0.12; }
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
     if (n === 'lens_clear') { m.color.setRGB(0.6, 0.62, 0.65); m.transparent = true; m.depthWrite = false; m.opacity = 0.16; m.roughness = 0.05; }

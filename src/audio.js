@@ -1,10 +1,11 @@
 // Звук: двигун зібрано з петель на сталих обертах (1000, 2000 … 7000), між якими йде плавний перехід;
 // сніг, вітер, сигнал і удари — записи. Звідки що взято — у README.
 import { clamp, lerp } from './noise.js';
+import { VER } from './layers.js';
 
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
 const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
-const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3`); if (!r.ok) throw new Error(n); return c.decodeAudioData(await r.arrayBuffer()); };
+const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3${VER}`); if (!r.ok) throw new Error(n); return c.decodeAudioData(await r.arrayBuffer()); };
 
 export class Sound {
   constructor() {

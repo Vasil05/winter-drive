@@ -7,8 +7,28 @@
 <meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, грає власна музика. Є вид із салону, від третьої особи й вільна камера. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap">
-<link rel="stylesheet" href="style.css">
-<script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }</script>
+<style>html { background: #0a0e14; } html:not(.styled) body { visibility: hidden; }</style>
+<script>
+// Після оновлення сайту браузер ще 10 хвилин бере частину файлів зі свого кешу, і нова сторінка може зійтися зі старим кодом.
+// GitHub Pages ставить усім файлам однаковий час викладення. Питаємо його повз кеш і дописуємо до кожної адреси.
+// Новий модуль треба дописати сюди, це перевіряє tools/test-files.mjs.
+(async () => {
+  const SRC = 'along ao audio autopilot base cabin car city crash deck fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint physics post props radio rally ring road route screens shapes textures traffic trees tune walls wild world'.split(' ');
+  const LIB = 'loaders/GLTFLoader libs/meshopt_decoder.module utils/BufferGeometryUtils utils/SkeletonUtils'.split(' ');
+  const d = document, u = new URL(location.href);
+  const at = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout?.(4000) }).then((r) => Date.parse(r.headers.get('last-modified')) / 1000 || 0).catch(() => 0), q = at ? '?v=' + at : '';
+  if (at && Date.parse(d.lastModified) / 1000 < at - 1 && u.searchParams.get('v') !== String(at)) { u.searchParams.set('v', at); return location.replace(u); } // сама сторінка теж зі старого кешу
+  if (u.searchParams.has('v')) { u.searchParams.delete('v'); history.replaceState(null, '', u); }
+  const add = (tag, o, to = d.head) => to.append(Object.assign(d.createElement(tag), o)), styled = () => d.documentElement.classList.add('styled');
+  add('link', { rel: 'stylesheet', href: 'style.css' + q, onload: styled, onerror: styled });
+  const imports = { three: './vendor/three.module.js' + q, './vendor/three.core.js': './vendor/three.core.js' + q };
+  for (const f of LIB) imports[`three/addons/${f}.js`] = imports[`./vendor/addons/${f}.js`] = `./vendor/addons/${f}.js${q}`;
+  for (const f of SRC) imports[`./src/${f}.js`] = `./src/${f}.js${q}`;
+  add('script', { type: 'importmap', textContent: JSON.stringify({ imports }) });
+  if (d.readyState === 'loading') await new Promise((r) => d.addEventListener('DOMContentLoaded', r));
+  add('script', { type: 'module', src: 'src/main.js' + q }, d.body);
+})();
+</script>
 </head>
 <body>
 <canvas id="view" aria-label="Вид із машини"></canvas>
@@ -60,6 +80,5 @@
 <div id="dropHint">Кидай сюди, і заграє</div>
 <div id="toast" role="status"></div>
 <div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="Digit3">Мапа</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
-<script type="module" src="src/main.js"></script>
 </body>
 </html>

@@ -7,7 +7,9 @@ vec3 bumped(vec3 n, vec2 t, vec2 uv){ vec3 p = -vViewPosition, q0 = dFdx(p), q1 
 
 export const array = (data, n, layers, srgb) => { const t = new THREE.DataArrayTexture(data, n, n, layers); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
 export const flat = (a, layers) => { const d = new Uint8Array(4 * layers); for (let i = 0; i < layers; i++) d.set(a(i), i * 4); return array(d, 1, layers, false); };
-const bitmap = async (url, o) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY', ...o }); };
+// Версія сайту з адреси самого модуля (?v=…, див. index.html): моделі, картинки й звуки беремо тієї самої
+export const VER = new URL(import.meta.url).search;
+const bitmap = async (url, o) => { const r = await fetch(url + VER); if (!r.ok) throw new Error(url + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY', ...o }); };
 
 // Пара стосів (колір і рельєф). Якщо якась картинка не прийшла, шар лишається рівним, а гра працює далі
 export async function loadLayers(name, count, n, aniso, def = [160, 154, 144, 255]) {

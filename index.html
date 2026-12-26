@@ -25,7 +25,7 @@
 // GitHub Pages ставить усім файлам однаковий час викладення. Питаємо його повз кеш і дописуємо до кожної адреси.
 // Новий модуль треба дописати сюди, це перевіряє tools/test-files.mjs.
 (async () => {
-  const SRC = 'along ao assets audio autopilot base cabin car city crash deck exhaust fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint phone physics post props radio rally ring road route screens shapes textures traffic trees tune walls wild world'.split(' ');
+  const SRC = 'along ao assets audio autopilot base cabin car city crash deck exhaust fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint phone physics post props radio rally ring road route screens shapes skid textures traffic trees tune walls wild world'.split(' ');
   const LIB = 'loaders/GLTFLoader libs/meshopt_decoder.module utils/BufferGeometryUtils utils/SkeletonUtils'.split(' ');
   const d = document, u = new URL(location.href);
   const at = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout?.(4000) }).then((r) => Date.parse(r.headers.get('last-modified')) / 1000 || 0).catch(() => 0), q = at ? '?v=' + at : '';

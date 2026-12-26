@@ -128,7 +128,8 @@ async function boot() {
 
   const TOUR = 6; map.set(clamp(+store.get('map', 1) || 0, 0, 2));
   function menu(open) { S.playing = !open; document.body.classList.toggle('playing', !open); if (open) shut(); else chaseInit = false; dress(); lift(); keys.clear(); lift1(); document.activeElement?.blur?.(); if (open) { S.route = S.tour ? TOUR : S.route === TOUR ? 0 : S.route; S.newRoute = false; syncDeck(); } }
-  const wake = () => { try { if (!sound) { sound = new Sound(); sound.car = carName; radio.wire(sound); } sound.resume(); } catch (e) { console.warn(e); sound = null; } };
+  const LOUD = { car: +store.get('volCar', 1), env: +store.get('volEnv', 1) }; // гучність своєї машини й середовища
+  const wake = () => { try { if (!sound) { sound = new Sound(); sound.car = carName; for (const k in LOUD) sound.volume(k, LOUD[k]); radio.wire(sound); } sound.resume(); } catch (e) { console.warn(e); sound = null; } };
   // --- радіо
   const drawRadio = () => {
     const box = $('tracks'); box.textContent = ''; radio.list.forEach((t, i) => { const row = document.createElement('div'), a = document.createElement('button'), x = document.createElement('button'); a.textContent = t.name; a.className = 'track'; row.title = t.name; a.setAttribute('aria-pressed', radio.on && i === radio.i); a.onclick = () => { wake(); radio.pick(i); }; x.textContent = '×'; x.className = 'del'; x.setAttribute('aria-label', 'Прибрати ' + t.name); x.onclick = () => radio.remove(i); row.append(a, x); box.append(row); });
@@ -142,9 +143,9 @@ async function boot() {
   const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : coarse ? 'Машина їде сама. Торкнись стрілки, щоб узяти кермо' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
   const intro = (route) => { // вітальні титри: раз на запуск сторінки
     S.intro = true; S.seen = placeAt(veh.p[2]); const where = [['Рівненська область. Село Мости.'], ['Рівненська область. Місто Рівне.'], ['Рівненська область. Траса на Рівне.'], ['Перевал. Далі тільки вниз.'], ['Нічна траса. Чотири смуги.'], ['Ралійна траса. Грязюка.'], ['Рівненська область. Село Мости.']][route] ?? ['Рівненська область.'];
-    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
+    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.mix); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
   };
-  const titles = new Titles($('titles'), () => { if (sound && !sound.muted && S.playing) typeTick(sound.c, sound.out); });
+  const titles = new Titles($('titles'), () => { if (sound && !sound.muted && S.playing) typeTick(sound.c, sound.mix); });
   // Де ми зараз: назва, коли в'їжджаємо в село чи місто
   const byMain = () => Math.abs(roadU(veh.p[0], veh.p[2])) < 110 && veh.p[2] > Z0 && veh.p[2] < Z1, placeAt = (z) => (!byMain() ? '' : city(z) > 0.6 ? 'Рівне' : village(z) > 0.5 ? villageAt(z)[1] : '');
   const HW = byName['Траса'], GO = [() => { putOn(null, START_Z); }, () => { putOn(null, 772); }, () => { putOn(null, WILD_Z - 415); }, () => { putOn(HW, places.pass - 70); }, () => { putOn(HW, places.high - 30); }, () => { putOn(RALLY.p, RALLY.start - 14); }, () => {}], HINT = [null, 'За кільцем Соборна. У двори ведуть ворота з вивіскою', 'Попереду з\'їзди: ліворуч гора, праворуч озеро', 'Довгий спуск із серпантином. Гальмуй до повороту', 'Асфальт сухий, попереду тунель', 'Коло на час: старт під аркою'];
@@ -202,7 +203,8 @@ async function boot() {
       { name: 'Протитуманки', key: 'J', get: () => head.fog, toggle: press('KeyJ') },
       { name: 'Двірники', options: ['Вимк.', 'Звичайно', 'Швидко'], get: () => car.wiper, set: (v) => { car.wiper = v; } },
       { name: 'Світло в салоні', key: 'I', get: () => car.domeOn, toggle: press('KeyI') }, { name: 'Помити машину', key: '5', act: press('Digit5') }, ...(coarse ? [{ name: 'Повернути машину на дорогу', act: () => { toRoad(); if (S.started) { wake(); menu(false); } } }] : [])]],
-    ['Звук', [{ name: 'Без звуку', key: 'N', get: () => !!sound?.muted, toggle: () => { wake(); sound?.mute(); } }]],
+    ['Звук', [...[['car', 'Вихлоп', 'volCar'], ['env', 'Середовище', 'volEnv']].map(([k, name, key]) => ({ name, min: 0, max: 150, step: 5, text: (v) => v + ' %', get: () => Math.round(LOUD[k] * 100), set: (v) => { LOUD[k] = v / 100; store.set(key, LOUD[k]); wake(); sound?.volume(k, LOUD[k]); sound?.demo(k); } })),
+      { name: 'Без звуку', key: 'N', get: () => !!sound?.muted, toggle: () => { wake(); sound?.mute(); } }]],
   ]) { const h = document.createElement('h3'); h.textContent = title; $('pSet').append(h); for (const o of list) deck.push(row($('pSet'), o)); }
   // Шторки праворуч: відкрита лише одна, Esc або друге натискання закриває
   const tabs = [...$('tabs').children]; function shut(but) { for (const b of tabs) { const on = b === but; b.setAttribute('aria-expanded', on); $(b.getAttribute('aria-controls')).hidden = !on; } lift(); } for (const b of tabs) b.onclick = () => (b.id === 'tFull' && screen.can ? (screen.on ? screen.toggle() : screen.wide()) : shut(b.getAttribute('aria-expanded') === 'true' ? null : b)); addEventListener('keydown', (e) => { if (e.code === 'Escape' && !S.playing) shut(); });

@@ -58,19 +58,20 @@ h1 { font: 600 clamp(48px, 8vw, 78px)/.9 var(--dots); text-transform: uppercase;
 .paper-in { max-height: 38vh; overflow-y: auto; background: #e8dfc9; color: #221d16; padding: 14px 18px; border-radius: 3px; display: grid; gap: 10px; font-size: 16px; } .paper-in a { color: #7a2a05; }
 dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 4px 18px; } dl div { display: flex; gap: 9px; } dt { font-weight: 600; white-space: nowrap; flex: none; }
 
-/* --- у грі */
-#hud { position: fixed; right: 16px; bottom: 14px; display: none; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: linear-gradient(#2c2d30, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #55585d; } .playing #hud { display: flex; }
-#hud .lcd { width: 218px; height: 56px; padding: 4px 12px; display: flex; align-items: center; gap: 12px; }
-.sp { display: flex; align-items: baseline; gap: 5px; flex: none; width: 92px; justify-content: flex-end; } .sp small { font-size: 15px; white-space: nowrap; } #speed { font-size: 44px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
-.st { display: grid; font-size: 17px; line-height: 1.1; } #gear { font-weight: 600; } #now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hud button { height: 56px; padding: 4px 9px; display: grid; align-content: center; gap: 4px; font-size: 15px; } #hud button b { color: var(--lamp); font: 600 20px/1 var(--dots); } #bEsp[aria-pressed=false] { color: #1a0d02; background: var(--lamp); } #bEsp[aria-pressed=false] b { color: inherit; }
-.mini .cap, .mini .val { display: none; } .mini .dial { --d: 58px; }
-/* мапа: круглий дисплей у тому ж пластику, що й магнітола */
-#mapBox { position: fixed; left: 16px; bottom: 14px; display: none; padding: 9px; border-radius: 50%; background: linear-gradient(#3a3c40, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #6a6d72, 0 8px 22px #0008; } .playing #mapBox:not([hidden]) { display: block; }
-#mapBox .lcd { width: 196px; height: 196px; border-radius: 50%; } #mapBox.far .lcd { width: 270px; height: 270px; } #map { width: 100%; height: 100%; display: block; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--lamp) 55%, transparent)); }
-#mapBox .lcd::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(155deg, #ffffff1c, #fff0 38%), repeating-linear-gradient(#0000 0 2px, #0002 2px 3px); box-shadow: inset 0 3px 14px #000; pointer-events: none; }
-#mapBox button { position: absolute; right: -14px; bottom: 6px; min-height: 34px; padding: 4px 9px; font-size: 14px; } #mapBox button b { color: var(--lamp); font: 600 17px/1 var(--dots); margin-right: 5px; }
-#toast { position: fixed; left: 50%; top: 8%; transform: translateX(-50%); padding: 8px 18px 9px; background: var(--lcd); color: var(--lamp); border-radius: 5px; box-shadow: 0 0 0 3px #1c1d1f, 0 0 0 4px #000; font: 600 25px/1.15 var(--dots); opacity: 0; transition: opacity .2s; pointer-events: none; text-align: center; max-width: 92vw; } .playing #toast.on { opacity: 1; }
+/* --- у грі: без рамок і тла, тонкі білі цифри, один колір підсвітки */
+#hud, #mapBox, #toast, #touch { --hud: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif; font-family: var(--hud); color: #f4f7fb; text-shadow: 0 0 14px #000a, 0 1px 3px #000c; -webkit-font-smoothing: antialiased; }
+#hud { position: fixed; right: 30px; bottom: 22px; display: none; justify-items: end; gap: 6px; pointer-events: none; } .playing #hud { display: grid; }
+.dash { display: flex; flex-direction: row-reverse; align-items: center; gap: 16px; }
+.tach { position: relative; width: 50px; height: 50px; filter: drop-shadow(0 0 5px #0009); } .tach svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(135deg); }
+.tach circle { fill: none; stroke: #f4f7fb40; stroke-width: 1.6; stroke-dasharray: 75 100; stroke-linecap: round; } #rpm { stroke: #f4f7fb; stroke-width: 2.2; stroke-dasharray: 0 100; } .hot #rpm { stroke: var(--lamp); }
+#gear { position: absolute; inset: 0; display: grid; place-items: center; font-size: 21px; font-weight: 400; line-height: 1; }
+.sp { display: flex; align-items: baseline; gap: 7px; } #speed { font-size: 78px; font-weight: 200; line-height: .86; letter-spacing: -.03em; font-variant-numeric: tabular-nums; min-width: 1.75ch; text-align: right; } .sp small { font-size: 12px; letter-spacing: .06em; opacity: .75; }
+#now { font-size: 13px; opacity: .75; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hints { display: flex; gap: 2px; margin-right: -8px; pointer-events: auto; opacity: .6; transition: opacity .2s; } .hints:hover, .hints:focus-within { opacity: 1; }
+.hints button { font: 400 12px/1 var(--hud); letter-spacing: .02em; color: inherit; text-shadow: inherit; background: none; box-shadow: none; padding: 8px; min-height: 30px; } .hints button:hover:enabled { background: none; } .hints button:active:enabled { transform: none; box-shadow: none; }
+.hints b { font-weight: 600; margin-right: 5px; opacity: .7; } .hints:has([aria-pressed=false]) { opacity: 1; } #bEsp[aria-pressed=false] { color: var(--lamp); }
+#mapBox { position: fixed; left: 22px; bottom: 20px; display: none; width: 200px; height: 200px; padding: 0; border-radius: 50%; background: none; box-shadow: none; } #mapBox.far { width: 280px; height: 280px; } .playing #mapBox:not([hidden]) { display: block; } #mapBox:active:enabled { transform: none; box-shadow: none; } #map { width: 100%; height: 100%; display: block; }
+#toast { position: fixed; left: 50%; top: 9%; transform: translateX(-50%); font-size: 19px; font-weight: 400; line-height: 1.3; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 92vw; } .playing #toast.on { opacity: 1; }
 #dropHint { position: fixed; inset: 0; display: none; place-items: center; font: 600 38px/1 var(--dots); color: var(--lamp); background: rgba(6, 9, 14, .8); border: 4px dashed var(--lamp); pointer-events: none; } .drop #dropHint { display: grid; }
 .nofs .fs { display: none !important; }
 #touch { display: none; }
@@ -83,13 +84,15 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
   .row { grid-template-columns: repeat(4, minmax(0, 1fr)); } .val { font-size: 18px; } .cap { font-size: 16px; }
 }
 @media (pointer: coarse) {
-  .playing #touch { display: block; } #hud { bottom: auto; top: 64px; } #hud button, .mini { display: none; } #hud .lcd { height: 50px; }
-  #mapBox { bottom: auto; top: 120px; left: 10px; padding: 5px; } #mapBox .lcd, #mapBox.far .lcd { width: 116px; height: 116px; } #mapBox button { display: none; }
-  #tSteer { position: fixed; left: 14px; bottom: 26px; width: 44vw; max-width: 330px; height: 84px; border-radius: 42px; background: rgba(35, 36, 39, .7); box-shadow: inset 0 0 0 1px #55585d; touch-action: none; }
-  #tKnob { position: absolute; left: 50%; top: 12px; width: 60px; height: 60px; margin-left: -30px; border-radius: 50%; background: repeating-conic-gradient(#0f1011 0 5deg, #46484c 5deg 10deg); box-shadow: 0 0 0 2px var(--lamp); }
+  .playing #touch { display: block; } #hud { bottom: auto; top: 66px; right: 18px; } .hints { display: none; } #speed { font-size: 56px; } .tach { width: 42px; height: 42px; } #toast { top: 30%; }
+  #mapBox, #mapBox.far { bottom: auto; top: 62px; left: 10px; width: 124px; height: 124px; }
+  #touch button { font: 500 14px/1 var(--hud); color: inherit; background: #0a0e1459; box-shadow: inset 0 0 0 1px #f4f7fb33; border-radius: 12px; } #touch button:active { transform: none; background: #f4f7fb33; }
+  #tSteer { position: fixed; left: 14px; bottom: 26px; width: 44vw; max-width: 330px; height: 84px; border-radius: 42px; background: #0a0e1459; box-shadow: inset 0 0 0 1px #f4f7fb33; touch-action: none; }
+  #tKnob { position: absolute; left: 50%; top: 14px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; background: #f4f7fbd9; }
   .ped { position: fixed; right: 14px; bottom: 26px; display: flex; gap: 10px; } .ped button { width: 86px; height: 100px; touch-action: none; user-select: none; }
-  .top { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; } .top button { flex: 1; padding: 8px 4px; font-size: 16px; }
+  .top { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; } #touch .top button { flex: 1; padding: 8px 4px; font-size: 13px; }
 }
+@media (pointer: coarse) and (max-width: 620px) { .top { display: grid; grid-template-columns: repeat(4, 1fr); } #hud { top: 124px; } #mapBox, #mapBox.far { top: 116px; } }
 /* Титри на початку й назви місць */
 #titles { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 0 5vw; color: #f3efe4; opacity: 0; z-index: 2; font-family: "Sofia Sans Extra Condensed", "Arial Narrow", Arial, sans-serif; text-transform: uppercase; text-shadow: 0 2px 18px #000, 0 0 3px #000; }
 #titles::before, #titles::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 1s ease; } #titles::before { top: 0; } #titles::after { bottom: 0; }
@@ -101,4 +104,3 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 #hud, #mapBox { transition: opacity .8s ease; } body:has(#titles.cine:not(.out)) :is(#toast, #hud, #mapBox) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { #toast, .tape svg { transition: none; } .music .reel { animation: none; } }
 
-@media (max-width: 430px) { #kVol2 { display: none; } }

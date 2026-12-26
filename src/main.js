@@ -30,9 +30,9 @@ import { PHONE } from './phone.js';
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('peremety.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('peremety.' + k, v); } catch { /* приватний режим */ } } };
 const QUALITY = {
-  low: { scale: 0.7, msaa: 0, shadow: 0, snow: 6000, vol: 8, blur: 0, trees: 110, ahead: 5, behind: 1, rows: 1.5, tex: 256, mirror: 0, live: 0, cars: 0.6 },
-  medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 6, behind: 2, rows: 3, tex: 512, mirror: 512, live: 128, cars: 0.85 },
-  high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 8, behind: 2, rows: 4, tex: 512, mirror: 768, live: 256, cars: 1 },
+  low: { scale: 0.7, msaa: 0, shadow: 0, snow: 6000, vol: 8, blur: 0, trees: 110, ahead: 7, behind: 1, rows: 1.5, tex: 256, mirror: 0, live: 0, cars: 0.6 },
+  medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 9, behind: 2, rows: 3, tex: 512, mirror: 512, live: 128, cars: 0.85 },
+  high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 10, behind: 2, rows: 4, tex: 512, mirror: 768, live: 256, cars: 1 },
   // Єдиний режим телефона: на вигляд як середній, але легший. Дрібні картинки, половина згладжування, тіні й відблиски через кадр (див. draw)
   phone: { scale: 1.4, msaa: 2, shadow: 1024, snow: 10000, vol: 8, blur: 0, trees: 150, ahead: 6, behind: 1, rows: 2, tex: 256, an: 2, mirror: 256, live: 128, cars: 0.8 },
 };

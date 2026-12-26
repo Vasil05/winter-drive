@@ -28,7 +28,8 @@
 - `src/light.js`, `src/fx.js`, `src/post.js` фари, снігопад, світло в повітрі. `Spray` у `src/fx.js`: курява й грудки снігу з-під коліс, а на асфальті в заносі легкий дим гуми (`burn`).
 - `src/audio.js` звук двигуна з петель на сталих обертах, сніг, вітер, удари; `src/radio.js` магнітола для файлів гравця.
 - `src/traffic.js` потік машин: дистанція, світлофори, об'їзд, гальмування перед гравцем. `src/fleet.js` малює потік і припарковані авто: зблизька детальна модель із салоном і водієм, далі дві простіші (відстані в `reach`), номери для всіх одним викликом. У кадрі відблисків усі машини найпростіші (`simple`).
-- `src/minimap.js` мапа, `src/wild.js` знаки, міст, багаття, хатинка рибалки.
+- `src/ao.js` м'які тіні в салоні: рахуються один раз, коли машина завантажилась.
+- `src/minimap.js` мапа: тонкі лінії на прозорому полотні, без рамки, `src/wild.js` знаки, міст, багаття, хатинка рибалки.
 - `src/grime.js` сніг і бруд, що налипають на машини. Скільки їх на машині гравця, вирішує `weather()` у `src/car.js`; клавіша 5 очищає.
 - `src/ring.js` кільце на в'їзді в місто: стела, ліхтарі, знаки. Саме полотно й плавні з'їзди описує `net.js`.
 - `src/crash.js` удари: машини мають масу й обертання, припарковані теж зсуваються й штовхають сусідні.
@@ -59,13 +60,14 @@
 
 - `python3 tools/bake-ground.py` земля: `ground-N` (сніг, брили, стоптаний сніг, асфальт, латаний асфальт, грязюка) і `track` (укочена дорога 8 × 10 м).
 - `python3 tools/bake-trees.py` ялинова лапа зі снігом і без, гілка берези, кущ, суха трава, кора. Кора берези рахована: вільного скану не знайшлося.
-- `python3 tools/bake-walls.py` стіни міста (`wall-N`), дрібні речі (`prop-N`), зерно шкіри й тканини в салоні (`cabin-N`).
+- `python3 tools/bake-walls.py` стіни міста (`wall-N`), дрібні речі (`prop-N`), зерно тканини в салоні (`cabin-1`).
+- `python3 tools/bake-cabin.py` шкіра й пластик салону (`cabin-0`, `cabin-2`): пораховано кодом, без фотографій.
 
 Потрібні numpy, scipy, pillow і доступ до api.polyhaven.com та dl.polyhaven.org; скани лягають у `PHOTO_CACHE`. Середній колір шарів `wall` і `prop` записано в `MEAN` у коді: фарба ділиться на нього, тож після зміни картинки середнє має лишитися тим самим (про це дбає `level()` у `tools/photo.py`).
 
-Скани: asbestos_sheet_02, asphalt_02, asphalt_04, blue_metal_plate, blue_painted_planks, broken_brick_wall, brown_mud_03, concrete_wall_006, concrete_wall_007, fabric_leather_02, factory_brick, green_metal_rust, old_planks_02, pebble_embedded_pavement, pine_bark, road_damaged, rough_linen, rough_wood, rusty_metal_04, snow_01, snow_02, snow_03, square_tiled_wall, whitewashed_brick, worn_brick_wall; рослини: fir_tree_01, grass_medium_02.
+Скани: asbestos_sheet_02, asphalt_02, asphalt_04, blue_metal_plate, blue_painted_planks, broken_brick_wall, brown_mud_03, concrete_wall_006, concrete_wall_007, factory_brick, green_metal_rust, old_planks_02, pebble_embedded_pavement, pine_bark, road_damaged, rough_linen, rough_wood, rusty_metal_04, snow_01, snow_02, snow_03, square_tiled_wall, whitewashed_brick, worn_brick_wall; рослини: fir_tree_01, grass_medium_02.
 
-Клавіші: 3 мапа (мала, велика, вимкнена). Машину й колір міняють крутилки в меню, колір кожної машини запам'ятовується окремо.
+Клавіші: 3 мапа (мала, велика, вимкнена), − і = гучність музики. Машину й колір міняють крутилки в меню, колір кожної машини запам'ятовується окремо.
 
 Швидкодія: кількість ламп у сцені має бути сталою, інакше всі матеріали перекомпілюються посеред їзди; дорога добудовується по 2 мс на кадр; далі 80 м дерева стають силуетами, а тінь завжди кидає силует; малюємо не частіше 60 разів на секунду; якщо відеокарта не встигає, роздільність трохи падає (не нижче 60 %) і пробує повернутися.
 

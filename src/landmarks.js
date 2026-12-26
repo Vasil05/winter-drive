@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WALL, solid, pane } from './walls.js';
 import { rng } from './noise.js';
+import { block, paint as dress } from './props.js';
 
 // Стіни пофарбовано в кілька кольорів; за кольором матеріал сам обирає фактуру: тиньк, цеглу, бетон чи бляху
 const SKIN = new Map(), skin = (layer, wear, ...cs) => cs.forEach((c) => SKIN.set(c, [layer, wear]));
@@ -11,6 +12,7 @@ skin(WALL.plain, 0, 0xdfe8f2, 0xc99a2e, 0x33363a, 0xffffff); skin(WALL.plaster, 
 skin(WALL.metal, 0.35, 0x2f5a4a, 0x46525a, 0x5b3a2e, 0x3a5a44, 0x4a4f55, 0xb0382c, 0xd8c23a, 0x4c7a4a); skin(WALL.oldBrick, 0.7, 0x8a5a38); skin(WALL.plaster, 0, 0x7a2a26, 0x5b452d, 0x3a4038);
 const paint = (g, c) => { const [l, w] = SKIN.get(c) ?? [WALL.concrete, 0.6]; return solid(g, l, l === WALL.oldBrick ? null : c, w); };
 const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y + h / 2, z), c), cyl = (a, b, h, x, y, z, c, s = 16) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y + h / 2, z), c);
+const bar = (w, h, d, x, y, z, c) => block(w, h, d, x, y + h / 2, z, c), rod = (a, b, h, x, y, z, c, s = 8) => dress(new THREE.CylinderGeometry(a, b, h, s).translate(x, y + h / 2, z), c); // лавки й двір малює спільний матеріал дрібних речей
 const lit = rng(5), hall = (kind, w, h, o) => pane(kind, 0, h / 2, lit, { w, h, lit: true, I: 0.85, sill: 1, room: [Math.max(6, w + 3), h + 2.2], ...o }), plane = (w, h, x, y, z, o) => hall('tall', w, h, o).translate(x, y - h / 2, z);
 const SNOW = 0xdfe8f2, GOLD = 0xc99a2e;
 const lathe = (pts, x, y, z, c, s = 18) => paint(new THREE.LatheGeometry(pts.map(([r, h]) => new THREE.Vector2(r, h)), s).translate(x, y, z), c);
@@ -43,10 +45,10 @@ export function makeLandmarks() {
   }
   // Пам'ятник на майдані, лави, перила мосту
   L.statue = mergeGeometries([box(3.4, 0.5, 3.4, 0, -0.2, 0, 0x5b5852), box(1.7, 3, 1.7, 0, 0.3, 0, 0x6d2f2a), cyl(0.42, 0.62, 2.1, 0, 3.3, 0, 0x3a4038, 10), cyl(0.34, 0.42, 0.5, 0, 5.3, 0, 0x3a4038, 10), paint(new THREE.SphereGeometry(0.29, 12, 8).translate(0, 6.05, 0), 0x3a4038), box(0.5, 0.12, 0.5, 0, 6.28, 0, SNOW), box(1.0, 0.1, 0.7, 0, 5.72, 0, SNOW)]);
-  L.bench = mergeGeometries([box(1.8, 0.08, 0.5, 0, 0.45, 0, 0x5b452d), box(1.8, 0.5, 0.06, 0, 0.5, -0.24, 0x5b452d), box(0.1, 0.5, 0.45, -0.7, 0, 0, 0x33363a), box(0.1, 0.5, 0.45, 0.7, 0, 0, 0x33363a), box(1.8, 0.12, 0.5, 0, 0.53, 0.02, SNOW)]);
+  L.bench = mergeGeometries([bar(1.8, 0.08, 0.5, 0, 0.45, 0, 0x5b452d), bar(1.8, 0.5, 0.06, 0, 0.5, -0.24, 0x5b452d), bar(0.1, 0.5, 0.45, -0.7, 0, 0, 0x33363a), bar(0.1, 0.5, 0.45, 0.7, 0, 0, 0x33363a), bar(1.8, 0.12, 0.5, 0, 0.53, 0.02, SNOW)]);
   L.rail = mergeGeometries([box(40, 0.18, 0.4, 0, 1.0, 0, 0x8d8a82), box(40, 0.12, 0.42, 0, 1.18, 0, SNOW), ...Array.from({ length: 27 }, (_, i) => box(0.28, 1.1, 0.24, -19.5 + i * 1.5, 0, 0, 0x8d8a82)), ...[-19.6, -6.5, 6.5, 19.6].map((x) => box(0.8, 1.7, 0.7, x, 0, 0, 0x7d7a72))]);
   // Двір: гойдалка, грибок, турнік із килимом, смітник, труба газопроводу
-  L.yard = mergeGeometries([cyl(0.05, 0.05, 2.3, -4, 0, 0, 0xb0382c, 6), cyl(0.05, 0.05, 2.3, -1.4, 0, 0, 0xb0382c, 6), box(2.7, 0.07, 0.07, -2.7, 2.25, 0, 0xb0382c), box(0.5, 0.05, 0.25, -2.7, 0.55, 0, 0x5b452d), box(0.02, 1.7, 0.02, -2.9, 0.58, 0, 0x33363a), box(0.02, 1.7, 0.02, -2.5, 0.58, 0, 0x33363a), cyl(0.07, 0.07, 2, 1.4, 0, 0.5, 0xd8c23a, 6), paint(new THREE.ConeGeometry(1.3, 0.7, 10).translate(1.4, 2.3, 0.5), 0xb0382c), paint(new THREE.ConeGeometry(1.25, 0.5, 10).translate(1.4, 2.5, 0.5), SNOW), cyl(0.04, 0.04, 1.9, 4, 0, -0.8, 0x4c7a4a, 6), cyl(0.04, 0.04, 1.9, 6.2, 0, -0.8, 0x4c7a4a, 6), box(2.3, 0.05, 0.05, 5.1, 1.85, -0.8, 0x4c7a4a), box(1.7, 1.5, 0.05, 5.1, 0.35, -0.8, 0x7a2a26), box(1.2, 0.2, 1.2, 1.4, 0, 0.5, 0x5b452d)]);
+  L.yard = mergeGeometries([rod(0.05, 0.05, 2.3, -4, 0, 0, 0xb0382c, 6), rod(0.05, 0.05, 2.3, -1.4, 0, 0, 0xb0382c, 6), bar(2.7, 0.07, 0.07, -2.7, 2.25, 0, 0xb0382c), bar(0.5, 0.05, 0.25, -2.7, 0.55, 0, 0x5b452d), bar(0.02, 1.7, 0.02, -2.9, 0.58, 0, 0x33363a), bar(0.02, 1.7, 0.02, -2.5, 0.58, 0, 0x33363a), rod(0.07, 0.07, 2, 1.4, 0, 0.5, 0xd8c23a, 6), dress(new THREE.ConeGeometry(1.3, 0.7, 10).translate(1.4, 2.3, 0.5), 0xb0382c), dress(new THREE.ConeGeometry(1.25, 0.5, 10).translate(1.4, 2.5, 0.5), SNOW), rod(0.04, 0.04, 1.9, 4, 0, -0.8, 0x4c7a4a, 6), rod(0.04, 0.04, 1.9, 6.2, 0, -0.8, 0x4c7a4a, 6), bar(2.3, 0.05, 0.05, 5.1, 1.85, -0.8, 0x4c7a4a), bar(1.7, 1.5, 0.05, 5.1, 0.35, -0.8, 0x7a2a26), bar(1.2, 0.2, 1.2, 1.4, 0, 0.5, 0x5b452d)]);
   L.bins = mergeGeometries([0, 1, 2].flatMap((i) => [box(1.2, 1.15, 0.9, i * 1.35 - 1.35, 0.1, 0, [0x3a5a44, 0x4a4f55, 0x3a5a44][i]), box(1.25, 0.16, 0.95, i * 1.35 - 1.35, 1.25, 0, SNOW)]).concat([box(4.6, 1.5, 0.1, 0, 0, -0.75, 0x77746d)]));
   L.gate = mergeGeometries([box(0.7, 3.2, 0.7, -4.3, -0.2, 0, 0x8a5a38), box(0.7, 3.2, 0.7, 4.3, -0.2, 0, 0x8a5a38), box(0.9, 0.25, 0.9, -4.3, 3, 0, SNOW), box(0.9, 0.25, 0.9, 4.3, 3, 0, SNOW), box(9.4, 0.5, 0.3, 0, 4, 0, 0x33363a), box(0.12, 1.2, 0.12, -4.3, 3, 0, 0x33363a), box(0.12, 1.2, 0.12, 4.3, 3, 0, 0x33363a)]);
   return L;

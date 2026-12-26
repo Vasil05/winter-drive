@@ -9,6 +9,7 @@ import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
 import { groundMaterial } from './ground.js';
+import { PROP, SNOW, block, paint, propMaterial } from './props.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
 
@@ -46,32 +47,30 @@ export function retro(mat, k) { // світловідбивна плівка: с
   };
   mat.customProgramCacheKey = () => 'retro' + k; return mat;
 }
-const tint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const box = (w, h, d, x, y, z, c = 0xffffff, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); if (rz) g.rotateZ(rz); g.translate(x, y, z); return tint(g, c); };
+const box = (w, h, d, x, y, z, c = 0xffffff, rz = 0, kind) => block(w, h, d, x, y, z, c, kind, rz);
 
 function house(seed) {
   const r = rng(seed), w = 5.5 + r() * 3, d = 6 + r() * 4, h = 2.7 + r() * 0.7, rise = w * (0.36 + r() * 0.16);
-  const color = [0x6b4a2f, 0x4d5b45, 0x7a6a52, 0x3f5160, 0x73402f][Math.floor(r() * 5)], wall = [], snow = [], lit = [], dark = [];
-  const uv = (g, f) => { const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (f ? p.getZ(i) : p.getX(i)) / 3, p.getY(i) / 3); return g; };
-  wall.push(uv(box(w, h, 0.12, 0, h / 2, d / 2, color)), uv(box(w, h, 0.12, 0, h / 2, -d / 2, color)), uv(box(0.12, h, d, w / 2, h / 2, 0, color), 1), uv(box(0.12, h, d, -w / 2, h / 2, 0, color), 1));
+  const [color, skin] = [[0x6b4a2f, PROP.planks], [0x56664d, PROP.siding], [0x7a6a52, PROP.planks], [0x465a6b, PROP.siding], [0x7d4634, PROP.siding]][seed % 5], TRIM = 0xb9bcb6, wall = [], snow = [], lit = [], dark = [], add = (w, h, d, x, y, z, c, k, rz) => wall.push(box(w, h, d, x, y, z, c, rz, k)); r();
+  for (const e of [-1, 1]) { add(w, h, 0.12, 0, h / 2, e * d / 2, color, skin); add(0.12, h, d, e * w / 2, h / 2, 0, color, skin); for (const q of [-1, 1]) add(0.17, h, 0.17, e * w / 2, h / 2, q * d / 2, TRIM, PROP.siding); }
   const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, rise)]);
-  for (const s of [-1, 1]) wall.push(uv(tint(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).translate(0, h, s * d / 2 - 0.05), color)));
-  wall.push(uv(box(w + 0.3, 0.6, d + 0.3, 0, 0.05, 0, 0x55504a)));
+  for (const s of [-1, 1]) wall.push(paint(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).translate(0, h, s * d / 2 - 0.05), color, PROP.planks));
+  add(w + 0.3, 0.6, d + 0.3, 0, 0.05, 0, 0x6a665e, PROP.concrete);
   const a = Math.atan2(rise, w / 2), sl = Math.hypot(rise, w / 2) + 0.55;
   for (const s of [-1, 1]) {
     const cx = s * (w / 4 + 0.17), cy = h + rise / 2 - 0.12;
-    wall.push(uv(box(sl, 0.1, d + 0.9, cx, cy, 0, 0x3a3330, -s * a)));
+    add(sl, 0.1, d + 0.9, cx, cy, 0, 0x4a4038, PROP.wood, -s * a);
     // шапка снігу на даху з м'яким нерівним краєм
     const g = new THREE.BoxGeometry(sl + 0.14, 0.34, d + 1.06, 12, 2, 22), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), e = Math.min(1, (sl / 2 + 0.07 - Math.abs(x)) / 0.35, (d / 2 + 0.53 - Math.abs(z)) / 0.35); if (y > 0) p.setY(i, y * (0.45 + 0.55 * Math.sqrt(Math.max(0, e))) + (noise2(x * 1.7 + seed * 9, z * 1.7) - 0.5) * 0.12); if (Math.abs(y) < 0.01) p.setX(i, x * 1.006); }
-    g.rotateZ(-s * a); g.translate(cx + s * Math.sin(a) * 0.19, cy + Math.cos(a) * 0.2, 0); g.computeVertexNormals(); snow.push(tint(g.toNonIndexed(), 0xdfe8f2));
+    g.rotateZ(-s * a); g.translate(cx + s * Math.sin(a) * 0.19, cy + Math.cos(a) * 0.2, 0); g.computeVertexNormals(); snow.push(paint(g, SNOW));
   }
-  wall.push(box(0.55, 1.5, 0.55, w * 0.2, h + rise * 0.75 + 0.35, d * 0.15, 0x6a3c2e)); snow.push(box(0.66, 0.16, 0.66, w * 0.2, h + rise * 0.75 + 1.17, d * 0.15, 0xdfe8f2));
-  const win = (x, y, z, ry, on) => { const g = new THREE.PlaneGeometry(0.95, 1.2).toNonIndexed(); g.rotateY(ry); g.translate(x, y, z); tint(g, 0xffffff); (on ? lit : dark).push(g); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
+  add(0.55, 1.5, 0.55, w * 0.2, h + rise * 0.75 + 0.35, d * 0.15, 0x74483a, PROP.brick); snow.push(box(0.66, 0.16, 0.66, w * 0.2, h + rise * 0.75 + 1.17, d * 0.15, SNOW));
+  const win = (x, y, z, ry, on) => { const g = new THREE.PlaneGeometry(0.95, 1.2).toNonIndexed(); g.rotateY(ry); g.translate(x, y, z); (on ? lit : dark).push(g); const side = ry % Math.PI !== 0; for (const [a, b, p, q] of [[1.13, 0.09, 0, 0.64], [1.13, 0.09, 0, -0.64], [0.09, 1.28, 0.52, 0], [0.09, 1.28, -0.52, 0]]) add(side ? 0.06 : a, b, side ? a : 0.06, x + (side ? 0 : p), y + q, z + (side ? p : 0), TRIM, PROP.siding); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
   for (const s of [-1, 1]) { for (const k of [-0.25, 0.25]) win(s * (w / 2 + 0.07), h * 0.55, d * k, s * Math.PI / 2, r() < 0.62); win(-w * 0.2, h * 0.55, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.5); if (r() < 0.6) win(0, h + rise * 0.32, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.4); }
-  wall.push(box(0.95, 2.05, 0.08, w * 0.24, 1.2, d / 2 + 0.07, 0x3b2417)); snow.push(box(1.8, 0.2, 1.3, w * 0.24, 2.62, d / 2 + 0.6, 0xdfe8f2)); wall.push(box(1.7, 0.08, 1.2, w * 0.24, 2.48, d / 2 + 0.6, 0x3a3330));
-  for (const s of [-0.75, 0.75]) wall.push(box(0.09, 2.4, 0.09, w * 0.24 + s, 1.25, d / 2 + 1.1, 0x3a3330));
-  return { w, d, wall: mergeGeometries(wall.map(strip)), snow: mergeGeometries(snow.map(strip)), lit: lit.length ? mergeGeometries(lit.map(strip)) : null, dark: dark.length ? mergeGeometries(dark.map(strip)) : null };
+  add(0.95, 2.05, 0.08, w * 0.24, 1.2, d / 2 + 0.07, 0x5a3a26, PROP.planks); snow.push(box(1.8, 0.2, 1.3, w * 0.24, 2.62, d / 2 + 0.6, SNOW)); add(1.7, 0.08, 1.2, w * 0.24, 2.48, d / 2 + 0.6, 0x4a4038, PROP.wood);
+  for (const s of [-0.75, 0.75]) add(0.09, 2.4, 0.09, w * 0.24 + s, 1.25, d / 2 + 1.1, 0x6b5a48, PROP.wood);
+  return { w, d, wall: mergeGeometries([...wall, ...snow]), lit: lit.length ? mergeGeometries(lit.map(strip)) : null, dark: dark.length ? mergeGeometries(dark.map(strip)) : null };
 }
 const strip = (g) => { if (g.index) g = g.toNonIndexed(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; };
 
@@ -82,20 +81,20 @@ export class World {
     this.scene = scene; this.q = q; this.job = null; this.near0 = null; this.trees = trees; this.chunks = new Map(); this.lamps = [];
     this.snow = groundMaterial();
     const lam = (o) => new THREE.MeshLambertMaterial(o);
-    this.mWood = lam({ map: T.planks(), vertexColors: true }); this.mSnow = lam({ vertexColors: true }); this.mPlain = lam({ vertexColors: true });
+    this.mPlain = propMaterial();
     const wt = T.windowTex(); this.mLit = new THREE.MeshBasicMaterial({ map: wt, color: new THREE.Color(1.25, 1.05, 0.8), fog: true }); this.mDark = new THREE.MeshStandardMaterial({ map: wt, color: 0x0b0f16, roughness: 0.15 });
     this.houses = [1, 2, 3, 4, 5].map(house);
     // Паркан
-    const f = []; for (let i = 0; i < 12; i++) { const hh = 1.15 + (i * 7 % 5) * 0.02; f.push(box(0.105, hh, 0.025, 0, hh / 2, -1.1 + i * 0.2, 0x7d6b55).rotateY(0)); } f.forEach((g) => g.rotateY(0));
+    const f = []; for (let i = 0; i < 12; i++) { const hh = 1.15 + (i * 7 % 5) * 0.02; f.push(box(0.105, hh, 0.025, 0, hh / 2, -1.1 + i * 0.2, 0x7d6b55)); }
     const pk = f.map((g) => g); pk.push(box(0.05, 0.08, 2.4, 0.04, 0.35, 0, 0x5d5040), box(0.05, 0.08, 2.4, 0.04, 0.92, 0, 0x5d5040), box(0.12, 1.4, 0.12, 0.05, 0.6, -1.2, 0x4a4036));
-    const cap = []; for (let i = 0; i < 12; i++) cap.push(box(0.13, 0.05, 0.13, 0, 1.18 + (i * 7 % 5) * 0.02, -1.1 + i * 0.2, 0xe2eaf3)); cap.push(box(0.16, 0.12, 0.17, 0.05, 1.35, -1.2, 0xe2eaf3));
-    this.fence = mergeGeometries([...pk, ...cap].map(strip));
+    const cap = []; for (let i = 0; i < 12; i++) cap.push(box(0.10, 0.075, 0.14, 0, 1.185 + (i * 7 % 5) * 0.02, -1.1 + i * 0.2, SNOW)); cap.push(box(0.19, 0.14, 0.19, 0.05, 1.36, -1.2, SNOW));
+    this.fence = mergeGeometries([...pk, ...cap]);
     // Стовп, ліхтар, віха
-    const cyl = (a, b, h, y, c, s = 8) => tint(new THREE.CylinderGeometry(a, b, h, s).toNonIndexed().translate(0, y, 0), c);
-    this.pole = mergeGeometries([cyl(0.09, 0.14, 8.6, 3.9, 0x4a4038), box(1.7, 0.1, 0.1, 0, 7.6, 0, 0x4a4038), ...[-0.75, 0, 0.75].map((x) => cyl(0.035, 0.045, 0.14, 7.72, 0x9aa79a, 6).translate(x, 0, 0)), box(1.7, 0.05, 0.12, 0, 7.67, 0, 0xe2eaf3)].map(strip));
-    this.arm = mergeGeometries([box(1.7, 0.06, 0.06, -0.85, 6.6, 0, 0x555a5e, -0.12), box(0.55, 0.1, 0.24, -1.75, 6.72, 0, 0x777c80)].map(strip));
+    const cyl = (a, b, h, y, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(0, y, 0), c);
+    this.pole = mergeGeometries([cyl(0.09, 0.14, 8.6, 3.9, 0x4a4038), box(1.7, 0.1, 0.1, 0, 7.6, 0, 0x4a4038), ...[-0.75, 0, 0.75].map((x) => cyl(0.035, 0.045, 0.14, 7.72, 0x9aa79a, 6).translate(x, 0, 0)), box(1.7, 0.05, 0.12, 0, 7.67, 0, SNOW)]);
+    this.arm = mergeGeometries([box(1.7, 0.06, 0.06, -0.85, 6.6, 0, 0x555a5e, -0.12), box(0.55, 0.1, 0.24, -1.75, 6.72, 0, 0x777c80)]);
     this.lampHead = box(0.4, 0.03, 0.17, -1.75, 6.655, 0); this.mLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 1.9) });
-    this.post = mergeGeometries([box(0.12, 1.25, 0.09, 0, 0.45, 0, 0xd6dade), box(0.125, 0.24, 0.095, 0, 0.83, 0, 0x101214), box(0.14, 0.07, 0.11, 0, 1.11, 0, 0xeaf0f6)].map(strip));
+    this.post = mergeGeometries([box(0.12, 1.25, 0.09, 0, 0.45, 0, 0xd6dade), box(0.125, 0.24, 0.095, 0, 0.83, 0, 0x101214), box(0.14, 0.07, 0.11, 0, 1.11, 0, SNOW)]);
     this.reflector = box(0.07, 0.15, 0.11, 0, 0.83, 0); this.mRefl = retro(new THREE.MeshLambertMaterial({ color: 0xffb27a }), 0.55); this.mReflW = retro(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.55);
     this.signPole = cyl(0.035, 0.035, 3, 1.2, 0x8a8f94, 6); this.mSign = {};
     for (const k of ['left', 'right', 'slip']) this.mSign[k] = this.signMat(T.signTex(k));
@@ -247,11 +246,11 @@ export class World {
     if (v < 0.35) return;
     // Паркани й дачі
     const panels = []; for (const s of [-1, 1]) for (let z = z0 + 1.2; z < z0 + LEN; z += 2.4) { if (village(z) < 0.5 || hash2(Math.floor(z / 13), s + 5) < 0.22) continue; const u = s * 9.6, x = toWorldX(u, z); if (taken(x, z, null, z, 1.3) || taken(toWorldX(u, z + 1.2), z + 1.2, null, z, 1.1)) continue; const z2 = z + 1.2, x2 = toWorldX(u, z2), z1 = z - 1.2, x1 = toWorldX(u, z1), h1 = height(x1, z1), h2 = height(x2, z2); const d = new THREE.Vector3(x2 - x1, h2 - h1, z2 - z1), l = d.length(); panels.push(new THREE.Matrix4().compose(new THREE.Vector3(x, (h1 + h2) / 2 - 0.1, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.asin(d.y / l), Math.atan2(d.x, d.z), (r() - 0.5) * 0.12, 'YXZ')), new THREE.Vector3(s, 1, l / 2.4))); for (const q of [-0.8, 0, 0.8]) c.obs.push([x + d.x * q / 2.4, z + d.z * q / 2.4, 0.42]); }
-    this.inst(c, this.fence, this.mFence ??= new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), panels);
+    this.inst(c, this.fence, this.mPlain, panels);
     for (const s of [-1, 1]) for (const oz of [10, 30]) {
       if (r() < 0.12 || village(z0 + oz) < 0.6) continue;
       const h = this.houses[Math.floor(r() * 5)], z = z0 + oz + (r() - 0.5) * 4, u = s * (17 + r() * 5), x = toWorldX(u, z); if (taken(x, z, null, z, h.d / 2 + 1.6)) continue; const ry = yaw(z) + [0, Math.PI / 2, Math.PI, -Math.PI / 2][Math.floor(r() * 4)] + (r() - 0.5) * 0.2, y = height(x, z) - 0.05;
-      mesh(h.wall, this.mWood, x, y, z, ry); mesh(h.snow, this.mSnow, x, y, z, ry); if (h.lit) mesh(h.lit, this.mLit, x, y, z, ry, false); if (h.dark) mesh(h.dark, this.mDark, x, y, z, ry, false);
+      mesh(h.wall, this.mPlain, x, y, z, ry); if (h.lit) mesh(h.lit, this.mLit, x, y, z, ry, false); if (h.dark) mesh(h.dark, this.mDark, x, y, z, ry, false);
       for (let q = -1; q <= 1; q += 0.25) for (const [px, pzz] of [[q * h.w / 2, h.d / 2], [q * h.w / 2, -h.d / 2], [h.w / 2, q * h.d / 2], [-h.w / 2, q * h.d / 2]]) c.obs.push([x + Math.cos(ry) * px + Math.sin(ry) * pzz, z - Math.sin(ry) * px + Math.cos(ry) * pzz, 0.6]);
     }
   }

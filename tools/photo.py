@@ -97,7 +97,7 @@ def lum(c):
 def level(c, target, keep=1.0):
     """Зсуває середній колір до target, контраст множить на keep"""
     m = c.reshape(-1, 3).mean(0)
-    return np.clip((c / m) ** keep * np.array(target, np.float32), 0, 1)
+    return np.clip(np.maximum(c / m, 0) ** keep * np.array(target, np.float32), 0, 1)
 
 
 def save(name, rgb=None, slope=None, height=None, k=1.0, q=86, qn=88):

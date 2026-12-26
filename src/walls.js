@@ -1,4 +1,4 @@
-// Матеріали міста: стіни з десяти шарів (textures/wall-*.webp, робить tools/bake-walls.py) і вікна зі справжньою глибиною кімнат.
+// Матеріали міста: стіни з десяти шарів (textures/wall-*.webp, фотоскани, робить tools/bake-walls.py) і вікна зі справжньою глибиною кімнат.
 // Одна сітка стін = один виклик малювання: який шар, наскільки пошарпаний і чи є шви панелей, записано у вершинах.
 import * as THREE from 'three';
 import { hash2, rng } from './noise.js';
@@ -6,7 +6,7 @@ import { CITY_Z, AXIS, widen } from './base.js';
 import { loadLayers, flat } from './layers.js';
 
 export const WALL = { silicate: 0, brick: 1, oldBrick: 2, plaster: 3, tile: 4, gravel: 5, concrete: 6, metal: 7, slate: 8, oldSilicate: 9, plain: -1 };
-const COUNT = 10, TILE = [2.6, 2.4];
+const COUNT = 10, TILE = [2.0, 1.5, 1.8, 2.2, 2.0, 1.8, 2.0, 2.0, 1.8, 1.3]; // метрів у плитці кожного шару
 // Середній колір шару (sRGB): фарбу 0xRRGGBB ділимо на нього, щоб стіна вийшла саме того кольору
 const MEAN = [[161, 157, 148], [125, 76, 60], [101, 67, 54], [198, 193, 184], [168, 166, 158], [120, 114, 106], [135, 131, 123], [186, 177, 169], [122, 122, 117], [127, 119, 107]].map(([r, g, b]) => new THREE.Color(`rgb(${r},${g},${b})`));
 
@@ -17,6 +17,7 @@ const U = { // спільні для всіх стін і вікон
 const I0 = Math.floor((CITY_Z - 520) / 40), NL = 28; // квартали, де є ліхтарі
 for (let k = 0; k < NL; k++) U.uLive.value.push(new THREE.Vector4(...[-1, 1].map((s) => (hash2(I0 + k, s + 3) < 0.13 ? 0 : 1)), widen((I0 + k) * 40 + 8), widen((I0 + k) * 40 + 28)));
 
+export const noise = () => (U.tNoise.value ??= noiseTex());
 export async function loadWalls(size = 1024, aniso = 8) { [U.tA.value, U.tN.value] = await loadLayers('wall', COUNT, size, aniso); }
 // Плями, патьоки, вицвітання: чотири незалежні безшовні шуми в одній картинці
 export function noiseTex(n = 256) {
@@ -77,12 +78,13 @@ export function wallMaterial(flood = false) {
   m.customProgramCacheKey = () => 'wall' + flood;
   m.onBeforeCompile = (s) => wire(m, s, 'attribute vec2 met; attribute vec4 mat; varying vec2 vM; flat varying vec4 vMat; ', 'vM = met; vMat = mat;', /* glsl */`
     precision highp sampler2DArray; uniform sampler2DArray tA, tN; varying vec2 vM; flat varying vec4 vMat; vec2 gN = vec2(0.0); float gSnow = 0.0;
+    const float TL[10] = float[10](${TILE.map((v) => v.toFixed(2)).join(', ')});
     float hs(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`, [
     ['void main() {', FRAME + '\nvoid main() {'],
     ['#include <color_fragment>', /* glsl */`
     vec3 tint = vColor.rgb; int L = int(floor(vMat.x + 0.5));
     if (L < 0) diffuseColor.rgb *= tint; else {
-      float wear = vMat.y, seed = vMat.w; vec2 uv = vM / vec2(${TILE[0].toFixed(1)}, ${TILE[1].toFixed(1)}) + floor(vec2(seed * 7.0, seed * 3.0)), w1 = vWp.xz * 0.013;
+      float wear = vMat.y, seed = vMat.w; vec2 uv = vM / TL[L] + fract(vec2(seed * 7.0, seed * 3.0)) * step(2.5, vMat.x), w1 = vWp.xz * 0.013;
       vec2 big = vM * 0.043 + seed * vec2(0.37, 0.71) + w1.x + w1.y, mid = vM * 0.19 + seed * 0.53; vec4 n1 = texture2D(tNoise, big), n2 = texture2D(tNoise, mid);
       vec3 a = texture(tA, vec3(uv, float(L))).rgb; vec3 nh = texture(tN, vec3(uv, float(L))).rgb; vec3 c = a * tint; vec2 t = nh.xy * 2.0 - 1.0;
       // що під верхнім шаром: під тиньком стара цегла, під плиткою й крихтою бетон, свіжий мур місцями вивітрений
@@ -90,7 +92,7 @@ export function wallMaterial(flood = false) {
       if (K != L && wear > 0.12) {
         float low = exp(-max(vM.y - 0.4, 0.0) * 0.55), f = n1.r * 0.62 + n2.r * 0.38 + low * 0.10 * wear + (nh.z - 0.5) * 0.05, cut = L == 3 ? mix(0.90, 0.67, wear) : L >= 4 ? mix(0.93, 0.70, wear) : mix(0.90, 0.44, wear), soft = L == 3 ? 0.012 : L >= 4 ? 0.02 : 0.10;
         w = smoothstep(cut - soft, cut + soft, f);
-        if (w > 0.0) { vec3 a2 = texture(tA, vec3(uv, float(K))).rgb, n3 = texture(tN, vec3(uv, float(K))).rgb; w = clamp(w + (n3.z - 0.5) * w * (1.0 - w) * 2.0, 0.0, 1.0); c = mix(c, a2 * (L < 3 ? tint : vec3(1.35)), w); t = mix(t, n3.xy * 2.0 - 1.0, w); }
+        if (w > 0.0) { vec2 uk = vM / TL[K]; vec3 a2 = texture(tA, vec3(uk, float(K))).rgb, n3 = texture(tN, vec3(uk, float(K))).rgb; w = clamp(w + (n3.z - 0.5) * w * (1.0 - w) * 2.0, 0.0, 1.0); c = mix(c, a2 * (L < 3 ? tint : vec3(1.35)), w); t = mix(t, n3.xy * 2.0 - 1.0, w); }
         if (L >= 3) { float g = texture2D(tNoise, big + vec2(0.0, 0.0011)).r * 0.62 + texture2D(tNoise, mid + vec2(0.0, 0.005)).r * 0.38 - (n1.r * 0.62 + n2.r * 0.38), rim = w * (1.0 - w) * 4.0; t.y += clamp(g * 22.0, -0.6, 0.6) * rim; c *= 1.0 - 0.45 * rim * step(g, 0.0); float halo = smoothstep(cut - 0.07, cut, f) * (1.0 - w); c *= 1.0 - 0.18 * halo; }
       }
       if (L == 1 || L == 2 || (K == 2 && w > 0.5)) c *= vec3(0.84, 0.97, 1.0); // натрієве світло й так червонить цеглу
@@ -103,7 +105,7 @@ export function wallMaterial(flood = false) {
       float run = texture2D(tNoise, vec2(vM.x * 0.31 + seed, vM.y * 0.021 + seed * 0.3)).g, damp = smoothstep(1.5 * n2.g + 0.9, 0.0, vM.y) * (L == 7 ? 0.3 : 1.0);
       c *= 1.0 - (0.08 + 0.34 * wear) * smoothstep(0.55, 0.95, run); c *= 0.90 + 0.22 * n1.b; c *= 1.0 - 0.34 * damp;
       // іній і сніг, що прилип
-      float up = normalize(vWn).y, stick = smoothstep(0.76, 0.98, n2.a * 0.7 + 0.3 * nh.z + 0.42 * exp(-max(vM.y, 0.0) * 1.9)) * 0.5; if (abs(up) < 0.5) c = mix(c, vec3(0.62, 0.67, 0.74), stick * (L == 7 ? 0.4 : 1.0));
+      float up = normalize(vWn).y, stick = smoothstep(0.80, 1.10, n2.a * 0.45 + 0.32 * texture2D(tNoise, vM * 0.9).r + 0.3 * nh.z + 0.42 * exp(-max(vM.y, 0.0) * 1.9)) * 0.5; if (abs(up) < 0.5) c = mix(c, vec3(0.62, 0.67, 0.74), stick * (L == 7 ? 0.4 : 1.0));
       gSnow = smoothstep(0.55, 0.8, up + (n2.r - 0.5) * 0.3); c = mix(c, vec3(0.74, 0.80, 0.88), gSnow); gN = t * (1.0 - gSnow * 0.8); diffuseColor.rgb = c;
       #ifdef FLOOD
         if (L == 3 && gSnow < 0.5) diffuseColor.rgb = mix(c, tint * vec3(0.545, 0.520, 0.470) * (0.93 + 0.14 * n1.b) * (1.0 - 0.3 * damp), 0.55); // під прожектором плями тиньку виглядали б шпалерами

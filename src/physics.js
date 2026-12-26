@@ -39,7 +39,7 @@ CARS.bokaroo = { ...CARS.defender, name: 'Bokaroo 67', mass: 1960, inertia: [330
 // на ґрунті, снігу й грязюці), довгий хід підвіски, більший виворот коліс. Керується ковзанням, а не проти нього.
 CARS.s1 = { name: 'Audi Sport quattro S1, 1986', drive: 'awd', rally: true, mass: 1090, inertia: [1500, 1650, 420], a: 1.02, b: 1.185, track: 1.56, cg: 0.47, r: 0.315, strut: 0.25, clear: 0.21, half: [0.92, 2.05],
   kF: 27000, kR: 25500, cF: 3300, cR: 3150, arbF: 6500, arbR: 8500, torque: [[600, 110], [2000, 190], [3000, 330], [4200, 450], [5500, 480], [7000, 460], [7800, 410], [8400, 0]],
-  gears: [-3.4, 0, 3.5, 2.24, 1.6, 1.2, 0.93], final: 4.3, redline: 8000, shiftUp: 1.18, engI: 0.13, brake: 2700, brakeBias: 0.56, lsdPre: 160, lsdK: 0.5, centrePre: 160, centreK: 0.5, cdA: 0.95, turbo: true, loose: 1.42, lock: 0.72, float: 0.6, steady: 0.5, ang: 1.35 };
+  gears: [-3.4, 0, 3.5, 2.24, 1.6, 1.2, 0.93], final: 4.3, redline: 8000, shiftUp: 1.18, engI: 0.13, brake: 2700, brakeBias: 0.56, lsdPre: 160, lsdK: 0.5, centrePre: 160, centreK: 0.5, cdA: 0.95, turbo: true, loose: 1.42, lock: 0.72, float: 0.6, steady: 0.95, ang: 1.35 };
 // Audi A8 4.2 quattro: довга, важка, м'яка. Стабілізація (esp) і тяга за потреби: знесла — система вже пригальмувала колесо
 CARS.a8 = { name: 'Audi A8 4.2 quattro, 1997', drive: 'awd', mass: 1780, inertia: [3300, 3650, 680], a: 1.27, b: 1.612, track: 1.56, cg: 0.54, r: 0.35, half: [0.94, 2.46], strut: 0.21, clear: 0.17,
   kF: 27000, kR: 23500, cF: 3500, cR: 3200, arbF: 15000, arbR: 8500, torque: [[600, 230], [1500, 330], [2500, 385], [3500, 410], [4500, 395], [5700, 380], [6300, 330], [6900, 0]],
@@ -57,6 +57,8 @@ CARS.p911 = { name: 'Porsche 911 Carrera RS, 1995', drive: 'rwd', mass: 1310, in
 const G = 9.81;
 // Аркадна поступка: поки машина не в заносі, шини на втоптаному снігу тримають краще, ніж насправді. Ручник вимикає її разом з електронікою, замети лишаються важкими
 const EASE = 0.42;
+// Скільки бокового прискорення (м/с²) гра додає в повороті понад те, що дають шини. 0 — чесна фізика
+const BITE = 8;
 const S1 = {}, S2 = {};
 // Скільки снігу лишається під колесом: тонкий шар ущільнюється, товстий продавлюється майже до землі
 const crust = (d, frac) => 0.13 * (1 - Math.exp(-d * (1 - frac) / 0.13));
@@ -315,10 +317,13 @@ export class Vehicle {
     if (v < 4 || on < 0.5) return;
     const m = s.mass / 1090, b = Math.atan2(this.v[0] * R[0] + this.v[2] * R[2], v), x = Math.abs(b) - 0.55, g = clamp((v - 4) / 5, 0, 1) * on * m, k = (s.steady ?? 1.15) * g, y = this.o[1];
     let M = s.steady ? -y * 700 * k : 0; if (x > 0) M += (Math.sign(b) * Math.min(x, 0.6) * 16000 - y * 2600) * k; if (this.hand > 0.3) M *= 0.45; M -= y * 8000 * m * on * smooth(24, 50, v) * (1 - this.drift);
-    // Доворот: якщо кермо вже повернуте, а ніс ще ні, трохи підштовхуємо його в поворот. Лише в межах того, що дає зчеплення
-    if (!s.esp) { const lim = 0.85 * this.mu * 9.81 / v, want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -lim, lim), d = want - y; if (d * want > 0 && Math.abs(b) < 0.2) M += clamp(d * 9000, -4200, 4200) * m * on * clamp((v - 4) / 3, 0, 1) * (1 - this.drift) * smooth(34, 20, v); }
+    // Поворот на швидкості: ніс іде туди, куди дивиться кермо, а бічна сила не дає машині пливти назовні. Діє, доки її не зірвали ручником
+    const help = this.help(v) * on, cap = (0.85 * this.mu * 9.81 + help) / v, want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -cap, cap), turn = smooth(0.02, 0.12, Math.abs(want));
+    if (help > 0) { M += clamp((want - y) * 6, -7, 7) * s.inertia[1] * help / BITE * turn; const lat = this.v[0] * R[0] + this.v[2] * R[2], f = clamp(-lat * 7, -help, help) * s.mass * turn; for (const k of [0, 2]) this.Fo[k] += R[k] * f; }
     for (let i = 0; i < 3; i++) this.To[i] += U[i] * M;
   }
+  // Скільки допомоги зараз: у глибокому снігу, на льоду й на дуже великій швидкості менше, у заносі від ручника жодної
+  help(v = this.speed) { let d = 0, ice = 0; for (const w of this.wheels) { d += w.depth / 4; ice += w.ice / 4; } return BITE * clamp(1 - 2 * this.drift, 0, 1) * smooth(3, 7, v) * lerp(0.6, 1, smooth(7, 14, v)) * lerp(1, 0.3, smooth(28, 58, v)) * (1 - 0.7 * smooth(0.1, 0.3, d)) * (1 - 0.5 * ice); }
   // Лебідка: трос від переднього бампера до дерева чи стовпа
   pull(dt) {
     const w = this.winch, h = this.toWorld(0, -this.spec.cg + 0.62, this.spec.half?.[1] ?? 2.15), d = [w.x - h[0], w.y - h[1], w.z - h[2]], l = Math.hypot(...d); w.hook = h; w.t = (w.t ?? 0) + dt;

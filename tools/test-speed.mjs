@@ -3,7 +3,8 @@ import { Vehicle, CARS } from '../src/physics.js';
 import { clearTraces, surface } from '../src/road.js';
 import { byName, rails } from '../src/net.js';
 import { pose } from '../src/route.js';
-import { hands } from '../src/hands.js';
+import { hands, tuck } from '../src/hands.js';
+import { foot } from '../src/autopilot.js';
 
 const DT = 1 / 120, HW = byName['Траса'];
 let bad = 0;
@@ -30,9 +31,12 @@ function yank(car, road, s, kmh) {
 }
 // Поворот клавішею на снігу: за 1,2 с машина мусить помітно змінити напрям, але не зірватися
 function bend(car, kmh) { const v = put(car, null, 185, 0.5, kmh / 3.6), a = Math.atan2(v.v[0], v.v[2]); let st = 0, b = 0; for (let i = 0; i < 144; i++) { st = hands(v, st, 1, DT); v.update(DT, { throttle: 0.15, brake: 0, handbrake: 0, steer: st }); b = Math.max(b, slip(v)); } return { a: (Math.atan2(v.v[0], v.v[2]) - a) * 57.3, b }; }
+// Людина летить містом, тримає W і клавішу вбік: за 3 с машина мусить повернути майже на прямий кут, не зірвавшись
+function corner(car, kmh) { const v = put(car, null, 1660, 0.5, kmh / 3.6), a = Math.atan2(v.v[0], v.v[2]); let st = 0, b = 0; for (let i = 0; i < 360; i++) { const q = tuck(v, i * DT); st = hands(v, st, 1, DT); v.update(DT, { throttle: foot(v) * (1 - q), brake: 0.3 * q, handbrake: 0, steer: st }); b = Math.max(b, slip(v)); } let d = (Math.atan2(v.v[0], v.v[2]) - a) * 57.3; return { a: d < -20 ? d + 360 : d, b }; }
 const only = process.argv[2]?.split(','); // node tools/test-speed.mjs s1,a8: лише ці машини
 for (const car of ['bmw', 'e34', 'audi', 'rs2', 's1', 'a8'].filter((c) => !only || only.includes(c))) { const r = race(car); check(`${car}: найвища швидкість`, r.top, 170, 300, ' км/год'); check(`${car}: ковзання на трасі`, r.b, 0, 12, '°'); check(`${car}: крен на трасі`, r.up, 0.9, 1); check(`${car}: у повітрі`, r.air, 0, 0.1, ' с'); check(`${car}: край дороги`, r.edge, -20, 0.3, ' м'); }
 for (const car of Object.keys(CARS).filter((c) => !only || only.includes(c))) for (const [n, road, s, kmh] of [['сухо', HW, 3300, 70], ['сніг', null, 185, 50]]) { const r = yank(car, road, s, kmh); check(`${car}: ручник, ${n}`, r.b, 25, 75, '°'); check(`${car}: ручник, ${n}, не перевертається`, r.up, 0.8, 1); }
-for (const car of Object.keys(CARS).filter((c) => !only || only.includes(c))) for (const [kmh, min] of [[35, 31], [55, 19]]) { const r = bend(car, kmh); check(`${car}: поворот на снігу, ${kmh}`, r.a, min, 60, '°'); check(`${car}: ковзання в повороті, ${kmh}`, r.b, 0, 10, '°'); }
+for (const car of Object.keys(CARS).filter((c) => !only || only.includes(c))) for (const [kmh, min] of [[35, 40], [55, 32]]) { const r = bend(car, kmh); check(`${car}: поворот на снігу, ${kmh}`, r.a, min, 80, '°'); check(`${car}: ковзання в повороті, ${kmh}`, r.b, 0, 10, '°'); }
+for (const car of Object.keys(CARS).filter((c) => !only || only.includes(c))) for (const [kmh, min] of [[60, 95], [80, 78]]) { const r = corner(car, kmh); check(`${car}: крутий поворот у місті, ${kmh}`, r.a, min, 200, '°'); check(`${car}: ковзання в крутому повороті, ${kmh}`, r.b, 0, 18, '°'); }
 { const O = {}, v = put('bmw', null, 185, 0.5, 10); v.p[0] += 9000; surface(v.p[0], v.p[2], O); v.p[1] = O.h + 0.6; let ok = 1; try { for (let i = 0; i < 240; i++) v.update(DT, { throttle: 1, brake: 0, handbrake: 0, steer: 0.2 }); } catch { ok = 0; } check('далеко від усіх доріг: гра не падає', ok, 1, 1); }
 process.exitCode = bad ? 1 : 0;

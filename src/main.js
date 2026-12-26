@@ -3,7 +3,7 @@ import { Vehicle, CARS } from './physics.js';
 import { START_Z, height, surface, roadDX, sideU, sideX, clearSpot, clearTraces, forget, city, wild, trailU, edge, laneU, roadU, village, villageAt, WILD_Z, Z0, Z1 } from './road.js';
 import { gather as roads, rails, at as onPath, val, byName, RALLY, places } from './net.js';
 import { locate, nearestRoad, pose } from './route.js';
-import { hands } from './hands.js';
+import { hands, tuck } from './hands.js';
 import { World } from './world.js';
 import { loadWalls } from './walls.js';
 import { makeTrees } from './trees.js';
@@ -59,7 +59,7 @@ async function boot() {
   await say('Випускаємо машини на вулиці…'); await fleet.load();
   await say('Чистимо дорогу…'); look(true);
 
-  const S = { playing: false, tour: true, cam: 0, bright: false, odo: 0, t: 0, yaw: 0, pitch: 0, look: 0, dist: 6.4, route: 0, newRoute: true, sway: new THREE.Vector3(), steer: 0, thr: 0, brk: 0, hud: 0, sky: 1, skyAuto: true, skyT: 150, air: { snow: 1, wind: 1, fog: 1 }, horn: false, treads: 0 }; let sound = null;
+  const S = { playing: false, tour: true, cam: 0, bright: false, odo: 0, t: 0, yaw: 0, pitch: 0, look: 0, dist: 6.4, route: 0, newRoute: true, sway: new THREE.Vector3(), steer: 0, held: 0, side: 0, thr: 0, brk: 0, hud: 0, sky: 1, skyAuto: true, skyT: 150, air: { snow: 1, wind: 1, fog: 1 }, horn: false, treads: 0 }; let sound = null;
   const keys = new Set(), touch = { horn: false, steer: 0, thr: 0, brk: 0, on: false };
   const toast = (s) => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 2600); };
   const CAMS = ['Салон', 'Капот', 'Від третьої особи', 'Над трасою', 'Вільна'], SHORT = ['Салон', 'Капот', 'Ззаду', 'Згори', 'Вільна'], CYCLE = [0, 2, 4, 1, 3], FREE = 4; // порядок, у якому їх перемикає C
@@ -162,9 +162,9 @@ async function boot() {
     if (S.pad && pad) { const a = pad.axes[0], x = Math.abs(a) < 0.06 ? 0 : a; S.steer = lerp(S.steer, -Math.sign(x) * Math.pow(Math.abs(x), 1.5), 1 - Math.exp(-dt * 12)); return { throttle: pad.buttons[7]?.value ?? 0, brake: pad.buttons[6]?.value ?? 0, handbrake: pad.buttons[0]?.pressed ? 1 : 0, steer: S.steer }; }
     // Клавіатура: руки крутять кермо з людською швидкістю; відпущене кермо саме стає за рухом машини (кастер)
     S.horn = keys.has('KeyY') || touch.horn; const want = k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') + (fly ? 0 : touch.steer);
-    S.steer = hands(veh, S.steer, want, dt, k('Space'));
-    const full = k('ShiftLeft', 'ShiftRight'), gas = k('KeyW', 'ArrowUp') || (fly ? 0 : touch.thr), br = k('KeyS', 'ArrowDown') || (fly ? 0 : touch.brk), top = gas ? (full ? 1 : foot(veh)) : 0; // W — газ «ногою», Shift — педаль у підлогу без жалю
-    S.thr += clamp(top - S.thr, -7 * dt, (full ? 3 : 1.6) * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 0.85) : 0) - S.brk, -8 * dt, 2.6 * dt);
+    S.steer = hands(veh, S.steer, want, dt, k('Space')); S.held = want && Math.sign(want) === S.side ? S.held + dt * Math.abs(want) : 0; S.side = Math.sign(want);
+    const full = k('ShiftLeft', 'ShiftRight'), gas = k('KeyW', 'ArrowUp') || (fly ? 0 : touch.thr), br = k('KeyS', 'ArrowDown') || (fly ? 0 : touch.brk), tk = full ? 0 : tuck(veh, S.held), top = gas ? (full ? 1 : foot(veh) * (1 - tk)) : 0; // W — газ «ногою», Shift — педаль у підлогу без жалю
+    S.thr += clamp(top - S.thr, -7 * dt, (full ? 3 : 1.6) * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 0.85) : 0.3 * tk) - S.brk, -8 * dt, 2.6 * dt);
     // Задній хід у автоматі теж плавний
     return { throttle: S.thr, brake: S.brk, handbrake: k('Space'), steer: S.steer };
   }

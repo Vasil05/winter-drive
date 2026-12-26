@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { Vehicle, CARS } from './physics.js';
 import { START_Z, height, surface, roadDX, sideU, sideX, clearSpot, clearTraces, forget, city, wild, trailU, edge, laneU, roadU, village, villageAt, WILD_Z, Z0, Z1 } from './road.js';
-import { gather as roads, walls, at as onPath, val, byName, RALLY, GARAGES, places } from './net.js';
+import { gather as roads, rails, at as onPath, val, byName, RALLY, GARAGES, places } from './net.js';
 import { locate, nearestRoad, pose } from './route.js';
+import { hands } from './hands.js';
 import { World } from './world.js';
 import { makeTrees } from './trees.js';
 import { Headlights } from './light.js';
@@ -29,7 +30,8 @@ const QUALITY = {
 };
 const coarse = matchMedia('(pointer: coarse)').matches;
 const qName = store.get('q', coarse ? 'low' : 'medium'), Q = QUALITY[qName] ?? QUALITY.medium;
-let carName = store.get('car', 'bmw'); if (!CARS[carName]) carName = carName === 'jeep' ? 'defender' : 'bmw';
+const HIDE = ['p911']; // машини, яких немає у виборі: Porsche схований через салон; щоб повернути, прибери його з цього списку
+let carName = store.get('car', 'bmw'); if (!CARS[carName] || HIDE.includes(carName)) carName = carName === 'jeep' ? 'defender' : 'bmw';
 
 const next = () => new Promise((r) => setTimeout(r, 20));
 const say = async (s) => { $('load').textContent = s; await next(); };
@@ -131,7 +133,7 @@ async function boot() {
   const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); syncShed(); };
   const IDLE_LINE = $('line').textContent, line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? 'Пауза. Клавіша 1 повертає в гру' : IDLE_LINE; }, 2600); };
   const later = (k, ms, f) => { clearTimeout(later[k]); later[k] = setTimeout(f, ms); };
-  const CARN = ['bmw', 'e34', 'audi', 'rs2', 's1', 'a8', 'p911', 'defender', 'bokaroo'], CARL = ['BMW M5 E28', 'BMW M5 E34', 'Audi S4', 'Audi RS2', 'Quattro S1', 'Audi A8', 'Porsche 911', 'Defender', 'Bokaroo'], QN = ['low', 'medium', 'high']; let qPick = QN.indexOf(QUALITY[qName] ? qName : 'medium');
+  const PICK = [['bmw', 'BMW M5 E28'], ['e34', 'BMW M5 E34'], ['audi', 'Audi S4'], ['rs2', 'Audi RS2'], ['s1', 'Quattro S1'], ['a8', 'Audi A8'], ['p911', 'Porsche 911'], ['defender', 'Defender'], ['bokaroo', 'Bokaroo']].filter(([k]) => !HIDE.includes(k)), CARN = PICK.map((c) => c[0]), CARL = PICK.map((c) => c[1]), QN = ['low', 'medium', 'high']; let qPick = QN.indexOf(QUALITY[qName] ? qName : 'medium');
   const vol = { name: 'Гучність', min: 0, max: 20, get: () => Math.round(radio.vol * 20), set: (v) => { radio.volume(v / 20); store.set('vol', radio.vol); } };
   const deck = [
     ['kVol', vol], ['kVol2', { ...vol, mini: true }],
@@ -166,9 +168,7 @@ async function boot() {
     if (S.pad && pad) { const a = pad.axes[0], x = Math.abs(a) < 0.06 ? 0 : a; S.steer = lerp(S.steer, -Math.sign(x) * Math.pow(Math.abs(x), 1.5), 1 - Math.exp(-dt * 12)); return { throttle: pad.buttons[7]?.value ?? 0, brake: pad.buttons[6]?.value ?? 0, handbrake: pad.buttons[0]?.pressed ? 1 : 0, steer: S.steer }; }
     // Клавіатура: руки крутять кермо з людською швидкістю; відпущене кермо саме стає за рухом машини (кастер)
     S.horn = keys.has('KeyY') || touch.horn; const want = k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') + (fly ? 0 : touch.steer);
-    const lat = veh.v[0] * veh.R[0] + veh.v[2] * veh.R[2], beta = sp > 2 && veh.speed > 1 ? Math.atan2(lat, veh.speed) : 0, free = clamp(beta / (veh.spec.lock ?? 0.6), -0.6, 0.6) * smooth(3, 9, sp), LK = veh.spec.lock ?? 0.6, calm = -0.28 * (veh.o[1] - sp * Math.tan(S.steer * LK) / 2.65 * smooth(30, 8, sp)) * smooth(3, 8, sp), self = free * 0.3 + calm; // руки гасять рискання
-    const lim = lerp(1, 0.34, smooth(4, 24, sp)), tgt = want ? clamp(want * lim + (want * free > 0 ? free * 0.75 : 0) + calm, -1, 1) : self, rate = (want ? 1.75 * lerp(1, 0.75, smooth(8, 26, sp)) : 1.15) * dt; // відпущене кермо повертається спокійно, не крутиться саме
-    S.steer += clamp(tgt - S.steer, -rate, rate);
+    S.steer = hands(veh, S.steer, want, dt, k('Space'));
     const full = k('ShiftLeft', 'ShiftRight'), gas = k('KeyW', 'ArrowUp') || (fly ? 0 : touch.thr), br = k('KeyS', 'ArrowDown') || (fly ? 0 : touch.brk), top = gas ? (full ? 1 : foot(veh)) : 0; // W — газ «ногою», Shift — педаль у підлогу без жалю
     S.thr += clamp(top - S.thr, -7 * dt, (full ? 3 : 1.6) * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 0.85) : 0) - S.brk, -8 * dt, 2.6 * dt);
     // Задній хід у автоматі теж плавний
@@ -215,9 +215,9 @@ async function boot() {
   function lift() { const w = innerWidth, h = innerHeight; if (S.playing || S.garage || w < 761) cam.clearViewOffset(); else cam.setViewOffset(w, h, 0, h * 0.25, w, h); }
   await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize);
 
-  let acc = 0; const H = 1 / 120, WL = [null, null, false], O = {};
+  let acc = 0; const H = 1 / 120, O = {};
   // Стінки дороги поруч: тунель, розділювач, відбійники. Для фізики це рівні площини
-  function fences() { const L = veh.planes; L.length = 0; const N = roads(veh.p[0], veh.p[2], false); S.near = null; for (let k = 0; k < N.n; k++) { const c = N.c[k]; if (k === 0) S.near = { p: c.p, s: c.s, i: c.i, e: c.e }; if (!c.p.rail || c.d > 12) continue; walls(c.p, c.s, WL); if (WL[0] === null && WL[1] === null && !WL[2]) continue; const q = onPath(c.p, c.s, 0), m = q.x * q.nx + q.z * q.nz; if (WL[0] !== null && c.u > WL[0] - 0.5) L.push([q.nx, q.nz, m + WL[0]]); if (WL[1] !== null && c.u < WL[1] + 0.5) L.push([-q.nx, -q.nz, -m - WL[1]]); if (WL[2]) L.push(c.u < 0 ? [-q.nx, -q.nz, -m + 0.28] : [q.nx, q.nz, m + 0.28]); } }
+  function fences() { const n = rails(veh.p[0], veh.p[2], veh.planes); S.near = n && { ...n }; }
   // Ралійне коло на час: рахується, якщо проїхав усе коло, а не розвернувся під аркою
   const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`;
   function lap(dt) { const n = S.near, L = S.lap; if (!n || n.p !== RALLY.p || n.e > 12 || S.tour) { if (L && (L.out += dt) > 8) S.lap = null; return; } const len = RALLY.p.len, q = ((n.s - RALLY.start) % len + len) % len; if (!L) { S.lap = { q, t: null, far: 0, out: 0 }; return; } L.out = 0; if (L.t !== null) L.t += dt; let d = q - L.q; if (d < -len / 2) { if (L.t !== null && L.far > len * 0.9) { const best = +store.get('lap', 0), rec = !best || L.t < best; if (rec) store.set('lap', L.t.toFixed(2)); toast(`Коло ${clock(L.t)}${rec ? ', рекорд!' : `, найкраще ${clock(best)}`}`); } else toast('Коло пішло!'); L.t = 0; L.far = 0; } else if (d < 60) L.far = Math.max(L.far, q); L.q = q; }

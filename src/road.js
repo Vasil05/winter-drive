@@ -112,7 +112,7 @@ const past = (c) => (c.p ? !c.p.closed && (c.s <= 0.01 || c.s >= c.p.len - 0.01)
 const NARROW = [-0.78, 0.78], narrow = (u) => { let m = 0; for (const r of NARROW) { const d = (u - r) / 0.27; if (d > -3 && d < 3) m = Math.max(m, Math.exp(-d * d)); } return m; };
 export function untouched(x, z, o) {
   const N = gather(x, z), n = N.n; o.trail = o.rut = o.mud = o.dry = o.bare = o.ice = o.drift = 0; o.mark = 1; o.tun = 0;
-  if (!n) { const h = (noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5; o.h = field(x, z) + h + 0.12; o.depth = 0.45; o.u = o.s = o.e = 60; o.own = undefined; return; }
+  if (!n) { const h = (noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5; o.h = field(x, z) + h + 0.12; o.depth = 0.45; o.u = o.s = o.e = 60; o.own = undefined; return o; }
   const C = N.c, c0 = C[0], e0 = c0.e, soft = 1 / (1.2 + 0.5 * Math.max(0, e0)); let W = 0, y = 0, bare = 0, dry = 0, mud = 0, ice = 0, dr = 0, bk = 0, ct = 0, vil = 0, dt = 0, e = e0; const q0 = n > 1 && past(c0);
   for (let k = 0; k < n; k++) {
     const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w;
@@ -120,6 +120,7 @@ export function untouched(x, z, o) {
       const R = c.p?.one || c0.p?.one ? 2 : c.p?.yard || c0.p?.yard ? 3.5 : 7, h = 1 - Math.abs(c.e - e0) / R; if (h > 0) e = Math.min(e, e0 - h * h * R * 0.25); if (c.e < 0.3 && e0 < 0.3) o.mark = Math.min(o.mark, smooth(-1.2, 0.3, c.e)); }
   }
   W = 1 / W; y *= W; bare *= W; dry *= W; mud *= W; ice *= W; dr *= W; bk *= W; ct *= W; vil *= W; dt *= W;
+  if (c0.p && dry > 0.5 && c0.p.hw[c0.i] > 6 && !c0.p.tun[c0.i]) e = Math.min(e, Math.max(-0.35, e - 2)); // на трасі є розчищене узбіччя: зачепив край і не вилетів
   const p = c0.p, u0 = c0.u, tun = p ? p.tun[c0.i] : 0, a = Math.max(0, e + ROAD_HALF), u = u0 < 0 ? -a : a, wd = p ? 0 : wild(z), wl = a > 3 ? wd : 0, us = wl > 0 ? sideU(x, z) : u, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(us, z))) : 1; // gate: з'їзд на ґрунтівку, валу там немає
   o.tun = tun; const k = tun ? 0 : smooth(4, 24, e0) * (1 - wd), base = k > 0 ? lerp(y, field(x, z), k) : y;
   // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю

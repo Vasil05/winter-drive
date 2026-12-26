@@ -165,7 +165,10 @@ function build() {
   for (const p of net.paths) index(p); relax();
   // Розділювач посеред траси (з розривами біля перехресть) і відбійник там, де схил падає вниз
   for (const p of net.paths) { p.med = new Uint8Array(p.n); p.rail = [new Uint8Array(p.n), new Uint8Array(p.n)]; if (p !== hw) continue; for (let i = 0; i < p.n; i++) p.med[i] = p.two[i] && p.hw[i] > 6.5 && !TJ.some((t) => t.on === p && Math.abs(t.s - i * p.ds) < 34) ? 1 : 0;
-    const step = 5; for (let a = 0; a < p.n; a += step) for (const e of [0, 1]) { const i = Math.min(p.n - 1, a + 2), k = p.kind[i], u = (e ? 1 : -1) * 13; if (p.tun[i] || (k !== 'pass' && k !== 'highway')) continue; const x = p.X[i] + p.NX[i] * u, z = p.Z[i] + p.NZ[i] * u; if (gapTo(x, z, p) > 9 && p.Y[i] - field(x, z) > (k === 'pass' ? 1.1 : 2.2)) for (let q = Math.max(0, a - step); q < Math.min(p.n, a + 2 * step); q++) if (!p.tun[q]) p.rail[e][q] = 1; } }
+    const step = 5; for (let a = 0; a < p.n; a += step) for (const e of [0, 1]) { const i = Math.min(p.n - 1, a + 2), k = p.kind[i], u = (e ? 1 : -1) * 13; if (p.tun[i] || (k !== 'pass' && k !== 'highway')) continue; const x = p.X[i] + p.NX[i] * u, z = p.Z[i] + p.NZ[i] * u; if (gapTo(x, z, p) > 9 && p.Y[i] - field(x, z) > (k === 'pass' ? 1.1 : 2.2)) for (let q = Math.max(0, a - step); q < Math.min(p.n, a + 2 * step); q++) if (!p.tun[q]) p.rail[e][q] = 1; }
+    // На рівній трасі відбійники стоять місцями: зовні поворотів і відрізками по кількасот метрів, з розривами для з'їздів
+    for (let a = 0; a < p.n; a++) { if (p.tun[a] || p.kind[a] !== 'highway' || p.hw[a] < 6) continue; const s = a * p.ds, k = p.K[a]; for (const e of [0, 1]) { const out = (e ? -k : k) > 0.0016, some = (s + e * 430) % 1300 < 420; if (!out && !some) continue; const u = (e ? 1 : -1) * (p.hw[a] + 1.2); if (gapTo(p.X[a] + p.NX[a] * u, p.Z[a] + p.NZ[a] * u, p) > 9) p.rail[e][a] = 1; } }
+    for (const e of [0, 1]) for (let a = 0; a < p.n;) { if (!p.rail[e][a]) { a++; continue; } let b = a; while (b < p.n && p.rail[e][b]) b++; if ((b - a) * p.ds < 24) p.rail[e].fill(0, a, b); a = b; } }
 }
 build();
 export const paths = net.paths, byName = net.by, TUNNELS = TUN;
@@ -173,5 +176,10 @@ export const paths = net.paths, byName = net.by, TUNNELS = TUN;
 export const inTunnel = (p, s) => !!p?.tun[Math.round(s / p.ds)];
 
 // Стінки на дорозі: [праворуч, ліворуч, розділювач]; числа — межі u, null — нічого немає
-export function walls(p, s, o = [null, null, false]) { const i = clamp(Math.round(s / p.ds), 0, p.n - 1); o[0] = p.tun[i] ? -(p.hw[i] + 0.7) : p.rail[0][i] ? -(p.hw[i] + 1.05) : null; o[1] = p.tun[i] ? p.hw[i] + 0.7 : p.rail[1][i] ? p.hw[i] + 1.05 : null; o[2] = !!p.med[i]; return o; }
+export const railAt = (p, i) => p.hw[i] + (p.dry[i] > 0.5 && p.hw[i] > 6 ? 1.55 : 1.05); // відбійник стоїть за узбіччям
+export function walls(p, s, o = [null, null, false]) { const i = clamp(Math.round(s / p.ds), 0, p.n - 1); o[0] = p.tun[i] ? -(p.hw[i] + 0.7) : p.rail[0][i] ? -railAt(p, i) : null; o[1] = p.tun[i] ? p.hw[i] + 0.7 : p.rail[1][i] ? railAt(p, i) : null; o[2] = !!p.med[i]; return o; }
 export const nearestS = (p, x, z) => { let b = 0, d = 1e18; for (let i = 0; i < p.n; i++) { const q = (p.X[i] - x) ** 2 + (p.Z[i] - z) ** 2; if (q < d) { d = q; b = i; } } return b * p.ds; };
+
+// Рівні стінки поруч із точкою (тунель, розділювач, відбійники) як площини [nx, nz, d] для фізики. Повертає найближчу дорогу
+const WL = [null, null, false], NR = { p: null, s: 0, i: 0, e: 0 };
+export function rails(x, z, L) { L.length = 0; const N = gather(x, z, false); for (let k = 0; k < N.n; k++) { const c = N.c[k]; if (k === 0) { NR.p = c.p; NR.s = c.s; NR.i = c.i; NR.e = c.e; } if (!c.p.rail || c.d > 13) continue; walls(c.p, c.s, WL); if (WL[0] === null && WL[1] === null && !WL[2]) continue; const q = at(c.p, c.s, 0), m = q.x * q.nx + q.z * q.nz; if (WL[0] !== null && c.u > WL[0] - 0.5) L.push([q.nx, q.nz, m + WL[0]]); if (WL[1] !== null && c.u < WL[1] + 0.5) L.push([-q.nx, -q.nz, -m - WL[1]]); if (WL[2]) L.push(c.u < 0 ? [-q.nx, -q.nz, -m + 0.28] : [q.nx, q.nz, m + 0.28]); } return N.n ? NR : null; }

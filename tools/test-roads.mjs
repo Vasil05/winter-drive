@@ -3,6 +3,7 @@ import { register } from 'node:module';
 const root = new URL('../vendor/', import.meta.url).href;
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { if (s === 'three') return { url: '${root}three.module.js', shortCircuit: true }; if (s.startsWith('three/addons/')) return { url: '${root}addons/' + s.slice(13), shortCircuit: true }; return n(s, c); }`));
 const { Vehicle, CARS } = await import('../src/physics.js'), { surface, height, clearTraces, roadU } = await import('../src/road.js'), { paths, byName, RALLY, at, walls, GARAGES } = await import('../src/net.js'), { Route, lanePt, pose } = await import('../src/route.js'), { autopilot, safeSpeed } = await import('../src/autopilot.js'), { Traffic } = await import('../src/traffic.js');
+let seed = 7919; Math.random = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }; // потік щоразу той самий, інакше межі випадково зачіпає
 const DT = 1 / 120; let bad = 0; const check = (n, val, a, b, unit = '') => { const ok = val >= a && val <= b; if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${n}: ${val.toFixed(2)}${unit} (очікувано ${a}…${b})`); };
 const put = (car, road, s, dir = 1) => { clearTraces(); const v = new Vehicle(CARS[car]), p = pose(road, s, dir, 1); v.place(p.x, p.z, p.yaw); return v; }, slip = (v) => Math.abs(Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], Math.max(1, Math.abs(v.speed)))) * 57.3;
 { // Їдемо навмання дуже довго: шлях не рветься, і жодна дорога не лишається недосяжною

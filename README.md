@@ -18,6 +18,7 @@
 - `src/landmarks.js` театр, Воскресенський собор, костел, універмаг: спрощені подоби, зроблені кодом.
 - `src/world.js`, `src/trees.js`, `src/textures.js` вигляд дороги, лісу, дач.
 - `src/physics.js` авто: підвіска, шини, двигун, коробка, диференціали, глибокий сніг. Перевірка: `npm test`.
+- `src/hands.js` руки на кермі: клавіші стають кутом керма, на швидкості не більшим, ніж шини здатні повернути машину; ручник і занос дають волю. Керованість на 230 км/год і ручник кожної машини перевіряє `tools/test-speed.mjs`.
 - `src/light.js`, `src/fx.js`, `src/post.js` фари, снігопад, світло в повітрі.
 - `src/audio.js` звук двигуна з петель на сталих обертах, сніг, вітер, удари; `src/radio.js` магнітола для файлів гравця.
 - `src/traffic.js` потік машин: дистанція, світлофори, об'їзд, гальмування перед гравцем. `src/fleet.js` малює потік і припарковані авто одним викликом на модель.
@@ -64,7 +65,7 @@
 - 1986 Audi Quattro S1: https://sketchfab.com/3d-models/1986-audi-quattro-s1-2-hb-audi-team-sport-dad631d4a4674953beb03640dbc448cd
 - 1995 Audi RS2 Avant: https://sketchfab.com/3d-models/1995-audi-rs2-avant-a36e8d20554c4af1bea5170e43528aa3
 - 1995 BMW M5 E34: https://sketchfab.com/3d-models/1995-bmw-m5-e34-3a556cdf709648579e639f87779b0314
-- 1995 Porsche 911 Carrera RS: https://sketchfab.com/3d-models/1995-porsche-911-carrera-rs-f80913da56a74840af9be7f66733ce31
+- 1995 Porsche 911 Carrera RS: https://sketchfab.com/3d-models/1995-porsche-911-carrera-rs-f80913da56a74840af9be7f66733ce31 (зараз схована з вибору: список `HIDE` у `src/main.js`)
 
 Ліцензія CC BY 4.0, моделі спрощено, стиснуто й анімовано:
 

@@ -3,6 +3,13 @@ import { HEAD, HEAD_GLSL } from './light.js';
 import { noise } from './walls.js';
 import { lerp } from './noise.js';
 
+// Салон машини: туди не залітає ні сніжинка, ні курява з-під коліс. uRoom — скло внизу (z), його нахил, низ скла і дах; uSide — півширина, задня стінка й запас
+const ROOM = `uniform mat4 uCar; uniform vec4 uRoom; uniform vec3 uSide; bool room(vec3 l, float pad){ return abs(l.x) < uSide.x + pad * 0.6 && l.z > uSide.y && l.y < uRoom.w + pad * 0.5 && l.z < uRoom.x + uRoom.y * max(0.0, l.y - uRoom.z) + pad; }`;
+const AXES = 'vec3 right(){ return vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); } vec3 upper(){ return vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); }'; // куди на екрані праворуч і вгору, у координатах світу
+const SHARED = { uCar: { value: new THREE.Matrix4() }, uRoom: { value: new THREE.Vector4(1.06, -1.45, 0.78, 1.3) }, uSide: { value: new THREE.Vector3(0.85, -2, 0) } };
+// inside — камера в салоні: тоді й біля самого скла повітря чисте, інакше сніжинка перед очима здається такою, що влетіла
+export function shelter(inv, { zb = 1.06, slope = -1.45, y0 = 0.78, top = 1.3, wide = 0.85, back = -2 } = {}, inside) { SHARED.uCar.value.copy(inv); SHARED.uRoom.value.set(zb, slope, y0, top); SHARED.uSide.value.set(wide, back, inside ? 0.4 : 0.03); }
+
 // Снігопад: сніжинки зациклені в коробці навколо камери, розтягуються від швидкості
 export class Snowfall {
   constructor(scene, n) {
@@ -10,31 +17,31 @@ export class Snowfall {
     const a = new Float32Array(n * 4); for (let i = 0; i < a.length; i++) a[i] = Math.random(); g.setAttribute('aR', new THREE.InstancedBufferAttribute(a, 4)); g.instanceCount = n;
     this.box = new THREE.Vector3(38, 15, 38); this.off = new THREE.Vector3(); this.wind = new THREE.Vector3(0.9, -1.35, -0.5);
     this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-      uniforms: { uBox: { value: this.box }, uOff: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uRel: { value: new THREE.Vector3() }, uCar: { value: new THREE.Matrix4() }, uIn: { value: 1 }, uAmb: { value: new THREE.Color(0.2, 0.25, 0.34) }, uPx: { value: 0.001 }, uT: { value: 0 }, uBig: { value: 1 }, uLampP: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) }, uLampC: { value: Array.from({ length: 3 }, () => new THREE.Color(0, 0, 0)) }, ...HEAD },
-      vertexShader: `attribute vec4 aR; uniform float uBig; uniform vec3 uLampP[3], uLampC[3]; uniform vec3 uBox, uOff, uC, uCam, uRel, uAmb; uniform mat4 uCar; uniform float uIn, uPx, uT; varying vec2 vQ; varying vec3 vC; ${HEAD_GLSL}
+      uniforms: { uBox: { value: this.box }, uOff: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uRel: { value: new THREE.Vector3() }, ...SHARED, uAmb: { value: new THREE.Color(0.2, 0.25, 0.34) }, uPx: { value: 0.001 }, uT: { value: 0 }, uBig: { value: 1 }, uLampP: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) }, uLampC: { value: Array.from({ length: 3 }, () => new THREE.Color(0, 0, 0)) }, ...HEAD },
+      vertexShader: `attribute vec4 aR; uniform float uBig; uniform vec3 uLampP[3], uLampC[3]; uniform vec3 uBox, uOff, uC, uCam, uRel, uAmb; uniform float uPx, uT; varying vec2 vQ; varying vec3 vC, vL; ${ROOM} ${AXES} ${HEAD_GLSL}
         void main(){ vQ = position.xy;
           vec3 rel = mod(aR.xyz * uBox + uOff, uBox) - 0.5 * uBox; vec3 p = uC + rel;
           p.xz += vec2(sin(uT * (0.8 + aR.w) + aR.x * 40.0), cos(uT * (0.6 + aR.y) + aR.z * 40.0)) * 0.13;
-          vec3 l = (uCar * vec4(p, 1.0)).xyz; float cut = uIn * step(abs(l.x), 0.8) * step(l.z, 1.06 - max(0.0, l.y - 0.78) * 1.45) * step(-1.8, l.z) * step(l.y, 1.26);
+          float cut = room((uCar * vec4(p, 1.0)).xyz, uSide.z) ? 1.0 : 0.0;
           vec4 mv = viewMatrix * vec4(p, 1.0); float d = -mv.z; float s = (0.0045 + 0.0085 * aR.w * aR.w) * uBig;
           float w = max(s, d * uPx * 0.95); vec3 vr = (viewMatrix * vec4(uRel, 0.0)).xyz * 0.011;
           vec2 scr = vr.xy - mv.xy / mv.z * vr.z; float L = length(scr); vec2 dir = L > 1e-5 ? scr / L : vec2(0.0, 1.0); L = min(L * 0.5, 0.35);
-          mv.xy += dir * position.y * (w + L) + vec2(-dir.y, dir.x) * position.x * w;
+          vec2 to = dir * position.y * (w + L) + vec2(-dir.y, dir.x) * position.x * w; mv.xy += to; vL = (uCar * vec4(p + to.x * right() + to.y * upper(), 1.0)).xyz;
           float cover = (s / w) * (s / w) * (s / (s + L * 0.55));
           vec3 e = headAir(p) * 1.5 + uHeadC * halo(p) * 0.03 / (12.0 + dot(p - uHeadP, p - uHeadP)); e = e / (1.0 + e * 0.12);
           for (int i = 0; i < 3; i++) { vec3 q = p - uLampP[i]; e += uLampC[i] / (3.0 + dot(q, q)); } // біля ліхтаря сніг спалахує
           vC = (e + uAmb) * cover * smoothstep(0.25, 1.1, d) * (1.0 - smoothstep(0.42, 0.5, length(rel.xz) / uBox.x)) * (1.0 - cut);
           gl_Position = projectionMatrix * mv; if (cut > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
-      fragmentShader: `varying vec2 vQ; varying vec3 vC; void main(){ float a = 1.0 - smoothstep(0.25, 1.0, length(vQ)); gl_FragColor = vec4(vC * a, 1.0); }` });
+      fragmentShader: `varying vec2 vQ; varying vec3 vC, vL; ${ROOM} void main(){ if (room(vL, 0.03)) discard; float a = 1.0 - smoothstep(0.25, 1.0, length(vQ)); gl_FragColor = vec4(vC * a, 1.0); }` });
     this.mesh = new THREE.Mesh(g, this.m); this.mesh.frustumCulled = false; scene.add(this.mesh);
   }
   lamps(pool) { const u = this.m.uniforms; pool.forEach((l, i) => { u.uLampP.value[i].copy(l.position); u.uLampC.value[i].copy(l.color).multiplyScalar(l.intensity * 0.32); }); }
-  update(dt, t, cam, fwd, vel, carInv, inside, h) {
+  update(dt, t, cam, fwd, vel, h) {
     const u = this.m.uniforms, g = 1 + 0.35 * Math.sin(t * 0.31) + 0.2 * Math.sin(t * 0.83), W = this.wind;
     const wx = W.x * g, wz = W.z * g; this.off.x += wx * dt; this.off.y += W.y * dt; this.off.z += wz * dt;
     const c = u.uC.value.copy(cam).addScaledVector(fwd, 14); c.y = cam.y + 3;
     const m = (a, b) => ((a % b) + b) % b; u.uOff.value.set(m(this.off.x - c.x, this.box.x), m(this.off.y - c.y, this.box.y), m(this.off.z - c.z, this.box.z));
-    u.uCam.value.copy(cam); u.uRel.value.set(wx - vel[0], W.y - vel[1], wz - vel[2]); u.uCar.value.copy(carInv); u.uIn.value = inside ? 1 : 0; u.uPx.value = 1 / h; u.uT.value = t % 1000;
+    u.uCam.value.copy(cam); u.uRel.value.set(wx - vel[0], W.y - vel[1], wz - vel[2]); u.uPx.value = 1 / h; u.uT.value = t % 1000;
   }
 }
 // З-під коліс: снігова курява, грудки снігу і дим від гуми, коли машину веде боком по асфальту.
@@ -42,20 +49,20 @@ export class Snowfall {
 const LAMPS = 3, MAXN = 3400; // найближчі ліхтарі підсвічують куряву й дим
 export class Spray {
   constructor(scene, n = 900) {
-    n = Math.min(MAXN, n); this.n = n; this.i = 0; this.more = Math.min(1, n / 1800); this.p = new Float32Array(n * 4); this.v = new Float32Array(n * 4); this.a = new Float32Array(n * 4); // p: місце й вид (1 дим, 0 курява, −1 грудка); v: швидкість і розмір; a: непрозорість, частка життя, зерно, земля
+    n = Math.min(MAXN, n); this.n = n; this.pipes = [[-0.5, -0.27]]; this.i = 0; this.more = Math.min(1, n / 1800); this.p = new Float32Array(n * 4); this.v = new Float32Array(n * 4); this.a = new Float32Array(n * 4); // p: місце й вид (2 вихлоп, 1 дим, 0 курява, −1 грудка); v: швидкість і розмір; a: непрозорість, частка життя, зерно, земля
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = n;
     for (const [k, a] of [['aP', this.p], ['aV', this.v], ['aA', this.a]]) { const b = new THREE.InstancedBufferAttribute(a, 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); }
     this.lampP = Array.from({ length: LAMPS }, () => new THREE.Vector3()); this.lampC = Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0));
-    this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uL: { value: 1 }, uMud: { value: 0 }, uT: { value: 0 }, uTail: { value: new THREE.Vector3() }, uTailC: { value: new THREE.Color() }, uLampP: { value: this.lampP }, uLampC: { value: this.lampC }, uMove: { value: new THREE.Vector3() }, uClear: { value: new THREE.Vector3(0.35, 1.5, 1) }, tN: { value: noise() }, ...HEAD },
-      vertexShader: `attribute vec4 aP, aV, aA; uniform float uL, uMud; uniform vec3 uClear; uniform vec3 uTail, uTailC, uMove, uLampP[${LAMPS}], uLampC[${LAMPS}]; varying vec4 vC; varying vec4 vQ; ${HEAD_GLSL}
+    this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uL: { value: 1 }, uMud: { value: 0 }, uT: { value: 0 }, uTail: { value: new THREE.Vector3() }, uTailC: { value: new THREE.Color() }, uLampP: { value: this.lampP }, uLampC: { value: this.lampC }, uMove: { value: new THREE.Vector3() }, uClear: { value: new THREE.Vector3(0.35, 1.5, 1) }, uChip: { value: new THREE.Vector2(0.35, 1) }, tN: { value: noise() }, ...SHARED, ...HEAD },
+      vertexShader: `attribute vec4 aP, aV, aA; uniform float uL, uMud; uniform vec2 uChip; uniform vec3 uClear; uniform vec3 uTail, uTailC, uMove, uLampP[${LAMPS}], uLampC[${LAMPS}]; varying vec4 vC; varying vec4 vQ; varying vec3 vL; ${ROOM} ${AXES} ${HEAD_GLSL}
         void main(){ vQ = vec4(position.xy, aA.z, aP.w); if (aA.x <= 0.001) { gl_Position = vec4(3.0, 3.0, 1.0, 1.0); vC = vec4(0.0); return; }
         bool chip = aP.w < -0.5; vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); vec3 dr = mat3(viewMatrix) * (aV.xyz - uMove); vec2 path = dr.xy - mv.xy * dr.z / min(-0.6, mv.z); float rate = length(path), R = aV.w, len = chip ? min(0.16, rate * 0.0085) : min(0.35 * R, rate * 0.02);
         vec2 dir = rate > 0.01 ? path / rate : vec2(1.0, 0.0); if (!chip) { float t = aA.z * 6.283 + aA.y * (aA.z - 0.5) * 2.0; dir = normalize(mix(vec2(cos(t), sin(t)), dir, 0.35)); }
-        mv.xy += dir * position.x * (R + len) + vec2(-dir.y, dir.x) * position.y * R; gl_Position = projectionMatrix * mv;
+        vec2 to = dir * position.x * (R + len) + vec2(-dir.y, dir.x) * position.y * R; mv.xy += to; vL = (uCar * vec4(aP.xyz + to.x * right() + to.y * upper(), 1.0)).xyz; gl_Position = projectionMatrix * mv;
         vec3 d = aP.xyz - uTail, l = vec3(0.060, 0.072, 0.098) * uL + min(headlight(aP.xyz) * 0.075, vec3(2.4)); for (int i = 0; i < ${LAMPS}; i++) { vec3 q = aP.xyz - uLampP[i]; l += uLampC[i] / (6.0 + dot(q, q)); }
         float snow = step(aP.w, 0.5), muddy = uMud * snow; l *= mix(vec3(1.0), vec3(0.42, 0.27, 0.15), muddy) * (0.82 + 0.36 * aA.z) * (chip ? 1.5 : 1.0);
-        vC = vec4(l + uTailC / (0.5 + dot(d, d)), aA.x * (1.0 + 0.5 * muddy) * (chip ? smoothstep(0.35, 1.0, -mv.z) : smoothstep(uClear.x, uClear.y, -mv.z) * uClear.z) * (chip ? clamp(R / (R + len) * 2.0, 0.35, 1.0) : smoothstep(-0.02, 0.22, aP.y - aA.w + R * 0.25))); }`,
-      fragmentShader: `varying vec4 vC, vQ; uniform sampler2D tN; uniform float uT; void main(){ float r = dot(vQ.xy, vQ.xy); if (r > 1.0) discard; float a;
+        vC = vec4(l + uTailC / (0.5 + dot(d, d)), aA.x * (1.0 + 0.5 * muddy) * (chip ? smoothstep(uChip.x, uChip.y, -mv.z) : aP.w > 1.5 ? smoothstep(0.6, 2.0, -mv.z) * uClear.z : smoothstep(uClear.x, uClear.y, -mv.z) * uClear.z) * (chip ? clamp(R / (R + len) * 2.0, 0.35, 1.0) : smoothstep(-0.02, 0.22, aP.y - aA.w + R * 0.25))); }`,
+      fragmentShader: `varying vec4 vC, vQ; varying vec3 vL; uniform sampler2D tN; uniform float uT; ${ROOM} void main(){ float r = dot(vQ.xy, vQ.xy); if (r > 1.0 || room(vL, 0.05)) discard; float a;
         if (vQ.w < -0.5) a = 1.0 - smoothstep(0.25, 1.0, r + 0.22 * sin(vQ.x * 7.0 + vQ.z * 31.0) * cos(vQ.y * 6.0 + vQ.z * 18.0));
         else { vec2 q = vQ.xy * 0.13 + vec2(vQ.z, vQ.z * 0.41) + uT * 0.02; float g = texture2D(tN, q).r * 0.5 + texture2D(tN, q * 2.7 + 0.3).g * 0.32 + texture2D(tN, q * 7.0).b * 0.18; a = pow(1.0 - r, 1.5) * (vQ.w > 0.5 ? 0.55 + 0.45 * g : smoothstep(0.26, 0.72, g) * 1.5); }
         gl_FragColor = vec4(vC.rgb, min(1.0, vC.a * a)); }` });
@@ -71,8 +78,8 @@ export class Spray {
     const F = veh.F, R = veh.R, rnd = Math.random, r = () => rnd() - 0.5, at = (x, y, z) => veh.toWorld(x, y, z), times = (rate, max) => Math.min(max, rate * this.more * dt) + rnd(); // скільки частинок за кадр: ціла частина з випадковим округленням
     // Бампер у заметі: сніг летить хмарою вперед, угору й на капот, разом із важкими грудками
     const pl = Math.min(3, veh.plow); if (pl > 0.03) { const s = Math.sign(veh.speed) || 1, n = Math.min(10, pl * 7 * dt * 60); for (let k = rnd(); k < n; k++) { const x = r() * 1.9, p = at(x, -0.1 + rnd() * 0.25, (veh.spec.half?.[1] ?? 2.2) * s), up = 1.4 + rnd() * 2.6 * (0.6 + pl), chip = k % 3 < 1, w = 1.5 + rnd() * 3; this.emit(p[0], p[1], p[2], veh.v[0] * 0.8 + R[0] * x * w + F[0] * r() * 2, up, veh.v[2] * 0.8 + R[2] * x * w + F[2] * r() * 2, chip ? 0.012 + rnd() * 0.03 : 0.14 + rnd() * 0.3, chip ? 1 : Math.min(0.8, 0.32 + pl * 0.2), chip ? 9.8 : 7, chip ? 0.9 : 1.2, chip ? 0 : 1.5, chip ? -1 : 0, chip ? 1 : 2.6); } }
-    // Пара з вихлопу на морозі
-    if (rnd() < dt * (10 + veh.throttle * 20) * (Math.abs(veh.speed) < 14 ? 1 : 0.3)) { const p = at(-0.5, -0.27, -(veh.spec.half?.[1] ?? 2.2) - 0.05); this.emit(p[0], p[1], p[2], veh.v[0] * 0.5 - F[0] * (0.7 + veh.throttle) + r() * 0.3, 0.25 + rnd() * 0.2, veh.v[2] * 0.5 - F[2] * (0.7 + veh.throttle) + r() * 0.3, 0.07, 0.16 + veh.throttle * 0.08, -0.25, 1.3, 0.55, 1); }
+    // Пара з вихлопу на морозі: ледь видна цівка з кожної труби, під газом трошки густіша
+    for (const [x, y] of this.pipes) if (rnd() < dt * (10 + veh.throttle * 14) * (Math.abs(veh.speed) < 14 ? 1 : 0.4)) { const p = at(x, y, -(veh.spec.half?.[1] ?? 2.2) - 0.03), a = (0.12 + veh.throttle * 0.09) / Math.sqrt(this.pipes.length); this.emit(p[0], p[1], p[2], veh.v[0] * 0.6 - F[0] * (0.4 + veh.throttle * 0.9) + r() * 0.12, 0.10 + rnd() * 0.14, veh.v[2] * 0.6 - F[2] * (0.4 + veh.throttle * 0.9) + r() * 0.12, 0.04, a, -0.22, 0.9 + rnd() * 0.4, 0.30, 2); }
     let md = 0; for (const w of veh.wheels) md += (w.mud ?? 0) / 4; U.uMud.value += (md - U.uMud.value) * Math.min(1, dt * 4); // із-під коліс летить те, по чому їдеш
     veh.wheels.forEach((w, wi) => {
       if (!w.contact) return; const spin = w.w * veh.spec.r - w.vlong, slip = Math.hypot(spin, w.vlat), v = Math.abs(w.vlong), out = Math.sign(w.x), bare = w.bare ?? 0, dry = w.dry ?? 0, snow = 1 - bare * 0.88 - dry * 0.12, gy = w.cy; // snow: 1 — сніг, 0.1 — мокрий асфальт із кашею, 0 — сухий

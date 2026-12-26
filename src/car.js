@@ -16,25 +16,25 @@ const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
 export const MODELS = {
   bmw: { url: 'cars/bmw-m5-e28.glb', drop: /hooda_plastic2|body_chrome_2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.42, 0.10],
-    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], wipers: [[-0.52, 0.60], [0.10, 0.56]],
+    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], pipes: [[-0.12, -0.27]], wipers: [[-0.52, 0.60], [0.10, 0.56]],
     speed: curve([[20, 0], [140, 135], [280, 270]]), tach: curve([[0, 0], [8, 230]]) },
   audi: { url: 'cars/audi-s4-b5.glb', drop: /lod0_body_plastic2/, eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.10, 0.05],
-    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], wipers: [[-0.50, 0.56], [0.10, 0.52]],
+    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], pipes: [[0.43, -0.27]], wipers: [[-0.50, 0.56], [0.10, 0.52]],
     speed: curve([[0, 0], [257, 265]]), tach: curve([[0, 0], [1, 28], [7, 242]]) },
   e34: { url: 'cars/bmw-m5-e34.glb', drop: /$^/, eye: [0.36, 1.07, -0.16], pitch: -0.10, glow: [1.0, 0.42, 0.10], paint: 0x7d0a0c,
-    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], wipers: [[-0.52, 0.58], [0.10, 0.54]],
+    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], pipes: [[0.62, -0.24]], wipers: [[-0.52, 0.58], [0.10, 0.54]],
     speed: curve([[0, 0], [280, 270]]), tach: curve([[0, 0], [8, 240]]) },
   rs2: { url: 'cars/audi-rs2.glb', drop: /$^/, eye: [0.31, 1.045, -0.15], pitch: -0.10, glow: [1.0, 0.10, 0.05], paint: 0x0a2f86,
-    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], wipers: [[-0.50, 0.54], [0.10, 0.50]],
+    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], pipes: [[0.45, -0.27]], wipers: [[-0.50, 0.54], [0.10, 0.50]],
     speed: curve([[0, 0], [300, 270]]), tach: curve([[0, 0], [8, 240]]) },
   s1: { url: 'cars/audi-quattro-s1.glb', drop: /$^/, eye: [0.30, 0.95, -0.30], pitch: -0.09, glow: [1.0, 0.35, 0.08], paint: 0xffffff,
-    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], wipers: [[-0.48, 0.5], [0.08, 0.46]],
+    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], pipes: [[-0.17, -0.16]], wipers: [[-0.48, 0.5], [0.08, 0.46]],
     speed: curve([[0, 0], [260, 260]]), tach: curve([[0, 0], [9, 250]]) },
   a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitCabin, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
-    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], wipers: [[-0.55, 0.6], [0.10, 0.56]],
+    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], pipes: [[0.42, -0.26]], wipers: [[-0.55, 0.6], [0.10, 0.56]],
     speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
   g81: { url: 'cars/bmw-m3-g81.glb', cabin: [0.78, 1.12, 0.95, -2.3], fit: fitCabin, drop: /$^/, eye: [0.376, 1.16, -0.32], pitch: -0.10, glow: [0.9, 0.95, 1.0],
-    lamps: [0.66, 0.70, 2.12], tail: [0, 0.4, -3.1], wipers: [[-0.55, 0.58], [0.08, 0.54]] },
+    lamps: [0.66, 0.70, 2.12], tail: [0, 0.4, -3.1], pipes: [[0.33, -0.2], [-0.33, -0.2]], wipers: [[-0.55, 0.58], [0.08, 0.54]] },
   p911: { url: 'cars/porsche-911-rs.glb', fit: fitCabin, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
     lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], wipers: [[-0.48, 0.5], [0.08, 0.48]],
     speed: curve([[0, 0], [300, 240]]), tach: curve([[0, 0], [8, 240]]) },
@@ -142,7 +142,7 @@ export class Car {
       fragmentShader: `varying vec3 w; uniform sampler2D tM; uniform mat4 uVP; uniform vec3 uN; uniform mat3 uRot; uniform float uOn; void main(){ vec3 d = reflect(normalize(w - cameraPosition), normalize(uRot * uN)); vec4 q = uVP * vec4(d, 0.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; vec3 c = vec3(0.008, 0.011, 0.018); if (uOn > 0.5 && q.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) c = texture2D(tM, uv).rgb * 0.8; gl_FragColor = vec4(c, 1.0); }` }); const q = new THREE.Mesh(g, m); q.layers.set(1); M.add(q); return q; });
     this.makeGlass(glassF, C); { const b = new THREE.Box3(), v = V3(), L = []; let top = 0; this.beamAt = null; M.traverse((o) => { if (o.isMesh && o.material.name === 'head_light') { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0.3) top = Math.max(top, v.y), L.push(v.clone()); } }); for (const q of L) if (q.y > top - 0.2) b.expandByPoint(q); if (!b.isEmpty()) this.beamAt = [b.min.x * 0.35 + b.max.x * 0.65, (b.min.y + b.max.y) / 2, b.max.z]; }
     // Посадка: колеса моделі збігаються з колесами фізики
-    const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf);
+    const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf); this.room.back = 0.2 - (spec.half?.[1] ?? 2.2) - this.mount.position.z;
     this.tail.position.fromArray(C.tail); this.cabin.position.set(0.34, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
     M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = false; o.frustumCulled = false; } }); return this;
   }
@@ -214,6 +214,8 @@ export class Car {
     // Точка на склі за (вправо, висота): промінь із салону вперед
     const hit = (gx, y) => { rc.set(V3(-gx, y, -0.4), V3(0, 0, 1)); const h = rc.intersectObject(test)[0]; return h ? h.point.z : null; };
     const zb = hit(0, G.y0 + 0.02), zt = hit(0, G.y1 - 0.02), k = Math.hypot(zb - zt, G.y1 - G.y0 - 0.04) / (G.y1 - G.y0 - 0.04), L = (G.y1 - G.y0) * k, blades = C.wipers.map(([gx, len]) => [gx, Math.min(len + 0.07, L + DROP - 0.03, G.w0 - gx)]); const low = (x) => { let y = G.y0; while (y < G.y1 && hit(x, y) == null) y += 0.004; return (y - G.y0) * k; }, mid = low(0); this.pane.fit({ ...G, len: L, low: [mid, (mid - low(0.5)) / 0.25] }, blades);
+    // Повітря салону: сюди сніг не пускаємо. Низ скла вигнутий, тож беремо найнижчу й найвищу точку посередині, де воно є
+    { let a = null, b = null; for (let y = G.y0; y <= G.y1; y += 0.01) { const z = hit(0, y); if (z != null) { a ??= [y, z]; b = [y, z]; } } this.room = { zb: a[1] + 0.02, slope: (b[1] - a[1]) / (b[0] - a[0]), y0: a[0], top: G.y1 + 0.14, wide: G.w0 + 0.1, back: -2 }; }
     for (let i = 0; i < p.count; i++) { uv[i * 2] = -p.getX(i); uv[i * 2 + 1] = (p.getY(i) - G.y0) * k; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     this.glass = new THREE.Mesh(g, this.pane.show); this.glass.layers.set(1); this.glass.renderOrder = 5; this.model.add(this.glass);
     this.seats = C.seats ? unseat(this.model, ...C.seats) : [];
@@ -249,7 +251,7 @@ export class Car {
     // Світло на снігу скла: відсвіт фар від дороги й ліхтарі, повз які їдемо
     this.lit.setRGB(0.050, 0.039, 0.026).multiplyScalar(lit ? 1 : 0.12); this.road.setRGB(0.20, 0.145, 0.08).multiplyScalar(lit ? 1 : 0.1); this.lit.r += 0.006; this.lit.g += 0.008; this.lit.b += 0.012;
     for (const l of this.lamps) { const x = l.position.x - veh.p[0], y = l.position.y - veh.p[1], z = l.position.z - veh.p[2], k = l.intensity * 0.016 * (0.4 + 0.6 * Math.max(0, (x * veh.F[0] + z * veh.F[2]) / (Math.hypot(x, y, z) + 0.1))) / (6 + x * x + y * y + z * z); for (const n of ['r', 'g', 'b']) { this.lit[n] += l.color[n] * k; this.road[n] += l.color[n] * k * 1.4; } }
-    const fresh = veh.plow > 0.55 && veh.speed > 3 && (this.hitT = (this.hitT ?? 0) - dt) < 0 ? Math.min(1, veh.plow * 0.42) : 0; if (fresh) this.hitT = 0.22;
+    const fresh = veh.plow > 0.55 && veh.speed > 3 && (this.hitT = (this.hitT ?? 0) - dt) < 0 ? Math.min(1, veh.plow * 0.42) : 0; if (fresh) this.hitT = 0.9;
     this.pane.update(dt, { angle, snowing: this.snowing ?? 0.7, speed: Math.abs(veh.speed), hit: fresh, lit: this.lit, road: this.road });
     this.dome.intensity += ((this.domeOn ? 2.6 : 0) - this.dome.intensity) * (1 - Math.exp(-dt * 7));
     this.steerG.rotation.z = veh.steer * 14; // вісь дивиться на водія: + проти годинникової, тобто вліво

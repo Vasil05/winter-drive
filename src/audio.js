@@ -1,5 +1,5 @@
-// Звук: двигун зібрано з петель на сталих обертах (1000, 2000 … 7000), між якими йде плавний перехід;
-// сніг, вітер, сигнал і удари — записи. Звідки що взято — у README.
+// Звук: вихлоп машини гравця рахує наживо exhaust.js (AudioWorklet). Де його немає, двигун зібрано з петель на сталих обертах
+// (1000, 2000 … 7000), між якими йде плавний перехід. Чужі машини завжди грають петлю. Сніг, вітер, сигнал і удари — записи. Звідки що взято — у README.
 import { clamp, lerp } from './noise.js';
 import { VER } from './layers.js';
 
@@ -10,9 +10,9 @@ const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3${VER}`
 export class Sound {
   constructor() {
     const C = this.c = new (window.AudioContext || window.webkitAudioContext)();
-    this.muted = false; this.buf = {}; this.eng = {}; this.wasHit = 0; this.lastGear = 1; this.pop = 0;
+    this.muted = false; this.buf = {}; this.eng = {}; this.ex = null; this.wasHit = 0; this.lastGear = 1; this.pop = 0;
     this.master = this.G(0, C.destination);
-    const comp = C.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3.5; comp.connect(this.master); this.out = comp;
+    const comp = C.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3.5; comp.connect(this.master); this.out = this.F('highpass', 32, 0.7, comp); // гул, якого не чути, лише з'їдав гучність
     // Кабіна: усе, що звучить зовні, приходить у салон приглушеним
     this.cab = this.F('lowpass', 20000, 0.5, this.out); this.boom = this.F('peaking', 95, 0.9, this.cab); this.boom.gain.value = 0;
     this.engBus = this.G(1, this.boom); this.engLp = this.F('lowpass', 3000, 0.6, this.engBus); this.engIn = this.G(1, this.engLp);
@@ -22,6 +22,10 @@ export class Sound {
     this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8);
     // Асфальт: низький гул протектора й мокре шипіння замість хрускоту
     this.humG = this.noiseChan('bandpass', 190, 1.1); this.wetG = this.noiseChan('bandpass', 2600, 0.5);
+    // Вихлоп гучніший за решту й має власний шлях: у салоні його глушить обшивка, але низ і постріли лишаються
+    const lim = C.createWaveShaper(), lk = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, a = Math.abs(x); lk[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38)); } lim.curve = lk; // удар не має хрипіти, хоч який гучний
+    this.master.disconnect(); this.master.connect(this.G(0.5, lim)); lim.connect(C.destination);
+    this.exG = this.G(0, this.master); this.exLow = this.F('lowshelf', 130, 0.7, this.exG); this.exLow.gain.value = 5; this.exLp = this.F('lowpass', 12000, 0.5, this.exLow);
     this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
@@ -32,15 +36,22 @@ export class Sound {
     const b = this.buf[name]; if (!b) return null; const s = this.c.createBufferSource(), g = this.G(gain, to);
     s.buffer = b; s.loop = true; s.loopStart = WRAP; s.loopEnd = WRAP + this.len(name); s.connect(g); s.start(0, WRAP); return { s, g: g.gain, r: s.playbackRate, node: g };
   }
-  len(name) { return /^(bmw|audi)-/.test(name) ? 1.92 : { turbo: 3, 'snow-roll': 4, 'snow-plow': 4, wind: 4.4, horn: 56807 / 44100 }[name]; }
+  len(name) { return /^bmw-/.test(name) ? 1.92 : { turbo: 3, 'snow-roll': 4, 'snow-plow': 4, wind: 4.4, horn: 56807 / 44100 }[name]; }
   async load() {
     await Promise.all([...LOOPS, ...HITS].map(async (n) => { this.buf[n] = await fetchBuf(this.c, n).catch(() => null); }));
     this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
-    await this.engine(this.car ?? 'bmw');
+    this.buf['bmw-3'] ??= await fetchBuf(this.c, 'bmw-3').catch(() => null); // голос чужих машин
+    try {
+      await this.c.audioWorklet.addModule('src/exhaust.js' + VER); this.exCar = this.car ?? 'bmw';
+      const x = new AudioWorkletNode(this.c, 'exhaust', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { car: this.exCar } }); x.connect(this.exLp); this.ex = x; if (this.car && this.car !== this.exCar) this.engine(this.car);
+    } catch (e) { console.warn(e); this.loaded = true; await this.engine(this.car ?? 'bmw'); }
+    this.loaded = true;
   }
-  async engine(name) { const car = /^(audi|s1|a8|rs2)$/.test(name) ? 'audi' : 'bmw'; // набір петель під обрану машину
-    this.car = car; if (!this.buf[car + '-1']) await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`${car}-${k}`] = await fetchBuf(this.c, `${car}-${k}`).catch(() => null); }));
-    if (this.car !== car || this.eng.car === car) return; this.eng.l?.forEach((x) => x?.s.stop()); this.eng = { car, l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`${car}-${k}`, this.engSum)) };
+  async engine(name) {
+    this.car = name; if (this.ex) { if (this.exCar !== name) this.ex.port.postMessage({ car: this.exCar = name }); return; }
+    if (!this.loaded && this.c.audioWorklet && !this.exCar) return; // вихлоп ще готується й сам візьме потрібну машину
+    if (this.eng.l) return; this.eng = { l: [] }; await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`bmw-${k}`] ??= await fetchBuf(this.c, `bmw-${k}`).catch(() => null); }));
+    this.eng = { l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`bmw-${k}`, this.engSum)) };
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
@@ -51,13 +62,20 @@ export class Sound {
     S(this.master.gain, this.muted || !o.playing ? 0 : 0.85, 0.12);
     S(this.cab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
     // --- двигун
-    const rpm = clamp(v.rpm, 550, 7400), th = v.limiter ? 0 : v.throttle * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
+    const rpm = clamp(v.rpm, 550, 7400), th = v.limiter ? 0 : (v.throttle ?? 0) * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
     const live = rpm * (1 + (rpm < 1100 ? 0.012 * Math.sin(t * 7.3) + 0.008 * Math.sin(t * 17.1) : 0)), x = clamp(live / 1000, 1, 7), a = Math.min(6, Math.floor(x)), f = x - a;
     this.eng.l?.forEach((e, i) => { if (!e) return; const k = i + 1, w = k === a ? Math.cos(f * 1.5708) : k === a + 1 ? Math.sin(f * 1.5708) : 0; S(e.r, live / (k * 1000), 0.018); S(e.g, w, 0.03); });
     const T = this.th, over = T < 0.08 && rpm > 1900 ? 1 : 0; // 1 — гальмування двигуном
     S(this.dry.gain, IDLE + 0.62 * T + 0.2 * (rpm / 7000)); S(this.drive.gain, T * T * 0.55 + (rpm > 4500 ? 0.12 : 0)); S(this.engLp.frequency, (inside ? 420 : 1100) + rpm * (0.18 + T * (inside ? 0.42 : 0.95)));
     S(this.engBus.gain, inside ? 1.15 : 1);
-    if (over && Math.random() < 0.035 && rpm > 2600) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
+    if (!this.ex && over && Math.random() < 0.035 && rpm > 2600) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
+    if (this.ex) {
+      const X = (n, x, k) => S(this.ex.parameters.get(n), x, k), gas = v.gasWish < 0.05 ? 0 : v.throttle ?? 0, up = v.gear > this.lastGear && this.lastGear > 1;
+      if (v.limiter && v.gasWish > 0.3) this.cutT = t + 0.15; const cut = t < (this.cutT ?? 0) && v.shiftT <= 0 && v.gasWish > 0.3;
+      X('rpm', live, 0.012); X('load', gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); this.ex.parameters.get('cut').value = cut ? 1 : 0;
+      if (up && gas > 0.5 && rpm > v.spec.redline * 0.55) this.ex.port.postMessage({ bang: 0.45 + 0.4 * gas }); // постріл на перемиканні вгору
+      S(this.exG.gain, inside ? 1.25 : 1.3); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
+    }
     if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }
     if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.out); this.lastGear = v.gear;
     // --- колеса на снігу

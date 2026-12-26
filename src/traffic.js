@@ -124,12 +124,14 @@ export class Traffic {
     if (this.lit !== lamp) { this.li = (this.li ?? 0) - dt * 4; if (this.li <= 0) { this.lit = lamp; this.li = 0; } } else this.li = Math.min(1, (this.li ?? 0) + dt * 3); if (this.lit) { this.lg.position.fromArray(this.lit.p); this.lg.rotation.set(this.lit.pit ?? 0, this.lit.yaw, this.lit.rol ?? 0, 'YXZ'); } this.light.intensity = this.lit ? 480 * this.li * clamp(ld / 14, 0.25, 1) * (this.lit.flash > 0 ? 1.8 : 1) : 0;
     if (near) { const dx = near.p[0] - x, dz = near.p[2] - z, right = -(dx * veh.R[0] + dz * veh.R[2]) / (nd + 1), closing = -(dx * (near.vx - veh.v[0]) + dz * (near.vz - veh.v[2])) / (nd + 1); sound?.traffic(nd, right, clamp(closing, -60, 60), this.cars.some((c) => c.horn > 0 && this.dist(c) < 70)); } else sound?.traffic(999, 0, 0, false);
   }
-  draw(fleet, glows, cam, t) {
+  // Найяскравіші зустрічні фари: від них на об'єктиві відблиск
+  beams() { return (this.flare ?? []).sort((a, b) => a[4] - b[4]).slice(0, 4); }
+  draw(fleet, glows, cam, t) { this.flare = [];
     for (const c of this.cars) {
       const hz = c.free && c.still > 0.4 && t % 0.9 < 0.45, F = FLEET[c.kind]; c.brakeL = 0.5 + 3 * c.brake; fleet.add({ roll: c.roll, st: c.st, kind: c.kind, p: c.p, yaw: c.yaw, pit: (c.pit ?? 0) + (c.sp ?? 0) + (c.bp ?? 0), rol: (c.rol ?? 0) + (c.sr ?? 0) + (c.br ?? 0), color: c.color, snow: c.snow, dirt: c.dirt, brake: c.brakeL, lit: true });
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = cam.x - c.p[0], dz = cam.z - c.p[2], d = Math.hypot(dx, dz) + 1e-3, f = (dx * s + dz * k) / d, fl = c.flash > 0 && (c.flash * 3.2) % 1 > 0.45 ? 2.4 : 1, front = f > 0, [lx, ly, lz] = front ? F.lamp : F.rear, pit = c.pit ?? 0;
       for (const q of [lx, -lx]) { const x = c.p[0] + q * k + lz * s, y = c.p[1] + ly - lz * Math.sin(pit), z = c.p[2] - q * s + lz * k;
-        if (front) { const I = fl * Math.pow(f, 5); glows.add(x, y, z, 0.4 + 4.6 * I, 0.25 + 2.9 * I, 0.11 + 1.3 * I, 0.5 + 1.5 * I * Math.min(1, d / 25)); if (hz) glows.add(x, y, z, 5, 1.8, 0.1, 0.8); }
+        if (front) { const I = fl * Math.pow(f, 5); if (I > 0.08) this.flare.push([x, y, z, Math.min(1.2, I), d]); glows.add(x, y, z, 0.4 + 4.6 * I, 0.25 + 2.9 * I, 0.11 + 1.3 * I, 0.5 + 1.5 * I * Math.min(1, d / 25)); if (hz) glows.add(x, y, z, 5, 1.8, 0.1, 0.8); }
         else { const b = 0.25 - f * 0.9 * (0.5 + 1.9 * c.brake); glows.add(x, y, z, 1.6 * b, 0.05 * b, 0.02 * b, 0.45 + 0.5 * c.brake); if (hz) glows.add(x, y, z, 5, 1.8, 0.1, 0.8); } }
     }
   }

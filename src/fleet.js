@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { loadModel } from './car.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
+import { LIVE, LIVE_GLSL } from './paint.js';
 
 export const FLEET = [
   { url: 'cars/bmw-m5-e28.lite.glb', len: 4.6, lamp: [0.61, 0.64, 2.15], rear: [0.62, 0.72, -2.25], share: 1 },
@@ -21,7 +22,7 @@ const MAX = [26, 60];
 function material(env, map = null) {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: !map, roughness: 0.45, metalness: 0.1, envMap: env, envMapIntensity: 3.2 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.tSoil = soilNoise();
+    s.uniforms.tSoil = soilNoise(); Object.assign(s.uniforms, LIVE);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute float _kind; attribute vec4 aI; attribute vec3 aC; attribute vec4 aWh; attribute vec2 aW; varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn;`)
       .replace('#include <beginnormal_vertex>', `mat3 wM = mat3(1.0); // колесо: спершу обертання довкола осі, потім поворот керованих
@@ -31,14 +32,16 @@ function material(env, map = null) {
       transformed.y += max(0.0, aI.x - 0.55) * 0.2 * smoothstep(0.55, 0.95, normal.y) * step(0.6, position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn; vec2 gr;`)
-      .replace('void main() {', GRIME_GLSL + '\nvoid main() {')
+      .replace('void main() {', GRIME_GLSL + LIVE_GLSL + '\nvoid main() {')
       .replace('#include <color_fragment>', `#include <color_fragment>
       float k1 = 1.0 - step(0.5, abs(vK - 1.0)), k2 = 1.0 - step(0.5, abs(vK - 2.0)), k3 = 1.0 - step(0.5, abs(vK - 3.0)), k4 = 1.0 - step(0.5, abs(vK - 4.0)), k5 = 1.0 - step(0.5, abs(vK - 5.0));
-      ${map ? 'k2 = 1.0 - step(0.75, diffuseColor.a); diffuseColor.a = 1.0; vec3 room = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.35 * k2;' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vC2, k1);'} gr = grime(vMp, normalize(vMn), vI.x, vI.y) * vec2(1.0, 1.0 - 0.6 * k2); diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
+      ${map ? 'k2 = 1.0 - step(0.75, diffuseColor.a); diffuseColor.a = 1.0; vec3 room = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.35 * k2;' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vC2, k1);'} gr = grime(vMp, normalize(vMn), vI.x, vI.y * 0.5) * vec2(1.0, 1.0 - 0.6 * k2); diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = grimeBump(normal, snowH * 0.008);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.75, 0.3, k1), 0.07, k2), 0.22, k3); roughnessFactor = mix(roughnessFactor, 0.9, max(gr.x, gr.y));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = k3 * 0.85 * (1.0 - max(gr.x, gr.y));')
-      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (k4 * vI.w * vec3(9.0, 6.0, 3.0) + k5 * vec3(1.0, 0.03, 0.01) * vI.z) * (1.0 - 0.5 * gr.y);' + (map ? ' totalEmissiveRadiance += k2 * vI.w * (0.05 + room * 0.9) * vec3(1.0, 0.72, 0.4) * (1.0 - gr.x);' : ''));
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (k4 * vI.w * vec3(9.0, 6.0, 3.0) + k5 * vec3(1.0, 0.03, 0.01) * vI.z) * (1.0 - 0.5 * gr.y);' + (map ? ' totalEmissiveRadiance += k2 * vI.w * (0.05 + room * 0.9) * vec3(1.0, 0.72, 0.4) * (1.0 - gr.x);' : ''))
+      .replace('#include <opaque_fragment>', `if (uLive > 0.5 && k1 + k2 + k3 > 0.5) { vec3 lv = normalize(vViewPosition), wp = cameraPosition - toWorld(vViewPosition, viewMatrix); float cl = 1.0 - max(gr.x, gr.y), F = (mix(k1 * 0.045 + k2 * 0.07, 0.55, k3) + mix(0.9, 0.4, k3) * pow(1.0 - saturate(dot(nonPerturbedNormal, lv)), 5.0)) * cl * cl; outgoingLight = outgoingLight * (1.0 - F * 0.8) + live(wp, toWorld(reflect(-lv, nonPerturbedNormal), viewMatrix), 0.5) * F * 1.6; }
+      #include <opaque_fragment>`);
 
   };
   return m;
@@ -81,7 +84,7 @@ export class Glows {
     this.max = n; this.p = new Float32Array(n * 3); this.c = new Float32Array(n * 3); this.s = new Float32Array(n); this.n = 0; const g = this.g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.p, 3)); g.setAttribute('aC', new THREE.BufferAttribute(this.c, 3)); g.setAttribute('aS', new THREE.BufferAttribute(this.s, 1));
     this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uS: { value: 900 }, uFog: { value: 0.0075 } },
-      vertexShader: 'attribute vec3 aC; attribute float aS; uniform float uS, uFog; varying vec3 vC; void main(){ vec4 mv = viewMatrix * vec4(position, 1.0); float d = -mv.z, px = aS * uS / max(d, 0.3); vC = aC * exp(-pow(d * uFog * 0.62, 2.0)) * smoothstep(0.2, 1.2, d); gl_PointSize = clamp(px, 2.5, 420.0); mv.z += 0.25; gl_Position = projectionMatrix * mv; }',
+      vertexShader: 'attribute vec3 aC; attribute float aS; uniform float uS, uFog; varying vec3 vC; void main(){ vec4 mv = viewMatrix * vec4(position, 1.0); float d = -mv.z, px = aS * uS / max(d, 0.3); vC = aC * exp(-pow(d * uFog * 0.62, 2.0)) * smoothstep(0.2, 1.2, d); gl_PointSize = clamp(px, 2.5, 420.0); gl_Position = projectionMatrix * mv; mv.z = min(mv.z + 0.25, -0.1); vec4 q = projectionMatrix * mv; gl_Position.z = q.z / q.w * gl_Position.w; }',
       fragmentShader: 'varying vec3 vC; void main(){ float r = length(gl_PointCoord * 2.0 - 1.0); if (r > 1.0) discard; float v = 0.8 * exp(-r * r * 55.0) + 0.22 * exp(-r * 6.5) * (1.0 - r) * (1.0 - r); gl_FragColor = vec4(vC * v, 1.0); }' });
     this.mesh = new THREE.Points(g, this.m); this.mesh.frustumCulled = false; this.mesh.renderOrder = 4; scene.add(this.mesh);
   }

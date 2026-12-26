@@ -6,6 +6,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, BUMP } from './layers.js';
+import { Glass, wiper, A0, A1 } from './glass.js';
+import { gloss, FLAKES } from './paint.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
@@ -76,29 +78,6 @@ function unseat(model, z0, z1) {
 }
 const center = (g) => { g.computeBoundingBox(); return g.boundingBox.getCenter(V3()); };
 
-const GLASS_FS = `varying vec2 g; varying vec3 vN; uniform vec2 uHit; uniform float uT, uPh, uIdle, uFirst, uPer, uSnow, uSp, uLen; uniform vec4 uW; uniform vec4 uG; uniform vec3 uLit;
-  const float A0 = 0.05, A1 = 1.60;
-  vec4 h4(vec2 p){ vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099)); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
-  float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h4(i).x, h4(i+vec2(1,0)).x, f.x), mix(h4(i+vec2(0,1)).x, h4(i+vec2(1,1)).x, f.x), f.y); }
-  float since(vec2 piv, float len, inout float rr){ vec2 d = g - piv; float r = length(d), a = atan(d.y, d.x); if (r > len || r < 0.05 || a < A0 || a > A1) return 1e3; rr = r;
-    float f = acos(1.0 - 2.0 * (a - A0) / (A1 - A0)) / 6.28318; float s = min(fract(uPh - f), fract(uPh + f)) * uPer; if (uFirst > 0.5 ? uPh < f : true) s += uIdle; return s; }
-  void main(){
-    float rr = 0.0; float s = min(since(vec2(uW.x, 0.0), uW.y, rr), since(vec2(uW.z, 0.0), uW.w, rr));
-    float a = 0.0;
-    for (int k = 0; k < 4; k++) { float sc = k == 0 ? 46.0 : k == 1 ? 74.0 : k == 2 ? 112.0 : 160.0; vec2 p = g * sc + float(k) * 17.3 + 50.0, id = floor(p); vec4 r = h4(id + float(k) * 31.0);
-      float P = 5.0 + r.x * 6.0, tt = uT / P + r.y, age = fract(tt) * P; vec4 r2 = h4(id + floor(tt) * 7.0); if (r2.w > uSnow * (s > 50.0 ? 0.42 : 0.5 + 0.012 * uSp)) continue;
-      if (age > min(s, 1e2)) continue; vec2 c = fract(p) - 0.5 - (r2.xy - 0.5) * 0.62; float an = atan(c.y, c.x), R = (0.13 + 0.2 * r2.z) * (0.82 + 0.18 * cos(an * 6.0 + r2.x * 6.0)) * (s > 50.0 ? 1.25 : 1.0 - 0.45 * smoothstep(1.0, 6.0, age));
-      float d = 1.0 - smoothstep(R * 0.45, R, length(c)); float melt = s > 50.0 ? 0.0 : smoothstep(0.4, 4.0, age); a = max(a, d * mix(0.85, 0.3, melt)); }
-    // намерзлий сніг там, куди двірник не дістає
-    float edge = min(min(g.y + 0.02, uLen - g.y), mix(uG.x, uG.y, g.y / uLen) - abs(g.x));
-    float cake = smoothstep(0.0, 0.09, edge); float f = n(g * 26.0) * 0.5 + n(g * 63.0) * 0.3 + n(g * 150.0) * 0.2;
-    if (s > 50.0) a = max(a, smoothstep(cake * 0.72 + 0.26, cake * 0.72 + 0.46, f + 0.12) * 0.9);
-    float idle = clamp(uIdle / 45.0, 0.0, 0.85); if (s <= 1e2) a = max(a, smoothstep(1.0 - idle, 1.12 - idle, f + 0.1) * 0.85 * step(3.0, uIdle));
-    // щойно засипало снігом із замету: тримається, доки не змете щітка
-    if (uHit.y < s) a = max(a, smoothstep(1.0 - uHit.x, 1.2 - uHit.x, f + 0.12) * 0.95);
-    float film = s < 50.0 ? exp(-s * 3.0) * (0.5 + 0.5 * sin(rr * 420.0)) * 0.05 : 0.0;
-    gl_FragColor = vec4(uLit * (0.65 + 0.5 * f), clamp(a * 0.9 + film, 0.0, 0.95)); }`;
-
 const GRAIN = [0, 1].map(() => ({ value: null }));
 export async function loadCabin(size = 512) { await Promise.all(GRAIN.map(async (g, i) => { g.value = await loadImage(`textures/cabin-${i}.webp`, { size }); })); }
 export class Car {
@@ -106,7 +85,7 @@ export class Car {
     this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); // root — центр мас, body — рівень землі
     this.mount = new THREE.Group(); this.body.add(this.mount); // координати моделі
     this.tail = new THREE.PointLight(0xff1a08, 1.5, 14, 2); this.cabin = new THREE.PointLight(0xff8a3c, 0.11, 1.9, 2); this.bounce = new THREE.PointLight(0xffc98a, 0.05, 2.8, 2); this.mount.add(this.tail, this.cabin, this.bounce);
-    this.wiper = 1; this.ph = 0; this.idle = 0; this.first = 0; this.eye = V3(); this.parts = {}; this.wheels = [];
+    this.wiper = 1; this.ph = 0; this.eye = V3(); this.parts = {}; this.wheels = [];
     // Відблиски на лаку й хромі: темне небо, сніг унизу, теплий відсвіт фар попереду
     const s = new THREE.Scene(), box = (c, k, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
     box(0x9fb4d8, 0.05, 0, 0, 0, 40, 40, 40); box(0xbfd0ea, 0.12, -9, 14, 10, 12, 0.5, 12); box(0x8f9db4, 0.07, 0, -4, 0, 38, 0.5, 38); box(0xffb45a, 0.5, 0, -2.8, 15, 14, 1.2, 4); for (let i = 0; i < 14; i++) box(0x05070a, 1, Math.cos(i * 0.449) * 16, 2, Math.sin(i * 0.449) * 16, 4, 14, 4);
@@ -114,8 +93,8 @@ export class Car {
     this.mirrorRT = mirrorSize ? new THREE.WebGLRenderTarget(mirrorSize, mirrorSize >> 1, { type: THREE.HalfFloatType, samples: 2 }) : null;
     this.mirrorCam = new THREE.PerspectiveCamera(52, 2, 0.3, 250);
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
-    this.glassU = { uT: { value: 0 }, uPh: { value: 0 }, uIdle: { value: 0 }, uFirst: { value: 0 }, uPer: { value: 1.5 }, uLit: { value: new THREE.Color() }, uSnow: { value: 1 }, uSp: { value: 0 }, uLen: { value: 1 }, uW: { value: new THREE.Vector4() }, uG: { value: new THREE.Vector4() }, uHit: { value: new THREE.Vector2(0, 1e3) } };
-    this.soilU = { uSoil: { value: new THREE.Vector2(0.1, 0.03) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
+    this.pane = new Glass(renderer, mirrorSize ? 1024 : 512); this.lit = new THREE.Color(); this.road = new THREE.Color(); this.lamps = []; this.hit = 0;
+    this.soilU = { uSoil: { value: new THREE.Vector2(0.04, 0.08) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
@@ -149,20 +128,21 @@ export class Car {
     const eye = this.eye.fromArray(C.eye); this.mirrors = mirrors.map(([n, g]) => { const c = center(g), side = /Left/.test(n) ? 1 : /Right/.test(n) ? -1 : 0, want = V3(side * 0.16, side ? -0.03 : -0.02, -1).normalize(), N = eye.clone().sub(c).normalize().add(want).normalize(); const m = new THREE.ShaderMaterial({ uniforms: { ...this.mU, uN: { value: N }, uRot: { value: new THREE.Matrix3() } },
       vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
       fragmentShader: `varying vec3 w; uniform sampler2D tM; uniform mat4 uVP; uniform vec3 uN; uniform mat3 uRot; uniform float uOn; void main(){ vec3 d = reflect(normalize(w - cameraPosition), normalize(uRot * uN)); vec4 q = uVP * vec4(d, 0.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; vec3 c = vec3(0.008, 0.011, 0.018); if (uOn > 0.5 && q.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) c = texture2D(tM, uv).rgb * 0.8; gl_FragColor = vec4(c, 1.0); }` }); const q = new THREE.Mesh(g, m); q.layers.set(1); M.add(q); return q; });
-    this.makeGlass(glassF, C);
+    this.makeGlass(glassF, C); { const b = new THREE.Box3(), v = V3(), L = []; let top = 0; this.beamAt = null; M.traverse((o) => { if (o.isMesh && o.material.name === 'head_light') { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0.3) top = Math.max(top, v.y), L.push(v.clone()); } }); for (const q of L) if (q.y > top - 0.2) b.expandByPoint(q); if (!b.isEmpty()) this.beamAt = [b.min.x * 0.35 + b.max.x * 0.65, (b.min.y + b.max.y) / 2, b.max.z]; }
     // Посадка: колеса моделі збігаються з колесами фізики
     const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf);
     this.tail.position.fromArray(C.tail); this.cabin.position.set(0.34, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
     M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = false; o.frustumCulled = false; } }); return this;
   }
   mat(src) {
-    const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, m = new THREE.MeshStandardMaterial({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
+    const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, lac = n === 'body' || n === 'body_2', m = new THREE[lac ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
     if (/^(body|body_2|plastic2|rubber_trim|bottom|tire|rim|material|material_48|outer_rim|inner_rim|tail_light_lod0|lights_glass|detail_glass_red|head_light|trim_\w+|lens_\w+|plate)$/.test(n)) this.soil(m, /tire|^(outer_|inner_)?rim$|material/.test(n));
+    const kind = lac ? 'paint' : /^(window|glass|black_glass|detail_glass_\w+|lights_glass|lens_\w+)$/.test(n) ? 'glass' : /^(chrome\w*|textured_reflector|reflector|reflector_cp|emblem)$/.test(n) ? 'chrome' : /^(material|material_48|material_54|rim|inner_rim|outer_rim|rotor)$/.test(n) ? 'rim' : /^(plastic2|rubber_trim|rubber|grille\w*)$/.test(n) ? 'trim' : null; if (kind) this.live(m, kind);
     if (m.map) m.map.anisotropy = 8;
     const glow = (k, c = C.glow) => { m.emissive.setRGB(...c); m.emissiveMap = m.map; m.emissiveIntensity = k; };
     if (/^(window|glass)$/.test(n)) { m.color.setRGB(0.01, 0.012, 0.014); m.opacity = 0.16; m.roughness = 0.05; }
     if (/^(chrome|material|chrome_2|textured_reflector|reflector|reflector_cp)$/.test(n)) { m.metalness = Math.max(m.metalness, 0.85); m.roughness = Math.max(0.16, Math.min(0.35, m.roughness)); }
-    if (n === 'body' || n === 'body_2') { m.roughness = 0.3; if (m.color.r + m.color.g + m.color.b < 0.05) m.color.setRGB(0.012, 0.013, 0.016); }
+    if (lac) { m.roughness = 0.42; m.metalness = 0.3; m.clearcoat = 1; m.clearcoatRoughness = 0.05; if (m.color.r + m.color.g + m.color.b < 0.05) m.color.setRGB(0.012, 0.013, 0.016); }
     if (n.startsWith('gauge_emissive')) glow(0.75); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 0.55; }
     if (n === 'digital_gauge') { m.emissive.setRGB(0.5, 0.03, 0.01); m.emissiveIntensity = 0.12; }
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
@@ -175,6 +155,11 @@ export class Car {
     const g = /cloth|headliner|floor|belt/.test(n) ? [1, 0.20, 0.9] : /leather/.test(n) ? [0, 0.34, 1.0] : /plastic(?!2)|mottled|console|^dash|^interior$|^solid$|^trim_(tex|box|cap|misc)/.test(n) ? [0, 0.15, 0.55] : null; if (g) this.grain(m, ...g);
     return this.mats[n] = m;
   }
+  // Відблиски вулиці поверх решти: під брудом і снігом їх немає
+  live(m, kind) {
+    const was = m.onBeforeCompile, key = m.customProgramCacheKey, dirty = m.defines.SOIL !== undefined; m.customProgramCacheKey = () => key.call(m) + kind + dirty;
+    m.onBeforeCompile = (s) => { was.call(m, s); if (kind === 'paint') s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n ' + FLAKES).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= 1.0 - max(gr.x, gr.y);'); gloss(s, kind, dirty ? 'max(gr.x, gr.y) * 1.15' : '0.0'); };
+  }
   // Зерно шкіри, пластику й тканини з фотосканів: size — сторона плитки в метрах, k — глибина
   grain(m, kind, size, k) {
     const U = { tGrain: GRAIN[kind], tSoil: soilNoise() }, was = m.onBeforeCompile; m.customProgramCacheKey = () => ['grain', size, k, was.toString().length].join();
@@ -186,44 +171,44 @@ export class Car {
   }
   // Налиплий сніг і сіра каша: формули в grime.js. На колесах лише бруд, бо сніг із них злітає
   soil(m, wheel) {
-    const U = this.soilU; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U, { tSoil: soilNoise() }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;');
+    const U = this.soilU; m.defines = { ...m.defines, SOIL: '' }; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U, { tSoil: soilNoise() }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform vec2 uSoil; uniform vec4 uCab; vec2 gr;').replace('void main() {', GRIME_GLSL + '\nvoid main() {').replace('#include <color_fragment>', `#include <color_fragment>\n gr = ${wheel ? 'vec2(0.0, uSoil.y * (0.35 + 0.9 * texture2D(tSoil, vMp.zy * 2.7).r * texture2D(tSoil, vMp.yz * 9.0).g))' : 'grime(vMp, normalize(vMn), uSoil.x, uSoil.y)'}; if (abs(vMp.x) < uCab.x && vMp.z > uCab.w && (vMp.y < uCab.y && vMp.z < uCab.z || vMp.y < uCab.y - 0.35 && vMp.z < uCab.z + 0.45)) { gr *= 0.0; snowH = 0.0; } diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = grimeBump(normal, snowH * 0.007);').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.92, max(gr.x, gr.y));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - max(gr.x, gr.y);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1.0 - 0.6 * max(gr.x, gr.y);'); };
     m.customProgramCacheKey = () => 'soil' + wheel;
   }
   // Сніг нападає на стоянці й у замет, на ходу його здуває; бруд росте з кілометрами, найшвидше на мокрому асфальті
   weather(dt, veh, snowing) {
-    const v = this.soilU.uSoil.value, sp = Math.hypot(veh.v[0], veh.v[2]), rest = 0.1 + 0.3 * snowing - 0.3 * Math.min(1, sp / 24); let bare = 0; for (const w of veh.wheels) bare += (w.bare ?? 0) / 4;
+    this.snowing = snowing;
+    const v = this.soilU.uSoil.value, sp = Math.hypot(veh.v[0], veh.v[2]), rest = Math.max(0, 0.04 + 0.3 * snowing - 0.4 * Math.min(1, sp / 20)); let bare = 0; for (const w of veh.wheels) bare += (w.bare ?? 0) / 4;
     v.x += (rest - v.x) * dt * (rest > v.x ? 0.012 * (0.4 + snowing) : 0.02 + sp * 0.0012); v.x = Math.min(0.6, v.x + Math.min(1.5, veh.plow) * dt * 0.2); v.y = Math.min(0.3, v.y + sp * dt / (bare > 0.5 ? 9000 : 16000)); // бруд лише трохи притрушує низ, кузов завжди видно
   }
-  clean() { this.soilU.uSoil.value.set(0, 0); }
+  clean() { this.soilU.uSoil.value.set(0, 0); this.pane.clear(); }
   get dirty() { const v = this.soilU.uSoil.value; return Math.max(v.x, v.y); }
   makeGlass(g, C) {
-    const G = C.glass, U = this.glassU, p = g.attributes.position, uv = new Float32Array(p.count * 2), test = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
+    const G = C.glass, p = g.attributes.position, uv = new Float32Array(p.count * 2), test = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
     // Точка на склі за (вправо, висота): промінь із салону вперед
     const hit = (gx, y) => { rc.set(V3(-gx, y, -0.4), V3(0, 0, 1)); const h = rc.intersectObject(test)[0]; return h ? h.point.z : null; };
-    const zb = hit(0, G.y0 + 0.02), zt = hit(0, G.y1 - 0.02), k = Math.hypot(zb - zt, G.y1 - G.y0 - 0.04) / (G.y1 - G.y0 - 0.04), L = (G.y1 - G.y0) * k; U.uLen.value = L; U.uG.value.set(G.w0, G.w1, 0, 0); U.uW.value.set(C.wipers[0][0], C.wipers[0][1], C.wipers[1][0], C.wipers[1][1]);
+    const zb = hit(0, G.y0 + 0.02), zt = hit(0, G.y1 - 0.02), k = Math.hypot(zb - zt, G.y1 - G.y0 - 0.04) / (G.y1 - G.y0 - 0.04), L = (G.y1 - G.y0) * k; this.pane.fit(C, L);
     for (let i = 0; i < p.count; i++) { uv[i * 2] = -p.getX(i); uv[i * 2 + 1] = (p.getY(i) - G.y0) * k; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.BackSide, uniforms: U, vertexShader: 'varying vec2 g; void main(){ g = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: GLASS_FS.replace('varying vec3 vN;', '') });
-    this.glass = new THREE.Mesh(g, m); this.glass.layers.set(1); this.glass.renderOrder = 5; this.model.add(this.glass);
+    this.glass = new THREE.Mesh(g, this.pane.show); this.glass.layers.set(1); this.glass.renderOrder = 5; this.model.add(this.glass);
     this.seats = C.seats ? unseat(this.model, ...C.seats) : [];
     // Сітка поверхні скла для щіток
     const nx = 25, ny = 15, Z = []; for (let j = 0; j < ny; j++) { const row = []; for (let i = 0; i < nx; i++) row.push(hit((i / (nx - 1) * 2 - 1) * 0.72, G.y0 + 0.012 + j / (ny - 1) * (G.y1 - G.y0 - 0.024))); for (let i = 1; i < nx; i++) row[i] ??= row[i - 1]; for (let i = nx - 2; i >= 0; i--) row[i] ??= row[i + 1]; Z.push(row); }
     this.surf = (gx, gy, o) => { const a = Math.min(nx - 1.001, Math.max(0, (gx / 0.72 + 1) / 2 * (nx - 1))), y = G.y0 + gy / k, b = Math.min(ny - 1.001, Math.max(0, (y - G.y0 - 0.012) / (G.y1 - G.y0 - 0.024) * (ny - 1))), i = a | 0, j = b | 0, u = a - i, v = b - j; return o.set(-gx, y, (Z[j][i] * (1 - u) + Z[j][i + 1] * u) * (1 - v) + (Z[j + 1][i] * (1 - u) + Z[j + 1][i + 1] * u) * v); };
     this.gN = V3(0, zb - zt, G.y1 - G.y0).normalize(); // назовні зі скла
-    const rub = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, roughness: 0.6, side: THREE.DoubleSide });
-    this.blades = C.wipers.map(([gx, len]) => { const seg = 14, geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array((seg + 1) * 4 * 2 * 3), 3)); const I = []; for (const o of [0, (seg + 1) * 4]) for (let s = 0; s < seg; s++) for (let e = 0; e < 4; e++) { const a = o + s * 4 + e, b = o + s * 4 + (e + 1) % 4; I.push(a, b, a + 4, b, b + 4, a + 4); } geo.setIndex(I); const q = new THREE.Mesh(geo, rub); q.layers.set(1); this.model.add(q); return { q, gx, len, seg }; });
+    const steel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35, envMap: this.env, envMapIntensity: 1.6 }); steel.defines = { ...steel.defines, CAR: '' };
+    this.blades = C.wipers.map(([gx, len]) => { const g = wiper(len), n = g.attributes.position.count, q = new THREE.Mesh(g, steel); g.userData = { p: g.attributes.position.array.slice(), n: g.attributes.normal.array.slice() }; g.attributes.position.setUsage(THREE.DynamicDrawUsage); g.attributes.normal.setUsage(THREE.DynamicDrawUsage); q.layers.set(1); q.renderOrder = 4; this.model.add(q); return { q, gx, len, n }; });
   }
-  sweep(ang) { // будує щітку й важіль уздовж кривини скла
-    const c = Math.cos(ang), s = Math.sin(ang), P = V3(), N = this.gN;
-    for (const b of this.blades) { const a = b.q.geometry.attributes.position; let i = 0; const T = V3(s, c * 0.5, 0).normalize();
-      for (const [r0, r1, w, h0, h1] of [[0.13, 0.99, 0.007, 0.002, 0.016], [0.0, 0.62, 0.010, 0.018, 0.028]]) for (let k = 0; k <= b.seg; k++) { const r = (r0 + (r1 - r0) * k / b.seg) * b.len; this.surf(b.gx + c * r, s * r, P); for (const [x, h] of [[-w, h0], [w, h0], [w * 0.5, h1], [-w * 0.5, h1]]) a.setXYZ(i++, P.x + T.x * x + N.x * h, P.y + T.y * x + N.y * h, P.z + N.z * h); }
-      a.needsUpdate = true; b.q.geometry.computeVertexNormals(); }
+  sweep(ang) { // кладе щітку на скло: кожна деталь повторює його кривину
+    const c = Math.cos(ang), s = Math.sin(ang), P = V3(), N = this.gN, A = V3(), B = V3(), T = V3();
+    for (const b of this.blades) { const g = b.q.geometry, { p, n } = g.userData, a = g.attributes.position.array, m = g.attributes.normal.array; this.surf(b.gx + c * b.len * 0.3, s * b.len * 0.3, A); this.surf(b.gx + c * b.len * 0.9, s * b.len * 0.9, B); B.sub(A).normalize(); T.crossVectors(N, B).normalize();
+      for (let i = 0; i < b.n * 3; i += 3) { const x = p[i], h = p[i + 1], r = p[i + 2]; this.surf(b.gx + c * r + s * x, s * r - c * x, P); a[i] = P.x + N.x * h; a[i + 1] = P.y + N.y * h; a[i + 2] = P.z + N.z * h; const u = n[i], v = n[i + 1], w = n[i + 2]; m[i] = T.x * u + N.x * v + B.x * w; m[i + 1] = T.y * u + N.y * v + B.y * w; m[i + 2] = T.z * u + N.z * v + B.z * w; }
+      g.attributes.position.needsUpdate = g.attributes.normal.needsUpdate = true; }
   }
   // Перефарбувати кузов: hex або null, тобто як у моделі
   paint(hex) { const c = this.cfg?.paint; for (const n of ['body', 'body_2']) { const m = this.mats?.[n]; if (!m) continue; m.userData.own ??= m.color.clone(); const h = hex ?? c; if (h == null) m.color.copy(m.userData.own); else m.color.copy(hexColor(h)); } }
   setInside(b) { this.isIn = b; if (this.glass) this.glass.visible = b; for (const m of this.seats ?? []) m.visible = !b; }
-  shine(out) { for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? 5.5 : 1); } } // зовні кузов ловить більше нічного неба, щоб силует читався
+  shine(out, live = false) { for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? (live ? 4 : 5.5) : 1); } } // зовні кузов ловить більше нічного неба, щоб силует читався
   renderMirror(renderer, scene) { // вид назад один раз, його бачать усі три дзеркала
     if (!this.mirrorRT) return; const c = this.mirrorCam; c.position.set(0, 1.0, -2.0); this.mount.localToWorld(c.position); c.quaternion.copy(this.root.quaternion); // камера дивиться в -z, тобто назад
     c.updateMatrixWorld(); const a = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.mirrorRT); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = a;
@@ -231,17 +216,19 @@ export class Car {
   }
   update(dt, t, veh, lit) {
     this.root.position.fromArray(veh.p); this.root.quaternion.fromArray(veh.q); this.body.position.y = -veh.spec.cg; if (!this.model) return;
-    const U = this.glassU, P = U.uPer.value = this.wiper === 2 ? 1.05 : 1.5;
-    if (this.wiper || this.ph > 0) { const o = this.ph; this.ph += dt / P; if (this.ph >= 1) { this.ph = this.wiper ? this.ph % 1 : 0; this.first = 0; this.idle = 0; } else if (o === 0) this.first = this.idle > 0 ? 1 : 0; } else this.idle += dt;
-    this.sweep(0.05 + 1.55 * (0.5 - 0.5 * Math.cos(this.ph * 6.28318)));
-    U.uPh.value = this.ph; U.uIdle.value = this.idle; U.uFirst.value = this.first; U.uT.value = t; U.uSp.value = Math.min(20, Math.abs(veh.speed)); U.uLit.value.setRGB(0.042, 0.033, 0.022).multiplyScalar(lit ? 1 : 0.2);
-    const H = U.uHit.value; H.y += dt; H.x = Math.max(0, H.x - dt * 0.025); if (veh.plow > 0.55 && veh.speed > 3) { const k = Math.min(1, veh.plow * 0.42); if (k > H.x * 0.6 || H.y > 0.5) { H.x = Math.max(H.x * 0.7, k); H.y = 0; } }
+    if (this.wiper || this.ph > 0) { this.ph += dt / (this.wiper === 2 ? 1.05 : 1.5); if (this.ph >= 1) this.ph = this.wiper ? this.ph % 1 : 0; }
+    const angle = A0 + (A1 - A0) * (0.5 - 0.5 * Math.cos(this.ph * 6.28318)); if (this.isIn) this.sweep(angle);
+    // Світло на снігу скла: відсвіт фар від дороги й ліхтарі, повз які їдемо
+    this.lit.setRGB(0.050, 0.039, 0.026).multiplyScalar(lit ? 1 : 0.12); this.road.setRGB(0.20, 0.145, 0.08).multiplyScalar(lit ? 1 : 0.1); this.lit.r += 0.006; this.lit.g += 0.008; this.lit.b += 0.012;
+    for (const l of this.lamps) { const x = l.position.x - veh.p[0], y = l.position.y - veh.p[1], z = l.position.z - veh.p[2], k = l.intensity * 0.016 * (0.4 + 0.6 * Math.max(0, (x * veh.F[0] + z * veh.F[2]) / (Math.hypot(x, y, z) + 0.1))) / (6 + x * x + y * y + z * z); for (const n of ['r', 'g', 'b']) { this.lit[n] += l.color[n] * k; this.road[n] += l.color[n] * k * 1.4; } }
+    const fresh = veh.plow > 0.55 && veh.speed > 3 && (this.hitT = (this.hitT ?? 0) - dt) < 0 ? Math.min(1, veh.plow * 0.42) : 0; if (fresh) this.hitT = 0.22;
+    this.pane.update(dt, { angle, snowing: this.snowing ?? 0.7, speed: Math.abs(veh.speed), hit: fresh, lit: this.lit, road: this.road });
     this.dome.intensity += ((this.domeOn ? 0.75 : 0) - this.dome.intensity) * (1 - Math.exp(-dt * 7));
     this.steerG.rotation.z = veh.steer * 14; // вісь дивиться на водія: + проти годинникової, тобто вліво
     const k = 1 - Math.exp(-dt * 12); this.vS += (Math.abs(veh.speed) * 3.6 * 1.03 - this.vS) * k; this.vT += (veh.rpm / 1000 - this.vT) * k; this.nSpeed.rotation.z = -this.cfg.speed(this.vS) - (this.cfg.turnFrom ?? 0) * DEG; this.nTach.rotation.z = -this.cfg.tach(this.vT) - (this.cfg.turnFrom ?? 0) * DEG;
     veh.wheels.forEach((w, i) => { const o = this.wheels[i], h = this.hubs[i]; o.position.set(h.x, h.y + (veh.spec.strut ?? 0.2) - (w.hub ?? 0.2), h.z); o.rotation.y = w.steer; o.spin.rotation.x = w.rot; });
     const br = veh.brake > 0.02, rev = veh.gear === 0; if (this.mTail) this.mTail.emissiveIntensity = br ? 10 : 2.2; if (this.mLens) this.mLens.emissiveIntensity = br ? 1.6 : 0.35; if (this.mRev) this.mRev.emissiveIntensity = rev ? 6 : 0; if (this.mHead) this.mHead.emissiveIntensity = lit ? 9 : 0;
-    this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 5 : 1.1; this.bounce.intensity = lit ? 0.14 : 0.01;
+    this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 3.6 : 0.6; this.bounce.intensity = lit ? 0.14 : 0.01;
     const R = new THREE.Matrix3().setFromMatrix4(this.mount.matrixWorld); for (const m of this.mirrors) m.material.uniforms.uRot.value.copy(R);
   }
 }

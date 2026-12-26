@@ -13,7 +13,8 @@ import { makeTrees } from './trees.js';
 import { Headlights } from './light.js';
 import { Snowfall, Spray, makeSky } from './fx.js';
 import { Post } from './post.js';
-import { Car, MODELS, COLORS, loadCabin } from './car.js';
+import { Car, MODELS, COLORS, loadCabin, fetchCar } from './car.js';
+import { progress } from './layers.js';
 import { Sound } from './audio.js';
 import { Radio } from './radio.js';
 import { Traffic } from './traffic.js';
@@ -38,17 +39,19 @@ const HIDE = ['p911']; // машини, яких немає у виборі: Por
 let carName = store.get('car', 'bmw'); if (!CARS[carName] || HIDE.includes(carName)) carName = 'bmw';
 
 const next = () => new Promise((r) => setTimeout(r, 20));
-const say = async (s) => { $('load').textContent = s; await next(); };
+const splash = window.__splash ?? (() => {}); // заставка живе в index.html: число — відсотки, рядок — помилка
+progress.tell = () => splash(4 + 66 * progress.got / Math.max(progress.all, 12e6)); // решта відсотків: світ і матеріали
 
 async function boot() {
   const canvas = $('view'); let renderer;
-  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch { $('load').textContent = 'Браузер не дає доступу до 3D (WebGL 2). Увімкни апаратне прискорення або відкрий гру в Chrome.'; return; }
+  try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch { splash('Браузер не дає доступу до 3D (WebGL 2). Увімкни апаратне прискорення або відкрий гру в Chrome.'); return; }
   renderer.toneMapping = THREE.NoToneMapping; renderer.outputColorSpace = THREE.LinearSRGBColorSpace; renderer.shadowMap.enabled = Q.shadow > 0; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.setClearColor(0x000000, 1);
   const scene = new THREE.Scene(), fog = new THREE.FogExp2(new THREE.Color(0.0145, 0.0188, 0.0275), 0.0075); scene.fog = fog;
   const cam = new THREE.PerspectiveCamera(62, 1, 0.05, 600); cam.layers.enable(1); scene.add(cam);
-  await say('Ростимо ялинки…'); const trees = await makeTrees(renderer, Q);
-  await say('Муруємо стіни…'); await Promise.all([loadWalls(Q.tex * 2, Q.msaa ? 8 : 2), loadProps(Q.tex, Q.msaa ? 8 : 2), loadCabin(Q.tex)]);
-  await say('Насипаємо сніг…'); await loadGround(Q); const world = new World(scene, trees, Q);
+  // Усе, що видно на старті, вантажиться разом. Стіни міста й машини потоку приходять, поки відкрите меню (late)
+  const [trees] = await Promise.all([makeTrees(renderer, Q), loadProps(Q.tex, Q.msaa ? 8 : 2), loadCabin(Q.tex), loadGround(Q), fetchCar(carName)]); progress.on = false; splash(70); await next();
+  const walls = loadWalls(Q.tex * 2, Q.msaa ? 8 : 2);
+  const world = new World(scene, trees, Q);
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.62, 0.78, 1), new THREE.Color(0.5, 0.55, 0.62), 0.11), moon = new THREE.DirectionalLight(new THREE.Color(0.6, 0.75, 1), 0.13); moon.position.set(-0.55, 0.6, 0.62); scene.add(hemi, moon);
   const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
   const sky = makeSky(scene), car = new Car(renderer, Q.mirror), head = new Headlights(scene, Q.shadow); scene.add(car.root); head.attach(car.mount); car.lamps = pool;
@@ -58,9 +61,7 @@ async function boot() {
   const look = (force) => { const h = Math.hypot(veh.F[0], veh.F[2]) || 1; world.update(veh.p[0], veh.p[2], force, veh.F[0] / h, veh.F[2] / h); };
   let obs = []; veh.obstacles = () => obs; const gather = () => { const x = veh.p[0], z = veh.p[2]; obs = [...world.near(x, z).filter((o) => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - z) < 7), ...traffic.circles(x, z)]; }; veh.reset(START_Z);
   const tint = (k) => +store.get('paint.' + k, 0) || 0; // колір у кожної машини свій
-  await say('Викочуємо машину…'); const useCar = async (k) => { await car.load(k, CARS[k]); car.paint(COLORS[tint(k)]?.[1] ?? null); head.place(MODELS[k].lamps); dress(); sound?.engine(k).catch(() => {}); };
-  await say('Випускаємо машини на вулиці…'); await fleet.load();
-  await say('Чистимо дорогу…'); look(true);
+  const useCar = async (k) => { await car.load(k, CARS[k]); car.paint(COLORS[tint(k)]?.[1] ?? null); head.place(MODELS[k].lamps); dress(); sound?.engine(k).catch(() => {}); };
 
   const S = { playing: false, tour: true, cam: 0, bright: false, odo: 0, t: 0, yaw: 0, pitch: 0, look: 0, dist: 6.4, route: 0, newRoute: true, sway: new THREE.Vector3(), steer: 0, thr: 0, brk: 0, hud: 0, sky: 1, skyAuto: true, skyT: 150, air: { snow: 1, wind: 1, fog: 1 }, horn: false, treads: 0 }; let sound = null;
   const keys = new Set(), touch = { horn: false, steer: 0, thr: 0, brk: 0, on: false };
@@ -134,13 +135,14 @@ async function boot() {
   // Де ми зараз: назва, коли в'їжджаємо в село чи місто
   const byMain = () => Math.abs(roadU(veh.p[0], veh.p[2])) < 110 && veh.p[2] > Z0 && veh.p[2] < Z1, placeAt = (z) => (!byMain() ? '' : city(z) > 0.6 ? 'Рівне' : village(z) > 0.5 ? villageAt(z)[1] : '');
   const HW = byName['Траса'], GO = [() => { putOn(null, START_Z); }, () => { putOn(null, 772); }, () => { putOn(null, WILD_Z - 415); }, () => { putOn(HW, places.pass - 70); }, () => { putOn(HW, places.high - 30); }, () => { putOn(RALLY.p, RALLY.start - 14); }, () => {}], HINT = [null, 'За кільцем Соборна. У двори ведуть ворота з вивіскою', 'Попереду з\'їзди: ліворуч гора, праворуч озеро', 'Довгий спуск із серпантином. Гальмуй до повороту', 'Асфальт сухий, попереду тунель', 'Коло на час: старт під аркою'];
-  $('go').onclick = () => { const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
+  const hold1 = (t) => { $('go').disabled = true; $('load').textContent = t; document.body.classList.remove('ready'); }, free1 = () => { $('go').disabled = false; document.body.classList.add('ready'); };
+  $('go').onclick = async () => { if (!S.late) { hold1('Ще мить…'); await late; free1(); } const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
 
   // --- головне меню: усе, що вмикається клавішами, є й тут
   const setCar = async (k) => {
-    if (S.loading || k === carName) return; S.loading = true; $('go').disabled = true; $('load').textContent = 'Викочуємо машину…'; document.body.classList.remove('ready');
+    if (S.loading || k === carName) return; S.loading = true; hold1('Викочуємо машину…');
     try { await useCar(k); carName = k; store.set('car', k); document.body.dataset.car = k; const y = Math.atan2(veh.F[0], veh.F[2]); veh.setSpec(CARS[k]); veh.place(veh.p[0], veh.p[2], y); } catch (e) { console.warn(e); line('Машина не завантажилась'); }
-    S.loading = false; $('go').disabled = false; document.body.classList.add('ready'); S.carPick = null; syncDeck();
+    S.loading = false; free1(); S.carPick = null; syncDeck();
   };
   const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); };
   const line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? 'Пауза. Клавіша 1 повертає в гру' : ''; }, 2600); };
@@ -237,7 +239,7 @@ async function boot() {
     cam.position.copy(p); cam.quaternion.setFromEuler(e1.set(free.pitch, free.yaw, 0)); cam.fov = cam.aspect < 0.8 ? 70 : 58; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
   function resize() { const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
-  function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? 0 : -w * 0.14, 0, w, h); }
+  function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
   await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize);
 
   let acc = 0; const H = 1 / 120, O = {};
@@ -302,8 +304,12 @@ async function boot() {
   let frame = 0; const draw = () => { if (view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, was = [c.x, c.y, c.z]; c.set(4, 14, 0.22); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); } if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; post.render(scene, cam, S.t, S.dt); };
   window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize, sky };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди
-  await say('Прогріваємо двигун…'); { const cut = []; S.warm = true; world.q = { ...Q, ahead: 2, behind: 1 }; const q0 = [...veh.p], y0 = Math.atan2(veh.F[0], veh.F[2]); for (const [r, z] of [[null, 1480], [null, 420], [null, WILD_Z - 60], [HW, places.tunnel + 280], [RALLY.p, RALLY.start - 10]]) { const p = pose(r, z, 1); veh.place(p.x, p.z, p.yaw); world.update(p.x, p.z, true, Math.sin(p.yaw), Math.cos(p.yaw)); scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cut.push(o); } }); tick(0.001); draw(); await next(); } veh.place(q0[0], q0[2], y0); world.q = Q; world.want = null; S.warm = false; dress(); for (const o of cut) o.frustumCulled = true; look(true); }
-  if (window.__still) { $('go').disabled = false; syncDeck(); document.body.classList.add('ready'); return; }
+  // Матеріали складаються всі разом (compileAsync), а не по одному на кадр
+  const compile = (o = scene, to = null) => Promise.race([renderer.compileAsync(o, cam, to), new Promise((r) => setTimeout(r, 15000))]).catch(console.warn);
+  { let k = 0; const cut = []; S.warm = true; world.q = { ...Q, ahead: 2, behind: 1 }; const q0 = [...veh.p], y0 = Math.atan2(veh.F[0], veh.F[2]); for (const [r, z] of [[null, 1480], [null, 420], [null, WILD_Z - 60], [HW, places.tunnel + 280], [RALLY.p, RALLY.start - 10]]) { const p = pose(r, z, 1); veh.place(p.x, p.z, p.yaw); world.update(p.x, p.z, true, Math.sin(p.yaw), Math.cos(p.yaw)); scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cut.push(o); } }); await compile(); tick(0.001); draw(); splash(72 + 5 * ++k); await next(); } veh.place(q0[0], q0[2], y0); world.q = Q; world.want = null; S.warm = false; dress(); for (const o of cut) o.frustumCulled = true; look(true); await compile(); }
+  for (let i = 0; i < 4; i++) { tick(0.02); draw(); await next(); } // меню відкривається одразу готовим
+  const late = Promise.all([walls, fleet.load((g) => compile(g, scene))]).catch(console.warn).then(() => { S.late = true; });
+  free1(); syncDeck(); splash(100); if (window.__still) { await late; return; }
   let last = performance.now(), slow = 0, n = 0, calm = 0, tries = 0, skip = 0;
   renderer.setAnimationLoop((now) => {
     // На екранах 120 Гц малюємо кожен другий кадр: рівні 60 кращі за рвані 120, і Mac не гріється
@@ -316,6 +322,5 @@ async function boot() {
     if (f > 1 / 50 && S.dyn > 0.6) { if (S.up) { tries++; S.up = false; } set(Math.max(0.6, S.dyn * (f > 1 / 35 ? 0.82 : 0.91))); }
     else if (f < 1 / 57) { if (++calm > 12 && S.dyn < 1 && tries < 2) { S.up = true; set(Math.min(1, S.dyn * 1.1)); } } else calm = 0;
   });
-  await say(''); $('go').disabled = false; syncDeck(); document.body.classList.add('ready');
 }
-boot().catch((e) => { console.error(e); $('load').textContent = 'Не вдалося запустити: ' + e.message; });
+boot().catch((e) => { console.error(e); splash('Не вдалося запустити: ' + e.message); });

@@ -1,5 +1,6 @@
 // Стоси картинок для шейдерів: кожен шар — свій матеріал (textures/*.webp роблять tools/bake-*.py з фотосканів Poly Haven, CC0).
 import * as THREE from 'three';
+import { ASSETS } from './assets.js';
 
 // Рельєф із карти: t — нахил у метрах поверхні uv, осі рахуємо з похідних, тож дотичних у геометрії не треба
 export const BUMP = /* glsl */`
@@ -9,7 +10,15 @@ export const array = (data, n, layers, srgb) => { const t = new THREE.DataArrayT
 export const flat = (a, layers) => { const d = new Uint8Array(4 * layers); for (let i = 0; i < layers; i++) d.set(a(i), i * 4); return array(d, 1, layers, false); };
 // Версія сайту з адреси самого модуля (?v=…, див. index.html): моделі, картинки й звуки беремо тієї самої
 export const VER = new URL(import.meta.url).search;
-const bitmap = async (url, o) => { const r = await fetch(url + VER); if (!r.ok) throw new Error(url + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY', ...o }); };
+// Важкий файл: адреса з відбитком умісту, тож після оновлення сайту наново вантажиться лише змінене. Поки progress.on, прийняті байти рухають відсотки заставки
+export const progress = { on: true, all: 0, got: 0, tell() {} };
+export async function get(url) {
+  const A = ASSETS[url], seen = progress.on && A; let left = seen ? A[0] : 0; progress.all += left;
+  const take = (n) => { n = Math.min(n, left); left -= n; progress.got += n; if (n) progress.tell(); };
+  const pull = async (cache) => { const r = await fetch(url + (A ? '?h=' + A[1] : VER), { cache }); if (!r.ok) throw new Error(url + ' ' + r.status); if (!seen || !r.body) return r.blob(); const rd = r.body.getReader(), parts = []; for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(parts); parts.push(value); take(value.length); } };
+  try { const b = await pull(A ? 'force-cache' : 'default'); return A && b.size !== A[0] ? await pull('reload') : b; } finally { take(left); } // інший розмір: у кеші лежить не той файл
+}
+const bitmap = async (url, o) => createImageBitmap(await get(url), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY', ...o });
 
 // Пара стосів (колір і рельєф). Якщо якась картинка не прийшла, шар лишається рівним, а гра працює далі
 export async function loadLayers(name, count, n, aniso, def = [160, 154, 144, 255]) {

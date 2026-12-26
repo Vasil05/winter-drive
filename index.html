@@ -6,14 +6,24 @@
 <title>Перемети</title>
 <meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, грає власна музика. Є вид із салону, від третьої особи й вільна камера. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap">
-<style>html { background: #0a0e14; } html:not(.styled) body { visibility: hidden; }</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap" media="print" onload="this.media='all'">
+<style>html { background: #0a0e14; } html:not(.styled) body { visibility: hidden; }
+/* Заставка лежить тут, а не в style.css: її видно раніше за все інше. Рухається лише transform, тож сніг падає рівно й тоді, коли браузер зайнятий грою */
+#splash { visibility: visible; position: fixed; inset: 0; z-index: 9; overflow: hidden; background: #05070b; transition: opacity 1.1s ease; } #splash.off { opacity: 0; pointer-events: none; }
+#splash .pic { position: absolute; inset: 0; background: url(textures/splash.webp) 58% 60% / cover; animation: near 40s ease-out both; } @keyframes near { from { transform: scale(1.09); } to { transform: none; } }
+#splash i { position: absolute; left: -10%; right: -10%; top: calc(-1 * var(--n)); bottom: 0; background-size: var(--n) var(--n); will-change: transform; animation: fall var(--t) linear infinite; } @keyframes fall { to { transform: translate3d(var(--x), var(--n), 0); } }
+#splash::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#05070b00 70%, #05070bd9); }
+#splash p { position: absolute; z-index: 1; left: 0; right: 0; bottom: 34px; margin: 0 auto; padding: 0 24px; max-width: 640px; text-align: center; color: #fff; font: 400 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; }
+#splash b { position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 2px; background: #fff; transform: scaleX(0); transform-origin: 0 0; transition: transform .5s ease-out; }
+@media (max-aspect-ratio: 1/1) { #splash .pic { background-image: url(textures/splash-m.webp); background-position: 40% 60%; } }
+@media (prefers-reduced-motion: reduce) { #splash .pic, #splash i { animation: none; } }</style>
+<link rel="preload" as="image" href="textures/splash.webp" media="(min-aspect-ratio: 1/1)" fetchpriority="high">
 <script>
 // Після оновлення сайту браузер ще 10 хвилин бере частину файлів зі свого кешу, і нова сторінка може зійтися зі старим кодом.
 // GitHub Pages ставить усім файлам однаковий час викладення. Питаємо його повз кеш і дописуємо до кожної адреси.
 // Новий модуль треба дописати сюди, це перевіряє tools/test-files.mjs.
 (async () => {
-  const SRC = 'along ao audio autopilot base cabin car city crash deck fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint physics post props radio rally ring road route screens shapes textures traffic trees tune walls wild world'.split(' ');
+  const SRC = 'along ao assets audio autopilot base cabin car city crash deck fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint physics post props radio rally ring road route screens shapes textures traffic trees tune walls wild world'.split(' ');
   const LIB = 'loaders/GLTFLoader libs/meshopt_decoder.module utils/BufferGeometryUtils utils/SkeletonUtils'.split(' ');
   const d = document, u = new URL(location.href);
   const at = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout?.(4000) }).then((r) => Date.parse(r.headers.get('last-modified')) / 1000 || 0).catch(() => 0), q = at ? '?v=' + at : '';
@@ -25,12 +35,30 @@
   for (const f of LIB) imports[`three/addons/${f}.js`] = imports[`./vendor/addons/${f}.js`] = `./vendor/addons/${f}.js${q}`;
   for (const f of SRC) imports[`./src/${f}.js`] = `./src/${f}.js${q}`;
   add('script', { type: 'importmap', textContent: JSON.stringify({ imports }) });
+  for (const f of new Set(Object.values(imports))) add('link', { rel: 'modulepreload', href: f }); // усі модулі разом, а не ланцюжком
   if (d.readyState === 'loading') await new Promise((r) => d.addEventListener('DOMContentLoaded', r));
   add('script', { type: 'module', src: 'src/main.js' + q }, d.body);
 })();
 </script>
 </head>
 <body>
+<div id="splash" role="progressbar" aria-label="Завантаження гри" aria-valuemin="0" aria-valuemax="100"><div class="pic"></div><p>0 %</p><b></b></div>
+<script>
+// Сніг трьома шарами: далекий дрібний, середній і поодинокі розмиті пластівці біля самої камери
+(() => {
+  const box = document.getElementById('splash'), text = box.querySelector('p'), bar = box.querySelector('b'); let top = 0;
+  for (const [n, count, r, a, t, x] of [[420, 90, 1.1, .5, 9, 42], [640, 60, 2.1, .6, 8, -64], [900, 16, 7, .3, 5.5, 90]]) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'), e = document.createElement('i'); c.width = c.height = n;
+    for (let k = 0; k < count; k++) { const R = r * (.6 + Math.random() * .8), u = Math.random() * n, v = Math.random() * n; for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) { const X = u + dx, Y = v + dy; if (X < -R || Y < -R || X > n + R || Y > n + R) continue; const q = g.createRadialGradient(X, Y, 0, X, Y, R); q.addColorStop(0, `rgba(235,242,255,${a})`); q.addColorStop(.5, `rgba(235,242,255,${a * .7})`); q.addColorStop(1, 'rgba(235,242,255,0)'); g.fillStyle = q; g.fillRect(X - R, Y - R, 2 * R, 2 * R); } }
+    e.style.cssText = `--n:${n}px;--t:${t}s;--x:${x}px;background-image:url(${c.toDataURL()})`; text.before(e);
+  }
+  window.__splash = (p) => {
+    if (typeof p === 'string') { text.textContent = p; bar.style.opacity = 0; return; }
+    if (p <= top) return; top = Math.min(100, p); const n = Math.floor(top); text.textContent = n + ' %'; bar.style.transform = `scaleX(${top / 100})`; box.setAttribute('aria-valuenow', n);
+    if (top === 100) setTimeout(() => { box.classList.add('off'); setTimeout(() => box.remove(), 1300); }, 350);
+  };
+})();
+</script>
 <canvas id="view" aria-label="Вид із машини"></canvas>
 <div id="titles" aria-live="polite"></div>
 <main id="menu">

@@ -44,6 +44,7 @@ export class Sound {
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
+  hush() { this.master.gain.setTargetAtTime(0, this.c.currentTime, 0.12); } // меню: гра стоїть, двигуна не чути
   hit(name, gain, rate = 1, to = this.cab) { const b = this.buf[name]; if (!b) return; const s = this.c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(this.G(gain, to)); s.start(); }
   update(v, inside, wph, on, o = {}) {
     const t = this.c.currentTime, S = (p, x, k = 0.05) => p?.setTargetAtTime(x, t, k), sp = Math.hypot(v.v[0], v.v[2]);

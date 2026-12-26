@@ -77,7 +77,7 @@ async function boot() {
   const putOn = (road, s, dir = 1, lane = 1) => { const p = pose(road, s, dir, lane); traffic.clear(p.x, p.z, 14); veh.place(p.x, p.z, p.yaw); look(true); S.steer = S.thr = S.brk = 0; S.air2 = 1; };
   // Гараж: заїхав і спинився, або клавіша 4 з будь-якого місця
   const garage = (g) => { if (!g) { g = GARAGES[0]; for (const q of GARAGES) if (Math.hypot(q.x - veh.p[0], q.z - veh.p[2]) < Math.hypot(g.x - veh.p[0], g.z - veh.p[2])) g = q; } S.garage = g; S.tour = false; S.gt = 0; veh.place(g.x, g.z, Math.atan2(g.fx, g.fz)); look(true); S.steer = S.thr = S.brk = 0; if (S.cam === FREE) setCam(2); car.setInside(false); car.shine(true); car.model.visible = true; S.started = true; menu(false); S.playing = false; document.body.classList.remove('playing'); document.body.classList.add('garage'); syncShed(); };
-  const leave = () => { document.body.classList.remove('garage'); S.gone = S.garage; S.garage = null; setCam(S.cam); menu(false); };
+  const leave = () => { document.body.classList.remove('garage'); const g = S.gone = S.garage; S.garage = null; veh.place(g.x + g.fx * 8, g.z + g.fz * 8, Math.atan2(g.fx, g.fz)); look(true); S.steer = 0; setCam(S.cam); menu(false); };
   const full = () => { if (!screen.can) return toast('Цей браузер не вміє на весь екран'); screen.toggle().catch(() => toast('Браузер не дозволив на весь екран')); };
   const actions = {
     KeyC: () => { setCam(CYCLE[(CYCLE.indexOf(S.cam) + 1) % 5]); store.set('cam', S.cam); toast(S.cam !== FREE ? 'Камера: ' + CAMS[S.cam].toLowerCase() : touch.on || coarse ? 'Вільна камера: газ і гальмо рухають, палець дивиться' : 'Вільна камера: WASD летіти, E Q вгору-вниз. Машина на стрілках'); }, Digit2: full, KeyR: toRoad, KeyF: () => { head.toggleHigh(); car.highOn = head.isHigh; toast(head.isHigh ? 'Дальнє світло' : 'Ближнє світло'); }, KeyJ: () => { head.toggleFog(); toast(head.fog ? 'Протитуманки увімкнено' : 'Протитуманки вимкнено'); }, KeyX: () => level(1), KeyZ: () => level(-1), KeyK: () => setSky((S.sky + 1) % 3, true),
@@ -223,7 +223,7 @@ async function boot() {
   function lap(dt) { const n = S.near, L = S.lap; if (!n || n.p !== RALLY.p || n.e > 12 || S.tour) { if (L && (L.out += dt) > 8) S.lap = null; return; } const len = RALLY.p.len, q = ((n.s - RALLY.start) % len + len) % len; if (!L) { S.lap = { q, t: null, far: 0, out: 0 }; return; } L.out = 0; if (L.t !== null) L.t += dt; let d = q - L.q; if (d < -len / 2) { if (L.t !== null && L.far > len * 0.9) { const best = +store.get('lap', 0), rec = !best || L.t < best; if (rec) store.set('lap', L.t.toFixed(2)); toast(`Коло ${clock(L.t)}${rec ? ', рекорд!' : `, найкраще ${clock(best)}`}`); } else toast('Коло пішло!'); L.t = 0; L.far = 0; } else if (d < 60) L.far = Math.max(L.far, q); L.q = q; }
   function tick(dt) {
     S.t += dt; acc = Math.min(acc + dt, 0.1);
-    gather(); fences(); while (acc >= H) { const z0 = veh.p[2], x0 = veh.p[0]; veh.update(H, S.garage ? { throttle: 0, brake: 1, handbrake: 1, steer: 0 } : input(H)); S.odo += Math.hypot(veh.p[0] - x0, veh.p[2] - z0); acc -= H; }
+    gather(); fences(); while (acc >= H) { const z0 = veh.p[2], x0 = veh.p[0]; veh.update(H, S.garage ? { throttle: 0, brake: 0, handbrake: 1, steer: 0 } : input(H)); S.odo += Math.hypot(veh.p[0] - x0, veh.p[2] - z0); acc -= H; }
     if (![...veh.p, ...veh.v].every(Number.isFinite)) { clearTraces(); veh.reset(START_Z); }
     // Засіли в заметі: підказуємо й показуємо, наскільки вже розгойдали
     if (S.playing && !S.tour) {

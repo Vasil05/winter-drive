@@ -109,3 +109,4 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 .gbox { display: grid; gap: 9px; } #shed .lcd { padding: 7px 14px 8px; display: grid; } #gName { font-size: 32px; line-height: 1; font-weight: 600; } #gInfo { font-size: 19px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #gColors { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 5px; } #gColors button { min-height: 30px; padding: 0; background: var(--c); box-shadow: inset 0 0 0 1px #0008, inset 0 1px 0 #fff5; } #gColors [aria-pressed=true] { outline: 2px solid var(--lamp); outline-offset: 2px; }
 @media (max-width: 760px) { #shed { grid-template-columns: 48px minmax(0, 1fr) 48px; } #gOut { grid-column: 1 / -1; min-height: 48px; } #gColors { grid-template-columns: repeat(8, minmax(0, 1fr)); } #gInfo { white-space: normal; } }
+@media (max-width: 430px) { #kVol2 { display: none; } }

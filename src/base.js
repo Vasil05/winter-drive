@@ -16,7 +16,10 @@ export function roadU(x, z) { const d = roadDX(z); return (x - roadX(z)) / Math.
 export function toWorldX(u, z) { const d = roadDX(z); return roadX(z) + u * Math.sqrt(1 + d * d); }
 // 4 смуги: у місті (вся Соборна) і на широкій ділянці біля гори. widen — на скільки ширша кожна половина (0 або 3.36 м). Узбіччя, ліс і з'їзди відсуваються разом із краєм
 export const LANE_W = 3.36;
-export function widen(z) { return LANE_W * Math.max(smooth(962, 1000, z) * (1 - smooth(2010, 2060, z)), smooth(WILD_Z - 545, WILD_Z - 480, z) * (1 - smooth(WILD_Z - 20, WILD_Z + 45, z))); }
+// Соборна по кварталах: [від, до, смуг]. Квартал — 40 м, 0 — майдан. Щоб десь звузити до двох смуг, розбий рядок, наприклад [-12, -6, 4], [-6, -3, 2], [-3, 13, 4]
+export const SOBORNA = [[-13, 14, 4]];
+const four = (z) => { let k = 0; for (const [a, b, n] of SOBORNA) if (n > 2) { const p = CITY_Z + a * 40, q = CITY_Z + b * 40; k = Math.max(k, smooth(p - 18, p + 20, z) * (1 - smooth(q - 50, q, z))); } return k; };
+export function widen(z) { return LANE_W * Math.max(four(z), smooth(WILD_Z - 545, WILD_Z - 480, z) * (1 - smooth(WILD_Z - 20, WILD_Z + 45, z))); }
 // s — відстань від осі, ніби дорога звичайна: з неї беруть вал, кювет, ліс, гору й озеро
 export function sideX(s, z) { return toWorldX(s + Math.sign(s) * widen(z), z); }
 export function sideU(x, z) { const u = roadU(x, z), a = Math.abs(u) - widen(z); return a > 0 ? Math.sign(u) * a : 0; }

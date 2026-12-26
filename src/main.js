@@ -114,7 +114,7 @@ async function boot() {
   // --- радіо
   const drawRadio = () => {
     const box = $('tracks'); box.textContent = ''; radio.list.forEach((t, i) => { const row = document.createElement('div'), a = document.createElement('button'), x = document.createElement('button'); a.textContent = t.name; a.className = 'track'; row.title = t.name; a.setAttribute('aria-pressed', radio.on && i === radio.i); a.onclick = () => { wake(); radio.pick(i); }; x.textContent = '×'; x.className = 'del'; x.setAttribute('aria-label', 'Прибрати ' + t.name); x.onclick = () => radio.remove(i); row.append(a, x); box.append(row); });
-    document.body.classList.toggle('music', radio.on); $('rPlay').setAttribute('aria-label', radio.on ? 'Вимкнути музику' : 'Увімкнути музику'); $('rPlay').disabled = $('rNext').disabled = $('rPrev').disabled = !radio.list.length; $('song').textContent = radio.on ? '♪ ' + radio.name : radio.list.length ? 'Музику вимкнено' : 'Касети немає'; $('now').textContent = radio.on ? '♪ ' + radio.name : SHORT[S.cam];
+    document.body.classList.toggle('music', radio.on); $('rPlay').setAttribute('aria-label', radio.on ? 'Вимкнути музику' : 'Увімкнути музику'); $('rPlay').disabled = $('rNext').disabled = $('rPrev').disabled = !radio.list.length; $('song').textContent = radio.on ? '♪ ' + radio.name : radio.list.length ? 'Музику вимкнено' : 'Музики ще немає'; $('now').textContent = radio.on ? '♪ ' + radio.name : SHORT[S.cam];
   };
   const radio = new Radio(drawRadio, toast); radio.volume(+store.get('vol', 0.75));
   $('rFile').onchange = (e) => { wake(); radio.add(e.target.files); e.target.value = ''; }; $('rPlay').onclick = () => { wake(); radio.toggle(); }; $('rNext').onclick = () => { wake(); radio.next(1); }; $('rPrev').onclick = () => { wake(); radio.next(-1); }; drawRadio();
@@ -124,7 +124,7 @@ async function boot() {
   const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
   const intro = (route) => { // вітальні титри: раз на запуск сторінки
     S.intro = true; S.seen = placeAt(veh.p[2]); const where = [['Рівненська область. Село Мости.'], ['Рівненська область. Місто Рівне.'], ['Рівненська область. Траса на Рівне.'], ['Перевал. Далі тільки вниз.'], ['Нічна траса. Чотири смуги.'], ['Ралійна траса. Грязюка.'], ['Рівненська область. Село Мости.']][route] ?? ['Рівненська область.'];
-    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, { t: '90-х', k: 'year' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
+    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
   };
   const titles = new Titles($('titles'), () => { if (sound && !sound.muted && S.playing) typeTick(sound.c, sound.out); });
   // Де ми зараз: назва, коли в'їжджаємо в село чи місто
@@ -141,8 +141,8 @@ async function boot() {
   const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); };
   const IDLE_LINE = $('line').textContent, line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? 'Пауза. Клавіша 1 повертає в гру' : IDLE_LINE; }, 2600); };
   const later = (k, ms, f) => { clearTimeout(later[k]); later[k] = setTimeout(f, ms); };
-  const PICK = [['bmw', 'BMW M5 E28'], ['e34', 'BMW M5 E34'], ['audi', 'Audi S4'], ['rs2', 'Audi RS2'], ['s1', 'Quattro S1'], ['a8', 'Audi A8'], ['p911', 'Porsche 911']].filter(([k]) => !HIDE.includes(k)), CARN = PICK.map((c) => c[0]), CARL = PICK.map((c) => c[1]), QN = ['low', 'medium', 'high']; let qPick = QN.indexOf(QUALITY[qName] ? qName : 'medium');
-  const NOTE = { bmw: 'Задній привід, 286 к.с. Любить ковзати', e34: 'Задній привід, 340 к.с. Важча й швидша за E28', audi: 'Повний привід, 265 к.с.', rs2: 'Повний привід, 315 к.с.', s1: 'Ралі: 480 к.с., чіпка на снігу й у грязюці', a8: 'Бізнес-клас: тримає електроніка, майже не заносить', p911: 'Задній мотор: зад іде маятником' };
+  const PICK = [['bmw', 'BMW M5 E28'], ['e34', 'BMW M5 E34'], ['g81', 'BMW M3 Touring'], ['audi', 'Audi S4'], ['rs2', 'Audi RS2'], ['s1', 'Quattro S1'], ['a8', 'Audi A8'], ['p911', 'Porsche 911']].filter(([k]) => !HIDE.includes(k)), CARN = PICK.map((c) => c[0]), CARL = PICK.map((c) => c[1]), QN = ['low', 'medium', 'high']; let qPick = QN.indexOf(QUALITY[qName] ? qName : 'medium');
+  const NOTE = { bmw: 'Задній привід, 286 к.с. Любить ковзати', e34: 'Задній привід, 340 к.с. Важча й швидша за E28', g81: 'Повний привід, 510 к.с. Найшвидша в грі', audi: 'Повний привід, 265 к.с.', rs2: 'Повний привід, 315 к.с.', s1: 'Ралі: 480 к.с., чіпка на снігу й у грязюці', a8: 'Бізнес-клас: тримає електроніка, майже не заносить', p911: 'Задній мотор: зад іде маятником' };
   const vol = { name: 'Гучність', min: 0, max: 20, get: () => Math.round(radio.vol * 20), set: (v) => { radio.volume(v / 20); store.set('vol', radio.vol); } };
   const deck = [
     ['kVol', vol], ['kVol2', { ...vol, mini: true }],
@@ -239,7 +239,7 @@ async function boot() {
     if (veh.U[1] < 0.2 && S.tour) toRoad();
     { surface(veh.p[0], veh.p[2], O); if (O.own === undefined || O.e > (O.own ? 43 : edge(veh.p[2]) - 4)) { toRoad(); toast('Далі непролазні хащі, повертаємо'); } } lap(dt);
     if (veh.jump) { const j = veh.jump; veh.jump = null; if (S.playing && j.d > 2.5) { const best = +store.get('jump', 0), rec = j.d > best; if (rec) store.set('jump', j.d.toFixed(1)); toast(`Стрибок ${j.d.toFixed(1).replace('.', ',')} м${rec ? ', рекорд!' : ''}`); } }
-    if (S.playing && S.intro && !$('titles').className) { const n = placeAt(veh.p[2]); if (n !== S.seen) { S.seen = n; if (n) titles.show([{ t: n, k: 'big' }, { t: n === 'Рівне' ? 'Обласний центр, 90-ті' : 'Село, Рівненська область', k: 'place' }], { hold: 2200, cps: 18 }); } }
+    if (S.playing && S.intro && !$('titles').className) { const n = placeAt(veh.p[2]); if (n !== S.seen) { S.seen = n; if (n) titles.show([{ t: n, k: 'big' }, { t: n === 'Рівне' ? 'Обласний центр' : 'Село, Рівненська область', k: 'place' }], { hold: 2200, cps: 18 }); } }
     look(false); if ((S.treads += dt) > 0.045) { S.treads = 0; if (Math.abs(veh.speed) > 0.1) world.imprint(veh.p[0], veh.p[2]); S.turn = (S.turn ?? 0) + 1; const L = traffic.cars.filter((c) => c.trod && Math.hypot(c.p[0] - veh.p[0], c.p[2] - veh.p[2]) < 60); if (L.length) { const c = L[S.turn % L.length]; c.trod = false; world.imprint(c.p[0], c.p[2], 2.6); } }
     if ((S.old = (S.old ?? 0) + dt) > 20) { S.old = 0; forget(veh.p[0], veh.p[2]); }
     if (S.playing || S.warm) traffic.update(dt, veh, head.on && head.isHigh, sound, performance.now() / 1000 % 1000);

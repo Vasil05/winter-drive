@@ -5,12 +5,33 @@ import { RoundedBox } from './shapes.js';
 const RIG = {
   // Тут прилади намальовані в самій моделі: додаємо лише живі стрілки, а в Porsche ще й кермо з дзеркалом
   a8: { overlay: true, dials: [[0.366, 0.795], [0.51, 0.795]], face: 1.0, r: 0.05, needle: 0.04 },
+  g81: { digital: true }, // справжня M3 має екрани замість стрілок, малює їх Screens
   p911: { overlay: true, wheel: [0.34, 0.785, 0.215, 0.36, 0.172], bars: 'x', dials: [[0.29, 0.9], [0.345, 0.9]], face: 0.4, r: 0.045, needle: 0.034, mirror: [0, 1.14, 0.195, 0.23, 0.055], shell: true },
 };
+// Вигнутий дисплей сучасної машини: швидкість, оберти й передача перед водієм, занос і перевантаження посередині
+class Screens {
+  constructor(add) {
+    const make = (n, w, h, W, H, [x, y, z], ry, rx) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; add('cockpit_' + n, new THREE.MeshStandardMaterial({ name: 'display_' + n, map: t, roughness: 0.2 }), new THREE.PlaneGeometry(W, H).rotateX(rx).rotateY(Math.PI + ry).translate(x, y, z)); return { g: c.getContext('2d'), w, h, t }; };
+    this.a = make('cluster', 640, 256, 0.235, 0.094, [0.376, 0.955, 0.462], 0, -0.2); this.b = make('centre', 640, 256, 0.25, 0.094, [0.005, 0.955, 0.40], 0, -0.2); this.wait = 0; this.gx = this.gz = 0;
+  }
+  update(dt, veh, lit) {
+    const a = veh.acc, d = (v) => a[0] * v[0] + a[1] * v[1] + a[2] * v[2], k = 1 - Math.exp(-dt * 6); this.gx += (d(veh.R) / 9.81 - this.gx) * k; this.gz += (d(veh.F) / 9.81 - this.gz) * k;
+    if ((this.wait -= dt) > 0) return; this.wait = 0.07; const F = '"Sofia Sans Extra Condensed", "Arial Narrow", Arial, sans-serif', dim = lit ? 1 : 0.85, sp = Math.abs(veh.speed) * 3.6, R = veh.spec.redline;
+    { const { g, w, h, t } = this.a; g.globalAlpha = 1; g.fillStyle = '#04060a'; g.fillRect(0, 0, w, h); g.globalAlpha = dim; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const n = 32, on = veh.rpm / R * n;
+      for (let i = 0; i < n; i++) { const q = i / n; g.fillStyle = i < on ? (q > 0.88 ? '#ff2a2a' : q > 0.72 ? '#ffb02a' : '#e9eef6') : '#1a212c'; g.fillRect(24 + i * 18.6, 22, 13, 34); }
+      g.fillStyle = '#fff'; g.font = `800 150px ${F}`; g.fillText(String(Math.round(sp)), w / 2, 196); g.font = `500 30px ${F}`; g.fillStyle = '#9fb0c8'; g.fillText('км/год', w / 2, 234); g.fillText('об/хв', 92, 234);
+      g.fillStyle = '#fff'; g.font = `800 58px ${F}`; g.fillText(String(Math.round(veh.rpm / 50) * 50), 92, 190); g.fillStyle = '#6db7ff'; g.font = `800 92px ${F}`; g.fillText(veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : (veh.auto ? 'D' : 'M') + (veh.gear - 1), w - 92, 198); t.needsUpdate = true; }
+    { const { g, w, h, t } = this.b; g.globalAlpha = 1; g.fillStyle = '#04060a'; g.fillRect(0, 0, w, h); g.globalAlpha = dim; g.strokeStyle = '#33425a'; g.lineWidth = 3; for (const r of [45, 90]) { g.beginPath(); g.arc(132, 128, r, 0, 7); g.stroke(); } g.beginPath(); g.moveTo(42, 128); g.lineTo(222, 128); g.moveTo(132, 38); g.lineTo(132, 218); g.stroke();
+      const q = Math.min(1, 1 / (Math.hypot(this.gx, this.gz) || 1)); g.fillStyle = '#ff4a3a'; g.beginPath(); g.arc(132 + this.gx * q * 90, 128 + this.gz * q * 90, 11, 0, 7); g.fill();
+      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#9fb0c8'; g.font = `500 34px ${F}`; g.fillText('Кут заносу', 270, 62); g.fillText('Стабілізація', 270, 178); const v = veh.v, u = d2(v, veh.F), l = d2(v, veh.R), sl = Math.hypot(u, l) > 3 && u > 0 ? Math.abs(Math.atan2(l, u)) * 57.3 : 0; g.fillStyle = '#fff'; g.font = `800 76px ${F}`; g.fillText(Math.round(sl) + '°', 270, 130); g.font = `800 50px ${F}`; g.fillStyle = veh.assist.esp ? '#6db7ff' : '#ffb02a'; g.fillText(veh.assist.esp ? 'увімкнена' : 'вимкнена', 270, 226); t.needsUpdate = true; }
+  }
+}
+const d2 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 export function fitCabin(key, model) {
   const C = RIG[key], root = new THREE.Group(), M = {}, mat = (n, c, o = {}) => (M[n] ??= new THREE.MeshStandardMaterial({ name: n, color: c, roughness: 0.6, metalness: 0, ...o }));
   const add = (name, m, ...gs) => gs.forEach((g, i) => { if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); const q = new THREE.Mesh(g, m); q.name = `${name}_${i}`; root.add(q); });
   root.add(model.scene.clone()); // той самий файл можуть просити знову: оригінал не чіпаємо
+  if (C.digital) return { scene: root, screens: new Screens(add) };
   // Кермо: нахилене до водія, поздовжня вісь дивиться на нього
   const plastic = mat('bump_plastic', 0x131314); if (C.wheel) { const [wx, wy, wz, tilt, R] = C.wheel, at = (g) => g.rotateX(tilt).translate(wx, wy, wz), leather = mat('bump_leather', 0x0e0e0f, { roughness: 0.7 });
   add('cockpit_steering_wheel', leather, at(new THREE.TorusGeometry(R, 0.0145, 12, 56)));

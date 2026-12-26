@@ -15,7 +15,7 @@ export class Titles {
   stop() { this.run++; this.el.className = ''; this.el.textContent = ''; }
 }
 
-// Мелодія до титрів: синтезатори й драм-машина в дусі початку 90-х, написана для цієї гри й зіграна кодом
+// Мелодія до титрів: синтезатори й драм-машина, написана для цієї гри й зіграна кодом
 export function theme(C, out) {
   const T = C.currentTime + 0.15, B = 60 / 112, bus = C.createGain(), hz = (n) => 440 * 2 ** ((n - 69) / 12), LEN = 40 * B; // десять тактів
   bus.gain.setValueAtTime(0.0001, T); bus.gain.exponentialRampToValueAtTime(0.5, T + 0.6); bus.gain.setValueAtTime(0.5, T + 22 * B); bus.gain.setTargetAtTime(0.0001, T + 24 * B, 7 * B / 2.2); bus.connect(out);

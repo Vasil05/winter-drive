@@ -29,7 +29,7 @@ export function laneU(z, dir, lane = 1) { return dir * (1.68 + lane * widen(z));
 export const VILLAGES = [[420, 'Мости'], [2330, 'Городок'], [3800, 'Обарів']];
 export const villageAt = (z) => VILLAGES.reduce((a, b) => (Math.abs(b[0] - z) < Math.abs(a[0] - z) ? b : a));
 export function village(z) { let v = 0; for (const [c] of VILLAGES) v = Math.max(v, 1 - smooth(110, 170, Math.abs(z - c))); return v; }
-// Рівне 90-х: кілометр Соборної. 1 — вулиця, 0 — траса
+// Рівне: кілометр Соборної. 1 — вулиця, 0 — траса
 export const CITY_Z = 1500;
 export function city(z) { return 1 - smooth(455, 500, Math.abs(z - CITY_Z)); }
 // Дике місце: ліворуч гора з ґрунтівкою через вершину, праворуч замерзле озеро, а дорогу перетинає річка

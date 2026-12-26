@@ -30,11 +30,13 @@ export const MODELS = {
   a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitCabin, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
     lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], glass: { y0: 0.90, y1: 1.27, w0: 0.72, w1: 0.58 }, wipers: [[-0.55, 0.6], [0.10, 0.56]],
     speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
+  g81: { url: 'cars/bmw-m3-g81.glb', cabin: [0.78, 1.12, 0.95, -2.3], fit: fitCabin, drop: /$^/, eye: [0.376, 1.15, -0.18], pitch: -0.10, glow: [0.9, 0.95, 1.0],
+    lamps: [0.66, 0.70, 2.12], tail: [0, 0.4, -3.1], glass: { y0: 1.05, y1: 1.335, w0: 0.63, w1: 0.53 }, wipers: [[-0.55, 0.58], [0.08, 0.54]] },
   p911: { url: 'cars/porsche-911-rs.glb', fit: fitCabin, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
     lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], glass: { y0: 0.89, y1: 1.23, w0: 0.62, w1: 0.50 }, wipers: [[-0.48, 0.5], [0.08, 0.48]],
     speed: curve([[0, 0], [300, 240]]), tach: curve([[0, 0], [8, 240]]) },
 };
-// Кольори кузова з 90-х. null — як у моделі
+// Кольори кузова. null — як у моделі
 export const COLORS = [['Заводський', null], ['Білий', 0xe9e9e4], ['Срібний', 0x8d9299], ['Графіт', 0x23262b], ['Чорний', 0x07080a], ['Червоний', 0x9c0d0f], ['Вишневий', 0x3d060c], ['Помаранчевий', 0xb8430a], ['Жовтий', 0xc9a106], ['Зелений', 0x0d3a20], ['Мʼятний', 0x4f9d86], ['Блакитний', 0x3d7fae], ['Синій', 0x0b2a82], ['Фіолетовий', 0x35155c], ['Бежевий', 0x9a8a68], ['Рожевий', 0xb8557c]];
 const hexColor = (h) => new THREE.Color(h);
 const loader = new GLTFLoader(), cache = {};
@@ -123,7 +125,7 @@ export class Car {
     const st = Object.values(dyn.steer), rim = mergeGeometries((dyn.steer.bump_leather ?? dyn.steer.bump_leather3 ?? st[0]).l.map((g) => (g.index ? g : g))); this.steerG = pivot(dyn.steer, rim);
     const dial = (set) => { const cap = Object.values(set).filter((s) => s.m.name !== 'gauge_needle').flatMap((s) => s.l), hub = mergeGeometries(cap.length ? cap : Object.values(set).flatMap((s) => s.l)); if (cap.length) return pivot(set, hub, center(hub));
       const P = hub.attributes.position, m = V3(), q = V3(), c = center(hub), e = c.clone(); for (let i = 0; i < P.count; i++) m.addScaledVector(q.fromBufferAttribute(P, i), 1 / P.count); const d = m.clone().sub(c).normalize(); let far = -1; for (let i = 0; i < P.count; i++) far = Math.max(far, q.fromBufferAttribute(P, i).sub(c).dot(d)); return pivot(set, hub, e.addScaledVector(d, far * 0.8)); }; // у стрілки без ковпачка вісь там, де густіше вершин
-    this.nSpeed = dial(dyn.speed); this.nTach = dial(dyn.tach); this.vS = this.vT = 0;
+    this.screens = gltf.screens; this.nSpeed = this.screens ? null : dial(dyn.speed); this.nTach = this.screens ? null : dial(dyn.tach); this.vS = this.vT = 0;
     // Дзеркала
     const eye = this.eye.fromArray(C.eye); this.mirrors = mirrors.map(([n, g]) => { const c = center(g), side = /Left/.test(n) ? 1 : /Right/.test(n) ? -1 : 0, want = V3(side * 0.16, side ? -0.03 : -0.02, -1).normalize(), N = eye.clone().sub(c).normalize().add(want).normalize(); const m = new THREE.ShaderMaterial({ uniforms: { ...this.mU, uN: { value: N }, uRot: { value: new THREE.Matrix3() } },
       vertexShader: 'varying vec3 w; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); w = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
@@ -137,13 +139,13 @@ export class Car {
   mat(src) {
     const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, lac = n === 'body' || n === 'body_2', m = new THREE[lac ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
     if (/^(body|body_2|plastic2|rubber_trim|bottom|tire|rim|material|material_48|outer_rim|inner_rim|tail_light_lod0|lights_glass|detail_glass_red|head_light|trim_\w+|lens_\w+|plate)$/.test(n)) this.soil(m, /tire|^(outer_|inner_)?rim$|material/.test(n));
-    const kind = lac ? 'paint' : /^(window|glass|black_glass|detail_glass_\w+|lights_glass|lens_\w+)$/.test(n) ? 'glass' : /^(chrome\w*|textured_reflector|reflector|reflector_cp|emblem)$/.test(n) ? 'chrome' : /^(material|material_48|material_54|rim|inner_rim|outer_rim|rotor)$/.test(n) ? 'rim' : /^(plastic2|rubber_trim|rubber|grille\w*)$/.test(n) ? 'trim' : null; if (kind) this.live(m, kind);
+    const kind = lac ? 'paint' : /^(window|glass|black_glass|detail_glass_\w+|lights_glass|lens_\w+|trim_gloss|trim_carbon)$/.test(n) ? 'glass' : /^(chrome\w*|textured_reflector|reflector|reflector_cp|emblem)$/.test(n) ? 'chrome' : /^(material|material_48|material_54|rim|inner_rim|outer_rim|rotor)$/.test(n) ? 'rim' : /^(plastic2|rubber_trim|rubber|grille\w*)$/.test(n) ? 'trim' : null; if (kind) this.live(m, kind);
     if (m.map) m.map.anisotropy = 8;
     const glow = (k, c = C.glow) => { m.emissive.setRGB(...c); m.emissiveMap = m.map; m.emissiveIntensity = k; };
     if (/^(window|glass)$/.test(n)) { m.color.setRGB(0.01, 0.012, 0.014); m.opacity = 0.16; m.roughness = 0.05; }
     if (/^(chrome|material|chrome_2|textured_reflector|reflector|reflector_cp)$/.test(n)) { m.metalness = Math.max(m.metalness, 0.85); m.roughness = Math.max(0.16, Math.min(0.35, m.roughness)); }
     if (lac) { m.roughness = 0.42; m.metalness = 0.3; m.clearcoat = 1; m.clearcoatRoughness = 0.05; if (m.color.r + m.color.g + m.color.b < 0.05) m.color.setRGB(0.012, 0.013, 0.016); }
-    if (n.startsWith('gauge_emissive')) glow(0.75); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 0.55; }
+    if (n.startsWith('gauge_emissive')) glow(0.75); if (n.startsWith('display')) glow(1.1, [1, 1, 1]); if (n === 'ambient') glow(0.5, [0.08, 0.3, 1]); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 0.55; }
     if (n === 'digital_gauge') { m.emissive.setRGB(0.5, 0.03, 0.01); m.emissiveIntensity = 0.12; }
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
     if (n === 'lens_clear') { m.color.setRGB(0.6, 0.62, 0.65); m.transparent = true; m.depthWrite = false; m.opacity = 0.16; m.roughness = 0.05; }
@@ -225,7 +227,7 @@ export class Car {
     this.pane.update(dt, { angle, snowing: this.snowing ?? 0.7, speed: Math.abs(veh.speed), hit: fresh, lit: this.lit, road: this.road });
     this.dome.intensity += ((this.domeOn ? 0.75 : 0) - this.dome.intensity) * (1 - Math.exp(-dt * 7));
     this.steerG.rotation.z = veh.steer * 14; // вісь дивиться на водія: + проти годинникової, тобто вліво
-    const k = 1 - Math.exp(-dt * 12); this.vS += (Math.abs(veh.speed) * 3.6 * 1.03 - this.vS) * k; this.vT += (veh.rpm / 1000 - this.vT) * k; this.nSpeed.rotation.z = -this.cfg.speed(this.vS) - (this.cfg.turnFrom ?? 0) * DEG; this.nTach.rotation.z = -this.cfg.tach(this.vT) - (this.cfg.turnFrom ?? 0) * DEG;
+    const k = 1 - Math.exp(-dt * 12); this.vS += (Math.abs(veh.speed) * 3.6 * 1.03 - this.vS) * k; this.vT += (veh.rpm / 1000 - this.vT) * k; if (this.screens) this.screens.update(dt, veh, lit); else { this.nSpeed.rotation.z = -this.cfg.speed(this.vS) - (this.cfg.turnFrom ?? 0) * DEG; this.nTach.rotation.z = -this.cfg.tach(this.vT) - (this.cfg.turnFrom ?? 0) * DEG; }
     veh.wheels.forEach((w, i) => { const o = this.wheels[i], h = this.hubs[i]; o.position.set(h.x, h.y + (veh.spec.strut ?? 0.2) - (w.hub ?? 0.2), h.z); o.rotation.y = w.steer; o.spin.rotation.x = w.rot; });
     const br = veh.brake > 0.02, rev = veh.gear === 0; if (this.mTail) this.mTail.emissiveIntensity = br ? 10 : 2.2; if (this.mLens) this.mLens.emissiveIntensity = br ? 1.6 : 0.35; if (this.mRev) this.mRev.emissiveIntensity = rev ? 6 : 0; if (this.mHead) this.mHead.emissiveIntensity = lit ? 9 : 0;
     this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 3.6 : 0.6; this.bounce.intensity = lit ? 0.14 : 0.01;

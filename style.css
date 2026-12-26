@@ -95,7 +95,7 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 #titles::before, #titles::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 1s ease; } #titles::before { top: 0; } #titles::after { bottom: 0; }
 #titles.cine::before, #titles.cine::after { height: 11vh; } #titles.cine.out::before, #titles.cine.out::after { height: 0; transition: height 2.4s ease; }
 .playing #titles.on { opacity: 1; } #titles p { margin: 0; transition: opacity 2.4s ease; } #titles.out p { opacity: 0; }
-#titles .big { font-weight: 800; font-size: clamp(34px, 7.2vw, 108px); line-height: 1; letter-spacing: .06em; } #titles .year { font-weight: 800; font-size: clamp(64px, 15vw, 220px); line-height: .95; letter-spacing: .08em; } #titles .place { font-weight: 500; font-size: clamp(20px, 2.9vw, 42px); letter-spacing: .14em; margin-top: .35em; }
+#titles .big { font-weight: 800; font-size: clamp(34px, 7.2vw, 108px); line-height: 1; letter-spacing: .06em; } #titles .place { font-weight: 500; font-size: clamp(20px, 2.9vw, 42px); letter-spacing: .14em; margin-top: .35em; }
 #titles.low { justify-content: flex-start; align-items: flex-start; text-align: left; padding: 15vh 6vw 0; } #titles.low .big { font-size: clamp(30px, 5vw, 72px); } #titles.low .place { font-size: clamp(16px, 1.9vw, 28px); margin: 0; }
 #titles .rest { visibility: hidden; } #titles .typed::after { content: ""; display: inline-block; width: .07em; height: .72em; margin-right: -.07em; background: currentColor; } #titles p:not(:last-child) .typed::after, #titles.out .typed::after { display: none; }
 #hud, #mapBox { transition: opacity .8s ease; } body:has(#titles.cine:not(.out)) :is(#toast, #hud, #mapBox) { opacity: 0; }

@@ -43,6 +43,11 @@ CARS.rs2 = { name: 'Audi RS2 Avant, 1995', drive: 'awd', mass: 1595, inertia: [2
 CARS.p911 = { name: 'Porsche 911 Carrera RS, 1995', drive: 'rwd', mass: 1310, inertia: [1750, 1950, 500], a: 1.39, b: 0.882, track: 1.45, cg: 0.47, r: 0.32, half: [0.87, 2.1],
   kF: 23000, kR: 35000, cF: 2500, cR: 3500, arbF: 15000, arbR: 11000, torque: [[600, 170], [1500, 235], [2500, 285], [3500, 315], [5400, 355], [6500, 325], [6900, 280], [7200, 0]],
   gears: [-3.15, 0, 3.15, 2.0, 1.52, 1.22, 1.0, 0.82], final: 3.44, redline: 6800, engI: 0.15, brake: 2700, brakeBias: 0.55, lsdPre: 110, lsdK: 0.4, cdA: 0.68, rear: 1.2 };
+// M3 Touring Competition (S58, xDrive): 510 к.с., 650 Нм, автомат на 8 ступенів. На сухій трасі їде як справжня: 0–100 за 3,6 с, 0–200 за 12,9 с,
+// зі 100 до нуля близько 34 м, обмежувач на 250 (tools/test-real.mjs). quick — секунд на перемикання, vmax — обмежувач, км/год
+CARS.g81 = { name: 'BMW M3 Touring G81, 2023', drive: 'awd', mass: 1940, inertia: [3350, 3700, 720], a: 1.41, b: 1.447, track: 1.61, cg: 0.53, r: 0.35, half: [0.95, 2.4],
+  kF: 37000, kR: 37000, cF: 3900, cR: 3800, arbF: 21000, arbR: 13000, torque: [[600, 230], [1500, 420], [2200, 580], [2750, 650], [5500, 650], [6250, 573], [7000, 495], [7300, 400], [7500, 0]],
+  gears: [-3.48, 0, 5.0, 3.2, 2.14, 1.72, 1.31, 1.0, 0.82, 0.64], final: 3.15, redline: 7200, shiftUp: 1.1, quick: 0.12, spool: 9, vmax: 250, engI: 0.2, brake: 5200, brakeBias: 0.62, lsdPre: 90, lsdK: 0.3, centrePre: 90, centreK: 0.4, cdA: 0.82, turbo: true, front: 0.4 };
 const G = 9.81;
 // Аркадна поступка: поки машина не в заносі, шини на втоптаному снігу тримають краще, ніж насправді. Ручник вимикає її разом з електронікою, замети лишаються важкими
 const EASE = 0.42;
@@ -106,7 +111,7 @@ export class Vehicle {
   get speed() { return this.v[0] * this.F[0] + this.v[1] * this.F[1] + this.v[2] * this.F[2]; }
   get rpm() { return this.rpmW * 9.5493; }
 
-  shift(d) { const g = clamp(this.gear + d, 0, this.spec.gears.length - 1); if (g !== this.gear) { this.gear = g; this.shiftT = 0.32; this.cool = 1.1; } }
+  shift(d) { const g = clamp(this.gear + d, 0, this.spec.gears.length - 1); if (g !== this.gear) { this.gear = g; this.shiftT = this.spec.quick ?? 0.32; this.cool = this.spec.quick ? 0.6 : 1.1; } }
 
   // Керування: throttle, brake 0..1, handbrake 0..1, steer -1..1 (вліво +)
   update(dt, input) {
@@ -156,7 +161,7 @@ export class Vehicle {
   }
   control(dt, inp) {
     const v = this.speed, s0 = this.spec;
-    let th = inp.throttle, br = inp.brake;
+    let th = inp.throttle, br = inp.brake; if (s0.vmax) th *= clamp((s0.vmax / 3.6 - v) * 1.5, 0, 1);
     if (this.auto) {
       // У автоматі «назад» після зупинки вмикає задній хід
       if (this.gear === 0) { [th, br] = [br, th]; if (inp.throttle > 0.1 && v > (this.bogged ? -1.2 : -0.6)) { this.gear = 2; this.shiftT = this.bogged ? 0.16 : 0.3; } }
@@ -183,7 +188,7 @@ export class Vehicle {
     const R = this.rally; R.drive(this, inp, th, br, dt); const on = R.on, away = Math.hypot(this.v[0], this.v[2]) > 4 ? smooth(0.12, 0.35, Math.abs(R.beta)) : 0;
     this.drift = Math.max(inp.handbrake > 0.3 && Math.abs(v) > 3 ? Math.min(1, this.drift + dt * 8) : this.drift - dt * 1.6, away, 0);
     this.throttle = lerp(th, R.gas, on); this.brake = lerp(br, R.brake, on); this.hand = inp.handbrake;
-    this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? 2.6 : 7)));
+    this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? s0.spool ?? 2.6 : 7)));
     this.steer = lerp(inp.steer * (s0.lock ?? 0.6), R.delta, on); if (on < 0.05) R.delta = this.steer; // рад на колесах, максимум ~34°
     this.shiftT = Math.max(0, this.shiftT - dt);
   }
@@ -310,7 +315,7 @@ export class Vehicle {
     const rpm = this.rpm;
     // Двигун
     this.limiter = rpm > s.redline || (this.limiter && rpm > s.redline - 180);
-    const thr = this.limiter ? 0 : this.throttle * (this.shiftT > 0 && this.gear > 1 ? 0.12 : 1);
+    const thr = this.limiter ? 0 : this.throttle * (this.shiftT > 0 && this.gear > 1 ? (s.quick ? 0.8 : 0.12) : 1);
     const idle = clamp((820 - rpm) / 260, 0, 1);
     const fric = 16 + 0.0062 * rpm;
     const Tmax = this.engineTorque(rpm) * (s.turbo ? lerp(0.6, 1, this.boost) : 1);
@@ -320,8 +325,10 @@ export class Vehicle {
       const wd = drv.reduce((a, w) => a + w.w, 0) / drv.length * ratio;
       const Id = drv.length * Iw / (ratio * ratio);
       // Зчеплення (в автоматі — плавне, як гідротрансформатор)
-      let eng = this.shiftT > 0 ? 0 : clamp((rpm - 780) / 1100, 0, 1);
-      if (Math.abs(wd) * 9.55 > 1050 && this.shiftT <= 0) eng = 1;
+      // Швидка коробка (quick) рушає з обертів, як із launch control, і під час перемикання майже не рве тягу
+      const go = s.quick ? lerp(780, 2500, this.gasWish > 0.5 ? 1 : thr) : 780;
+      let eng = this.shiftT > 0 ? (s.quick && this.gear > 2 ? 0.7 : 0) : clamp((rpm - go) / 1100, 0, 1);
+      if (Math.abs(wd) * 9.55 > go + 270 && this.shiftT <= 0) eng = 1;
       this.clutch += clamp(eng - this.clutch, -dt * 14, dt * 5);
       const want = (this.rpmW - wd) / (dt * (1 / s.engI + 1 / Id)) * 0.8;
       const hold = (s.hold ??= Math.max(330, 1.3 * Math.max(...s.torque.map((q) => q[1])))) * this.clutch; load = clamp(want, -hold, hold); // зчеплення мусить тримати свій мотор

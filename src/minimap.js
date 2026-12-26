@@ -1,4 +1,4 @@
-// Кругла мапа на бурштиновому дисплеї, як у бортового комп'ютера 90-х: грубі точки, один колір.
+// Кругла мапа на бурштиновому дисплеї: грубі точки, один колір.
 // Обертається за машиною: куди їдеш, те вгорі.
 import { roadX, toWorldX, sideX, widen, wild, trailU, city, village, SUMMIT, WILD_Z, CITY_Z, Z0, Z1, RING_Z, CUT, VILLAGES } from './road.js';
 import { paths, RALLY, TUNNELS, places, byName, at } from './net.js';

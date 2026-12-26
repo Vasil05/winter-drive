@@ -15,7 +15,7 @@ export class Rally {
   reset() {
     this.on = this.gas = this.brake = this.hand = this.delta = this.turn = this.beta = this.ax = this.az = 0; // on: 0 — повзе, як на старих шинах, 1 — їде за цією моделлю
     this.trim = this.catchHold = this.catchTime = this.side = this.press = this.back = this.coast = 0; this.armed = true; this.pullTime = this.pull = 0;
-    this.lift = this.exitTime = this.exitSide = this.exitDrive = this.exitGrip = this.exitWish = 0; this.F = this.L = this.M = this.tow = this.esp = this.guard = this.watch = this.flow = this.shock = this.arc = this.wide = 0; this.way ??= {};
+    this.lift = this.exitTime = this.exitSide = this.exitDrive = this.exitGrip = this.exitWish = 0; this.F = this.L = this.M = this.tow = this.esp = this.guard = this.watch = this.flow = this.shock = this.arc = this.wide = this.swing = this.from = this.swingTime = this.halt = 0; this.way ??= {};
   }
   // Хід машини в одиницях моделі
   read(veh) {
@@ -43,6 +43,17 @@ export class Rally {
     const to = (0.64 * this.exitWish + 0.36 * bend) * smooth(0.14, 0.8, th) * smooth(15, 21, this.u) * smooth(0, 0.59, this.exitTime) * (1 - smooth(0.09, 0.24, abs(b)));
     this.exitDrive = near(this.exitDrive, to, to > this.exitDrive ? 24 : 17, dt); this.exitTime = max(0, this.exitTime - dt);
     this.exitGrip = near(this.exitGrip, this.exitDrive, this.exitDrive > this.exitGrip ? 40 : 5 - 2 * smooth(0.065, 0.19, abs(b)), dt);
+  }
+  // Перекладка: у заносі крутнув у другий бік, тримає клавішу й газ — корма переходить на другий бік одним змахом. Відпустив раніше, ніж машина
+  // стала рівно, — це звичайне контркермо: занос спіймано, і машина їде прямо
+  swap(veh, raw, th, hb, dt0) {
+    const slip = abs(this.beta), b = this.beta * this.from;
+    if (slip > 0.2 && this.sp > 5 && !this.rev && (this.side || !veh.assist.esp || this.arc > 0.05) && (this.swing < 0.05 || b < -0.3)) { this.from = sign(this.beta); this.swingTime = 1.3; }
+    this.swingTime = max(0, this.swingTime - dt0);
+    const go = this.from && this.swingTime > 0 && raw * this.from > 0.5 && th > 0.25 && hb < 0.1 && this.brake < 0.1 && this.sp > 4.5 && this.deep < 0.6, to = go ? smooth(0.1, 0.3, veh.held) : 0;
+    if (go) this.halt = this.swing > 0.15 && b > -0.24 ? 0.8 : 0; else this.halt = raw || hb > 0.1 ? 0 : max(0, this.halt - dt0);
+    if (go && b < -0.07) { this.side = -this.from; this.catchTime = max(this.catchTime, 2.4); this.press = this.back = 0; } else if (!go && this.halt) { this.side = this.back = 0; if (this.halt < 0.05) this.from = 0; }
+    this.swing = near(this.swing, to, to > this.swing ? 14 : 18, dt0);
   }
   // Кільце й серпантин боком: на такій дузі їхати по колу довше, ніж триває звичайний занос. Поки гравець тисне в поворот і на газ, машина тримає дугу,
   // швидкість і кут; відпустив, крутнув назовні чи виїхав з дуги — усе одразу звичайне
@@ -80,7 +91,8 @@ export class Rally {
     const fast = smooth(18.9, 25, this.u), roll = this.roll = fast * (1 - smooth(0.04, 0.55, this.gas)) * (1 - this.brake) * (1 - this.hand); this.coast = near(this.coast, roll, roll > this.coast ? 10 : 2.08, dt);
     this.set = fast * this.coast * (1 - smooth(0.085, 0.2, slip)) * (1 - this.hand); this.offGas = this.coast * roll * (1 - smooth(0.105, 0.235, slip));
     this.catchTime = this.hand > 0.12 ? 2.85 : max(0, this.catchTime - dt);
-    const byHand = inp.raw !== undefined, raw = byHand ? clamp(inp.raw, -1, 1) : clamp(inp.steer, -1, 1), drift = this.drifting(raw, hb, dt), dir = sign(beta), help = !rev;
+    const byHand = inp.raw !== undefined, raw = byHand ? clamp(inp.raw, -1, 1) : clamp(inp.steer, -1, 1); if (byHand) this.swap(veh, raw, th, hb, dt0); else this.swing = 0;
+    const drift = this.drifting(raw, hb, dt), dir = sign(beta), help = !rev;
     const free = 1 - smooth(0.04, 0.65, this.hand), after = smooth(0, 0.7, this.catchTime) * free * smooth(0.136, 0.48, slip) * smooth(3, 10, sp) * +help; // щойно відпустив ручник
     const severe = help ? smooth(0.26, 0.55, slip) * smooth(1.4, 4.2, sp) * (1 - smooth(0.04, 0.64, this.hand)) * smooth(-0.48, 0.02, this.u / max(sp, 1)) : 0, catching = severe * smooth(0.035, 0.68, max(dir * raw, dir * this.turn)), rec = max(after, catching);
     const quick = help ? smooth(15, 25, sp) * smooth(0.1, 0.3, slip) * (1 - smooth(0.12, 0.55, this.hand)) : 0;
@@ -110,7 +122,7 @@ export class Rally {
     this.flow = near(this.flow, byHand && this.side && raw * this.side < -0.3 ? 1 - smooth(0.42, 0.62, slip) : 0, 6, dt0); // тримає клавішу в поворот: корма лишається вільною, і дуга боком не обривається
     this.idle = byHand && !raw && !hb; this.watch = byHand && !rev ? 1 - this.hand : 0; this.guard = near(this.guard, +veh.assist.esp, 8, dt0);
     this.shock = max(this.shock - 1.2 * dt0, min(1, veh.hit / 3)); // після удару машину закручує по-справжньому
-    this.esp = near(this.esp, (1 - this.shock) * (veh.assist.esp || !byHand ? 1 : 0) * (this.side || this.hand > 0.1 || this.back > 0.4 ? 0 : 1) * (1 - smooth(0.3, 0.6, slip)), 8, dt0);
+    this.esp = near(this.esp, (1 - this.shock) * (veh.assist.esp || !byHand ? 1 : 0) * (this.side || this.hand > 0.1 || this.back > 0.4 || this.swing > 0.1 ? 0 : 1) * (1 - smooth(0.3, 0.6, slip)), 8, dt0);
   }
   // Сили шин за один крок фізики: F уперед, L ліворуч, M обертання. Заодно крутить колеса
   tyres(veh, dt0) {
@@ -143,6 +155,9 @@ export class Rally {
     if (esp > 0.01) { const lim = ease * hold / MASS / max(sp, 3), ref = clamp(u * tan(d) / WB, -lim, lim), extra = y - clamp(y, min(0, ref), max(0, ref)); M += SPIN * esp * smooth(3, 8, sp) * (clamp(-extra * 5, -5, 5) + 14 * (beta - clamp(beta, -0.06, 0.06))) * (this.rev ? 0 : 1); }
     // У заносі вона лише страхує: далі ~40° корму не пускає, а коли клавіші відпущено, поволі вирівнює. Вимкнена — боронить тільки від дзиґи, далі ~55°
     { const k = this.guard, a = lerp(0.95, 0.66, k); M += SPIN * smooth(3, 8, sp) * this.watch * (14 * (beta - clamp(beta, -a, a)) - 3.5 * y * smooth(a - 0.26, a + 0.09, slip) * smooth(0, 0.3, -dir * y) + (this.idle ? 2.2 * k * clamp(beta, -0.5, 0.5) : 0)); }
+    if (this.swing > 0.01 && sp > 1) { // перекладка: корма йде на другий бік до ~30°, а хід машина майже не губить
+      const k = this.swing * (1 - smooth(0.38, 0.58, -beta * this.from)), along = 2.4 * MASS * k * this.gas / sp; M += SPIN * k * (clamp(12 * (beta + 0.62 * this.from), -8, 8) - 4.5 * (y - (L * u - F * v) / (sp * sp * MASS))) - M * 0.6 * k; F += along * u; L += along * v; }
+    if (this.halt > 0 && this.swing < 0.5 && this.idle) { const k = smooth(0, 0.35, this.halt) * (1 - this.swing); M += SPIN * k * (clamp(12 * beta, -5, 5) - 7 * (y - (L * u - F * v) / (sp * sp * MASS + 1))); }
     if (this.arc > 0.01 && sp > 1) { const [f, l, m] = this.steer(veh, F, L, M); F += f; L += l; M += m; }
     this.ax = near(this.ax, clamp(L / MASS, -16, 16), 16, dt); this.az = near(this.az, clamp(F / MASS, -17, 17), 16, dt);
     const m = G * s.mass / MASS; this.F = F * m; this.L = L * m; this.M = M * G / SPIN * s.inertia[1];

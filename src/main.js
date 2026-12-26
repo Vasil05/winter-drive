@@ -11,7 +11,7 @@ import { loadGround } from './ground.js';
 import { loadProps } from './props.js';
 import { makeTrees } from './trees.js';
 import { Headlights } from './light.js';
-import { Snowfall, Spray, makeSky } from './fx.js';
+import { Snowfall, Spray, makeSky, shelter } from './fx.js';
 import { Post } from './post.js';
 import { Car, MODELS, COLORS, loadCabin, fetchCar } from './car.js';
 import { progress, get } from './layers.js';
@@ -226,7 +226,7 @@ async function boot() {
     return { throttle: S.thr, brake: S.brk, handbrake: k('Space') || touch.hand, steer: S.steer, raw: want };
   }
 
-  const eye = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), inv = new THREE.Matrix4(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), chase = new THREE.Vector3(); let chaseInit = false;
+  const eye = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), inv = new THREE.Matrix4(), ahead = new THREE.Vector3(), across = new THREE.Vector3(), under = Array.from({ length: 4 }, () => new THREE.Vector3()), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), chase = new THREE.Vector3(); let chaseInit = false;
   function camera(dt) {
     const sp = Math.hypot(veh.v[0], veh.v[2]);
     car.root.updateMatrixWorld(true);
@@ -309,9 +309,13 @@ async function boot() {
       const on = traffic.beams(cam.position); for (let i = 0; i < 4; i++) { const b = on[i]; fl[6 + i].set(b?.[0] ?? 0, b?.[1] ?? 0, b?.[2] ?? 0, b ? 0.9 * b[3] : 0); fc[6 + i].set(1, 0.78, 0.5); } u.uAir.value = 0.15 * (0.45 + 0.55 * Math.min(2, air.fog)) * (1 - 0.5 * hwy); }
     head.update(S.t, dt); cam.getWorldDirection(fwd); inv.copy(car.mount.matrixWorld).invert();
     fall.mesh.geometry.instanceCount = Math.floor(Q.snow * air.snow * (1 - tun) * (1 - 0.45 * hwy)); fall.wind.set(0.9 + 2.3 * (air.wind - 1), -1.35 - 0.25 * (air.wind - 1), -0.5 - 2.0 * (air.wind - 1)); fall.m.uniforms.uBig.value = 1; fall.m.uniforms.uAmb.value.setRGB(lerp(0.2, 0.36, town), lerp(0.25, 0.3, town), lerp(0.34, 0.27, town)); post.vol.uniforms.uDens.value = 0.0016 * (0.6 + 0.4 * Math.min(2, air.fog)) * (head.fog ? 0.85 : 1);
-    post.fin.uniforms.uCar.value.copy(inv); post.fin.uniforms.uHalf.value.set(1.05, 1.5, (veh.spec.half?.[1] ?? 2.2) + 0.45); fall.lamps(pool);
-    fall.update(dt, S.t, cam.position, fwd, S.cam < 3 ? veh.v : veh.v, inv, view() === 0, renderer.domElement.height * 0.9);
-    spray.m.uniforms.uTail.value.set(0, 0.7, -(veh.spec.half?.[1] ?? 2.2) - 0.2).applyMatrix4(car.body.matrixWorld); spray.m.uniforms.uTailC.value.copy(car.tail.color).multiplyScalar(car.tail.intensity * 0.05); spray.m.uniforms.uClear.value.set(view() < 2 ? 0.35 : 2.2, view() < 2 ? 1.5 : S.dist + 0.8, 1); spray.update(dt, veh, pool, S.t);
+    { // Де під машиною земля: усе нижче за кузов розмивається від руху разом із дорогою, а сама машина лишається чіткою
+      const F = post.fin.uniforms, W = veh.wheels.map((w, i) => { const [x, , z] = w.contact ? [w.cx, 0, w.cz] : veh.toWorld(w.x, 0, w.z); return under[i].set(x, w.contact ? w.cy : height(x, z), z).applyMatrix4(inv); }), mid = (o, a, b) => o.addVectors(W[a], W[b]).multiplyScalar(0.5);
+      mid(ahead, 0, 1).sub(mid(tmp, 2, 3)); mid(across, 0, 2).sub(mid(tmp, 1, 3)); across.cross(ahead).normalize(); if (across.y < 0) across.negate(); const d = W.reduce((s, p) => s + across.dot(p) / 4, 0);
+      F.uLay.value.set(across.x, across.y, across.z, d); F.uLow.value = 0.05 + Math.min(0.08, veh.wheels.reduce((s, w) => s + (w.depth || 0) / 4, 0)); F.uCar.value.copy(inv); F.uHalf.value.set(1.05, 1.5, (veh.spec.half?.[1] ?? 2.2) + 0.45); }
+    fall.lamps(pool);
+    shelter(inv, car.room, view() === 0); fall.update(dt, S.t, cam.position, fwd, veh.v, renderer.domElement.height * 0.9);
+    spray.m.uniforms.uTail.value.set(0, 0.7, -(veh.spec.half?.[1] ?? 2.2) - 0.2).applyMatrix4(car.body.matrixWorld); spray.m.uniforms.uTailC.value.copy(car.tail.color).multiplyScalar(car.tail.intensity * 0.05); spray.m.uniforms.uClear.value.set(view() < 2 ? 0.35 : 2.2, view() < 2 ? 1.5 : S.dist + 0.8, 1); spray.m.uniforms.uChip.value.set(view() === 0 ? 1 : 0.35, view() === 0 ? 2.4 : 1); spray.pipes = car.cfg?.pipes ?? spray.pipes; spray.update(dt, veh, pool, S.t);
     const b = S.bright; hemi.intensity = lerp(hemi.intensity, (b ? 0.6 : 0.11) + 0.1 * hwy + 0.12 * tun, 0.08); moon.intensity = lerp(moon.intensity, b ? 0.95 : 0.13, 0.08); sky.uniforms.uL.value = lerp(sky.uniforms.uL.value, b ? 3.4 : 1, 0.08); fog.density = lerp(fog.density, (b ? 0.0045 : 0.0075) * lerp(air.fog, Math.min(air.fog, 1) * 0.62, Math.max(hwy, tun)), 0.08); fog.color.setRGB(lerp(0.0145, 0.034, town), lerp(0.0188, 0.028, town), lerp(0.0275, 0.026, town)).multiplyScalar(sky.uniforms.uL.value); sky.uniforms.uTown.value = town; sky.uniforms.uT.value = S.t; spray.m.uniforms.uL.value = Math.pow(sky.uniforms.uL.value, 1.2) * (1 + 1.8 * hwy + tun);
     sound?.update(veh, view() === 0, car.ph, car.wiper, { playing: S.playing, wind: air.wind, horn: S.horn && S.playing });
     crowd(); map.draw(S.playing ? dt : 0, veh, traffic.cars, S.t, lampColor()); if (sound) radio.update(S.cam === 0, S.playing, sound.muted);
@@ -332,7 +336,7 @@ async function boot() {
   let frame = 0, turn = 0;
   // Телефон: кадр малює щось одне додаткове по черзі: тіні, відблиски чи дзеркала. Тіні нерухомі відносно світу, тож пропущений кадр не видно
   if (coarse) renderer.shadowMap.autoUpdate = false;
-  const draw = () => { const odd = coarse && turn++ % 2 === 1; if (coarse ? view() === 0 && turn % 4 === 2 : view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, was = [c.x, c.y, c.z]; c.set(4, 14, 0.22); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); } if (coarse && view() > 1 && LIVE.uLive.value && !odd) { /* відблиски лишаються з минулого кадру */ } else if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; if (coarse) renderer.shadowMap.needsUpdate = !odd; post.render(scene, cam, S.t, S.dt); };
+  const draw = () => { const odd = coarse && turn++ % 2 === 1; if (coarse ? view() === 0 && turn % 4 === 2 : view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, k = spray.m.uniforms.uChip.value, was = [c.x, c.y, c.z], near = [k.x, k.y]; c.set(4, 14, 0.22); k.set(3, 8); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); k.set(...near); } if (coarse && view() > 1 && LIVE.uLive.value && !odd) { /* відблиски лишаються з минулого кадру */ } else if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; if (coarse) renderer.shadowMap.needsUpdate = !odd; post.render(scene, cam, S.t, S.dt); };
   window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize, sky };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди
   // Матеріали складаються всі разом (compileAsync), а не по одному на кадр

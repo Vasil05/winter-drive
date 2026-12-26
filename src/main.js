@@ -14,7 +14,8 @@ import { Headlights } from './light.js';
 import { Snowfall, Spray, makeSky } from './fx.js';
 import { Post } from './post.js';
 import { Car, MODELS, COLORS, loadCabin, fetchCar } from './car.js';
-import { progress } from './layers.js';
+import { progress, get } from './layers.js';
+import { ASSETS } from './assets.js';
 import { Sound } from './audio.js';
 import { Radio } from './radio.js';
 import { Traffic } from './traffic.js';
@@ -148,8 +149,18 @@ async function boot() {
   const byMain = () => Math.abs(roadU(veh.p[0], veh.p[2])) < 110 && veh.p[2] > Z0 && veh.p[2] < Z1, placeAt = (z) => (!byMain() ? '' : city(z) > 0.6 ? 'Рівне' : village(z) > 0.5 ? villageAt(z)[1] : '');
   const HW = byName['Траса'], GO = [() => { putOn(null, START_Z); }, () => { putOn(null, 772); }, () => { putOn(null, WILD_Z - 415); }, () => { putOn(HW, places.pass - 70); }, () => { putOn(HW, places.high - 30); }, () => { putOn(RALLY.p, RALLY.start - 14); }, () => {}], HINT = [null, 'За кільцем Соборна. У двори ведуть ворота з вивіскою', 'Попереду з\'їзди: ліворуч гора, праворуч озеро', 'Довгий спуск із серпантином. Гальмуй до повороту', 'Асфальт сухий, попереду тунель', 'Коло на час: старт під аркою'];
   const hold1 = (t) => { $('go').disabled = true; $('load').textContent = t; document.body.classList.remove('ready'); }, free1 = () => { $('go').disabled = false; document.body.classList.add('ready'); };
-  $('go').onclick = async () => { if (coarse && !app && screen.can && !screen.on) screen.wide(); // повний екран браузер дозволяє лише одразу після дотику
-    if (!S.late) { hold1('Ще мить…'); await late; free1(); } const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
+  // Меню показує готову картинку машини (menu/<машина>-<колір>.webp, знімає tools/photo-cars.mjs), а гра тим часом стоїть. Сама модель вантажиться, коли натиснуто «Їхати»
+  const imgs = [...$('photo').querySelectorAll('img')], shot = (k) => { const u = `menu/${k}-${tint(k)}.webp`; return u + '?h=' + (ASSETS[u]?.[1] ?? 0); }; let front = 0; $('photo').append(...[...document.querySelectorAll('#splash i')].map((e) => e.cloneNode()));
+  const photo = async () => {
+    const k = S.carPick ?? carName, u = shot(k); if (u === photo.u) return; photo.u = u; const im = imgs[1 - front]; im.src = u; await im.decode().catch(() => {}); if (photo.u !== u) return;
+    im.classList.add('on'); imgs[front].classList.remove('on'); front = 1 - front; const n = CARN.length, i = CARN.indexOf(k); for (const d of [1, n - 1]) new Image().src = shot(CARN[(i + d) % n]); // сусідні машини наперед, щоб гортати без пауз
+  };
+  // Перший кадр обраної машини малюємо ще під картинкою: матеріали встигають скластися
+  const warm = async () => { S.warm = true; dress(); await compile(); tick(0.02); draw(); S.warm = false; dress(); }; // 0.02: щоб фізика зробила крок, бо звук читає з неї колеса
+  $('go').onclick = async () => { if (S.loading) return; wake(); if (coarse && !app && screen.can && !screen.on) screen.wide(); // повний екран браузер дозволяє лише одразу після дотику
+    if (!S.late) { hold1('Ще мить…'); await late; free1(); }
+    const pick = S.carPick; if (pick && pick !== carName) { await setCar(pick); if (carName !== pick) return photo(); hold1('Викочуємо машину…'); await next(); await warm(); free1(); }
+    const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
 
   // --- головне меню: усе, що вмикається клавішами, є й тут
   const setCar = async (k) => {
@@ -157,7 +168,7 @@ async function boot() {
     try { await useCar(k); carName = k; store.set('car', k); document.body.dataset.car = k; const y = Math.atan2(veh.F[0], veh.F[2]); veh.setSpec(CARS[k]); veh.place(veh.p[0], veh.p[2], y); } catch (e) { console.warn(e); line('Машина не завантажилась'); }
     S.loading = false; free1(); S.carPick = null; syncDeck();
   };
-  const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); };
+  const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); photo(); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); };
   const PAUSE = coarse ? 'Пауза' : 'Пауза. Клавіша 1 повертає в гру';
   const line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? PAUSE : ''; }, 2600); };
   const later = (k, ms, f) => { clearTimeout(later[k]); later[k] = setTimeout(f, ms); };
@@ -165,7 +176,8 @@ async function boot() {
   // Розгін і найвища швидкість тут ті, які машина справді показує в грі: node tools/test-real.mjs <машина>
   const CARD = { bmw: ['Задній привід, любить ковзати', 286, 6.4, 229], e34: ['Задній привід, важча й швидша за E28', 340, 6.2, 240], g81: ['Повний привід, найшвидший розгін до сотні', 510, 3.7, 250], audi: ['Повний привід', 265, 6.8, 235], rs2: ['Повний привід, тягне турбіна', 315, 7, 241], s1: ['Ралі: чіпка на снігу й у грязюці', 480, 5, 231], a8: ['Бізнес-клас: тримає електроніка, майже не заносить', 310, 6.3, 243], p911: ['Задній мотор: зад іде маятником', 300, 6, 240] };
   const card = () => { const k = S.carPick ?? carName, [note, hp, a, v] = CARD[k]; if (card.k === k) return; card.k = k; $('cName').textContent = PICK.find((c) => c[0] === k)[1]; $('cNote').textContent = note; $('cSpec').innerHTML = [['Потужність', hp, 'к.с.'], ['0–100 км/год', a.toFixed(1).replace('.', ','), 'с'], ['Найвища швидкість', v, 'км/год']].map(([t, x, u]) => `<div><dt>${t}</dt><dd>${x} <small>${u}</small></dd></div>`).join(''); };
-  const nextCar = (d) => { if (S.loading) return; const n = CARN.length; S.carPick = CARN[(CARN.indexOf(S.carPick ?? carName) + d + n) % n]; syncDeck(); later('car', 350, () => setCar(S.carPick)); }; $('cPrev').onclick = () => nextCar(-1); $('cNext').onclick = () => nextCar(1);
+  const nextCar = (d) => { if (S.loading) return; const n = CARN.length; S.carPick = CARN[(CARN.indexOf(S.carPick ?? carName) + d + n) % n]; store.set('car', S.carPick); syncDeck(); photo(); later('car', 900, () => { if (S.carPick && S.carPick !== carName) get(MODELS[S.carPick].url).catch(() => {}); }); }; // файл моделі наперед у кеш, без розпакування
+  $('cPrev').onclick = () => nextCar(-1); $('cNext').onclick = () => nextCar(1);
   const press = (k) => () => { actions[k](); syncDeck(); }, pct = (k, name, min, max, step) => ({ name, min, max, step, text: (v) => v + ' %', get: () => Math.round(TUNE[k] * 100), set: (v) => setTune(k, v / 100) });
   const deck = [
     new Choice($('kRoute'), { name: 'Маршрут', options: ['Лісом', 'Містом', 'Горами', 'Серпантин', 'Трасою', 'Ралі', 'Їде сама'], get: () => S.route, set: (v) => { S.route = v; S.newRoute = true; } }, () => syncDeck()),
@@ -324,14 +336,16 @@ async function boot() {
   // Матеріали складаються всі разом (compileAsync), а не по одному на кадр
   const compile = (o = scene, to = null) => Promise.race([renderer.compileAsync(o, cam, to), new Promise((r) => setTimeout(r, 15000))]).catch(console.warn);
   { let k = 0; const cut = []; S.warm = true; world.q = { ...Q, ahead: 2, behind: 1 }; const q0 = [...veh.p], y0 = Math.atan2(veh.F[0], veh.F[2]); for (const [r, z] of [[null, 1480], [null, 420], [null, WILD_Z - 60], [HW, places.tunnel + 280], [RALLY.p, RALLY.start - 10]]) { const p = pose(r, z, 1); veh.place(p.x, p.z, p.yaw); world.update(p.x, p.z, true, Math.sin(p.yaw), Math.cos(p.yaw)); scene.traverse((o) => { if (o.isMesh && o.frustumCulled) { o.frustumCulled = false; cut.push(o); } }); await compile(); tick(0.001); draw(); splash(72 + 5 * ++k); await next(); } veh.place(q0[0], q0[2], y0); world.q = Q; world.want = null; S.warm = false; dress(); for (const o of cut) o.frustumCulled = true; look(true); await compile(); }
-  for (let i = 0; i < 4; i++) { tick(0.02); draw(); await next(); } // меню відкривається одразу готовим
+  if (!window.__still) await Promise.all([warm(), Promise.race([photo(), new Promise((r) => setTimeout(r, 5000))])]); // меню відкривається одразу готовим
   const late = Promise.all([walls, fleet.load((g) => compile(g, scene))]).catch(console.warn).then(() => { S.late = true; });
   free1(); syncDeck(); splash(100); if (window.__still) { await late; return; }
   let last = performance.now(), slow = 0, n = 0, calm = 0, tries = 0, skip = 0;
   renderer.setAnimationLoop((now) => {
     // На екранах 120 Гц малюємо кожен другий кадр: рівні 60 кращі за рвані 120, і Mac не гріється
     if (now - last < 1000 / 75) return;
-    const gap = (now - last) / 1000, dt = Math.min(0.1, gap); last = now; tick(dt); draw();
+    const gap = (now - last) / 1000, dt = Math.min(0.1, gap); last = now;
+    if (!S.playing) { if ((S.idle = (S.idle ?? 0) + dt) > 0.15) { S.idle = 0; syncDeck(); if (sound) { sound.hush(); radio.update(S.cam === 0, false, sound.muted); } } slow = n = 0; return; } // у меню 3D стоїть
+    tick(dt); draw();
     if (!S.playing || !document.hasFocus() || gap > 0.25) { slow = n = 0; return; }
     slow += dt; if (++n < 60) return; const f = slow / n; n = slow = 0; if (skip-- > 0) return;
     // Не встигає: трохи менша роздільність. Є запас кілька секунд поспіль: пробуємо повернути

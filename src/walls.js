@@ -56,6 +56,23 @@ vec3 street(vec3 n){
   vec3 sky = mix(vec3(0.075, 0.076, 0.090), vec3(0.20, 0.14, 0.09), 0.5 - 0.5 * n.y); // небо над містом і відсвіт від снігу внизу
   return (e * vec3(1.0, 0.56, 0.21) + yd * vec3(1.0, 0.70, 0.38) + sky * (1.0 + 1.6 * exp(-max(vHy, 0.0) * 0.22))) * uTown;
 }`;
+// Те саме світло на снігу й асфальті. Ближчі ліхтарі світять справжніми лампами гри (main.js, pool), дальші рахує ця функція, тож вулиця освітлена до кінця
+export const POOL = { value: new THREE.Vector2() };
+export function streetGround(s) {
+  for (const k of ['tNoise', 'uLive', 'uTown']) s.uniforms[k] = U[k]; s.uniforms.uPool = POOL; U.tNoise.value ??= noiseTex();
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + V_HEAD).replace('#include <project_vertex>', '#include <project_vertex>\n' + V_MAIN);
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + F_LIGHT + /* glsl */`
+uniform vec2 uPool;
+float cityAt(float z){ return 1.0 - smoothstep(455.0, 500.0, abs(z - ${CITY_Z.toFixed(1)})); }
+void farLamp(vec3 l, vec3 n, vec3 V, float wet, float on, inout vec3 dif, inout vec3 spec){
+  float far = on * smoothstep(32.0, 48.0, distance(vWp.xz + l.xz, uPool)) * smoothstep(19.5, 11.0, abs(dot(l, vec3(vRoad.z, 0.0, 1.0)) / sqrt(1.0 + vRoad.z * vRoad.z))); if (far <= 0.0) return; float d2 = dot(l, l); vec3 L = l / sqrt(d2), c = vec3(1.0, 0.55, 0.2) * far;
+  dif += c * 170.0 * max(dot(n, L), 0.0) / d2; vec3 H = normalize(L + V); spec += c * wet * 170.0 / (d2 + 30.0) * (0.04 + 0.96 * pow(1.0 - max(dot(H, V), 0.0), 5.0)) * 9.0 * pow(max(H.y, 0.0), 420.0); }
+void streetFar(vec3 n, vec3 V, float wet, out vec3 dif, out vec3 spec){
+  dif = spec = vec3(0.0); if (cityAt(vRoad.y) < 0.01 || abs(vRoad.x) > 48.0) return;
+  float a = floor((vRoad.y - 8.0) / 40.0 + 0.5), b = floor((vRoad.y - 28.0) / 40.0 + 0.5); vec4 A = live(a), B = live(b); float in1 = step(abs(a * 40.0 + 20.0 - ${CITY_Z.toFixed(1)}), 477.0), in2 = step(abs(b * 40.0 + 20.0 - ${CITY_Z.toFixed(1)}), 477.0);
+  farLamp(lampAt(-3.0 - A.z, a * 40.0 + 8.0, 8.3), n, V, wet, A.x * in1, dif, spec); farLamp(lampAt(3.0 + B.w, b * 40.0 + 28.0, 8.3), n, V, wet, B.y * in2, dif, spec);
+}`);
+}
 const wire = (m, s, vh, vm, fh, map) => {
   for (const k in U) s.uniforms[k] = U[k];
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + V_HEAD + vh).replace('#include <project_vertex>', '#include <project_vertex>\n' + V_MAIN + vm);
@@ -98,12 +115,15 @@ export function wallMaterial(flood = false) {
       // іній і сніг, що прилип
       float up = normalize(vWn).y, stick = smoothstep(0.76, 0.98, n2.a * 0.7 + 0.3 * nh.z + 0.42 * exp(-max(vM.y, 0.0) * 1.9)) * 0.5; if (abs(up) < 0.5) c = mix(c, vec3(0.62, 0.67, 0.74), stick * (L == 7 ? 0.4 : 1.0));
       gSnow = smoothstep(0.55, 0.8, up + (n2.r - 0.5) * 0.3); c = mix(c, vec3(0.74, 0.80, 0.88), gSnow); gN = t * (1.0 - gSnow * 0.8); diffuseColor.rgb = c;
+      #ifdef FLOOD
+        if (L == 3 && gSnow < 0.5) diffuseColor.rgb = mix(c, tint * vec3(0.545, 0.520, 0.470) * (0.93 + 0.14 * n1.b) * (1.0 - 0.3 * damp), 0.55); // під прожектором плями тиньку виглядали б шпалерами
+      #endif
     }`],
     ['#include <normal_fragment_maps>', 'if (vMat.x > -0.5) normal = bumped(normal, gN, vM);'],
     ['#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
     { vec3 nw = inverseTransformDirection(normal, viewMatrix); vec3 e = street(nw);
     #ifdef FLOOD
-      vec3 fr = normalize(vec3(vWn.x, 0.0, vWn.z) + 1e-4); e += vec3(1.0, 0.70, 0.40) * (1.9 * exp(-max(vHy, 0.0) * 0.085) + 0.10) * max(dot(nw, normalize(fr * 0.75 + vec3(0.0, -0.66, 0.0))), 0.0) * step(abs(vWn.y), 0.9);
+      vec3 fr = normalize(vec3(vWn.x, 0.0, vWn.z) + 1e-4); float sc = 0.5 + 0.5 * cos(vM.x * 1.257); sc = mix(sc * sc, 0.55, smoothstep(1.0, 11.0, vHy)); e += vec3(1.0, 0.76, 0.50) * ((0.35 + 2.3 * sc) * exp(-max(vHy, 0.0) * 0.10) + 0.08) * max(dot(nw, normalize(fr * 0.75 + vec3(0.0, -0.66, 0.0))), 0.0) * step(abs(vWn.y), 0.9);
     #endif
     reflectedLight.directDiffuse += diffuseColor.rgb * e * 0.3183; }`]]);
   return m;
@@ -178,7 +198,7 @@ export function paneMaterial() {
       vec3 l = vec3(B.x * 0.5, B.y - 0.42, B.z * 0.45), v = l - p; float e = 0.17 * B.x * B.y / (0.55 + dot(v, v)) + (kind > 1.5 ? 0.42 : 0.16); vec3 h = l - o; float near = length(h - d * max(dot(h, d), 0.0)); // саму лампу видно як яскраву пляму
       return c * e + vec3(1.0, 0.92, 0.78) * (kind > 1.5 ? 0.0 : 5.0 * smoothstep(0.17, 0.09, near) * step(dot(h, d), t + 0.4)); }`, [
     ['#include <emissivemap_fragment>', /* glsl */`vec3 mk = texture2D(tMask, vMapUv).rgb;
-    { vec3 e = vec3(0.0); if (vLit.r > 0.01) { if (mk.g > 0.02) e += room() * mk.g; e += mk.r * 0.62 * (0.25 + normalize(diffuseColor.rgb + 0.02) * 1.15) * (0.62 + 0.38 * smoothstep(0.4, 2.2, vRoom.y)); e *= vLit.rgb; }
+    { vec3 e = vec3(0.0); if (vLit.r > 0.01) { if (mk.g > 0.02) e += room() * mk.g; e += (vLit.w > 3.0 ? vec3(0.42, 0.29, 0.16) : vec3(1.0)) * mk.r * 0.62 * (0.25 + normalize(diffuseColor.rgb + 0.02) * 1.15) * (0.62 + 0.38 * smoothstep(0.4, 2.2, vRoom.y)); e *= vLit.rgb; }
       // скло: чим гостріший погляд, тим сильніше відбиває вулицю
       vec3 N = normalize(vWn), I = normalize(vWp - cameraPosition); float pn = floor(vRoom.x * 1.6) + floor(vLit.w * 97.0); N = normalize(N + 0.022 * vec3(sin(pn * 3.1 + vRoom.y * 2.3), sin(pn * 5.3 + vRoom.x * 3.0), sin(pn * 1.7))); vec3 rr = reflect(I, N); float F = 0.05 + 0.95 * pow(1.0 - clamp(-dot(I, N), 0.0, 1.0), 5.0);
       float a = floor((vRoad.y - 8.0) / 40.0 + 0.5), b = floor((vRoad.y - 28.0) / 40.0 + 0.5); vec4 A = live(a), Bq = live(b); vec3 la = normalize(lampAt(-3.0 - A.z, a * 40.0 + 8.0, 8.3)), lb = normalize(lampAt(3.0 + Bq.w, b * 40.0 + 28.0, 8.3));

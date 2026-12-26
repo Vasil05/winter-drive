@@ -8,6 +8,7 @@ import { rng, noise2, clamp, hash2 } from './noise.js';
 import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
+import { streetGround } from './walls.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
 
@@ -35,6 +36,7 @@ function snowMaterial(detail, road) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
   m.userData = { uBlow: { value: 0 }, uT: { value: 0 } };
   m.onBeforeCompile = (s) => {
+    const done = () => streetGround(s); // міські ліхтарі
     s.uniforms.uBlow = m.userData.uBlow; s.uniforms.uSnowT = m.userData.uT; s.uniforms.tDet = { value: detail }; s.uniforms.tRoad = { value: road };
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute vec4 aS; attribute vec4 aP; attribute vec4 aM; varying vec4 vM; varying vec4 vS; varying vec4 vPP; varying vec3 vNW; varying float vD;`)
@@ -64,6 +66,10 @@ function snowMaterial(detail, road) {
       float n = d2.z * 0.6 + d1.z * 0.4;
       // розритий сніг: грудкуватий, трохи темніший за незайманий
       float dug = clamp(vS.y, 0.0, 1.0) * (1.0 - rk); vec3 snowC = vec3(0.80, 0.845, 0.90) * (0.84 + 0.28 * d1.z) * mix(1.0, 0.66 + 0.34 * d3.z, dug);
+      // тротуар уздовж вулиці: втоптаний сніг із піском, стежки до проїзної частини
+      float au = abs(vRoad.x) - live(floor(vRoad.y / 40.0)).z, zq = abs(fract(vRoad.y / 40.0) - 0.5) * 40.0, wob = (d2.z - 0.5) * 0.7 + (d1.z - 0.5) * 0.3;
+      float path = max(1.0 - smoothstep(0.85, 1.2, abs(au - 10.4) + wob), (1.0 - smoothstep(0.7, 1.0, zq + wob)) * step(4.0, au) * step(au, 10.6)) * cityAt(vRoad.y) * (1.0 - smoothstep(0.02, 0.2, clamp(-vS.w, 0.0, 1.0))) * (1.0 - onRoad);
+      snowN = normalize(mix(snowN, normalize(vNW + vec3(g3.x * 0.35, 0.0, g3.y * 0.35)), path * 0.8));
       vec3 packed_ = mix(vec3(0.40, 0.405, 0.41), vec3(0.62, 0.64, 0.67), d3.z);
       vec3 col = mix(snowC, packed_, worn * 0.85);
       // пісок і бруд у колії та асфальт, що проглядає
@@ -85,6 +91,7 @@ function snowMaterial(detail, road) {
       // поземка: вітер тягне смуги снігу через асфальт
       float bl = texture2D(tDet, vec2(vP.x * 0.045 + uSnowT * 0.19, vP.y * 0.16 + uSnowT * 0.035)).z * 0.6 + texture2D(tDet, vec2(vP.x * 0.11 + uSnowT * 0.42, vP.y * 0.31 - uSnowT * 0.05)).z * 0.4;
       float snake = (1.0 - 0.75 * dry) * uBlow * smoothstep(0.5, 0.72, bl) * (0.5 + 0.5 * smoothstep(1.0, 12.0, vD)); asph = mix(asph, vec3(0.62, 0.65, 0.69), snake * 0.7);
+      col = mix(col, mix(vec3(0.30, 0.295, 0.29), vec3(0.21, 0.175, 0.135), smoothstep(0.45, 0.7, d2.z * 0.5 + d3.z * 0.5)) * (0.55 + 0.8 * d3.z), path * 0.85);
       col = mix(col, asph, town); wetK = town * (1.0 - slush * 0.8) * (1.0 - snake) * (1.0 - 0.75 * dry);
       // грязюка: брунатне місиво, у коліях стоїть вода
       float md = mud * onRoad * smoothstep(0.25, 0.5, 0.75 - 0.5 * d2.z + vS.x * 0.4); col = mix(col, mix(vec3(0.115, 0.075, 0.045), vec3(0.2, 0.14, 0.09), d1.z) * (0.55 + 0.7 * d3.z), md); float pud = md * smoothstep(0.42, 0.6, vS.x * 0.55 + d2.z * 0.45); col = mix(col, vec3(0.03, 0.024, 0.018), pud); wetK = max(wetK, pud);
@@ -95,7 +102,9 @@ function snowMaterial(detail, road) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.93, 0.55, worn), 0.16, vS.z * 0.9); roughnessFactor = mix(roughnessFactor, 0.35, bare); roughnessFactor = mix(roughnessFactor, 0.4 + 0.25 * d2.z, wetK); roughnessFactor = mix(roughnessFactor, 0.12, pud);')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(snowN, 0.0)).xyz); vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 sd, sp; streetFar(snowN, normalize(cameraPosition - vWp), wetK, sd, sp); reflectedLight.directDiffuse += diffuseColor.rgb * sd * 0.3183; reflectedLight.directSpecular += sp; }
       reflectedLight.directDiffuse *= 1.0 + glint * 9.0; reflectedLight.indirectDiffuse += diffuseColor.rgb * vM.x * vec3(1.0, 0.72, 0.42); // ліхтарі траси й тунелю запечено в сітку`);
+    done();
   };
   return m;
 }

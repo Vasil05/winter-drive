@@ -5,7 +5,7 @@ import { gather as roads, rails, at as onPath, val, byName, RALLY, places } from
 import { locate, nearestRoad, pose } from './route.js';
 import { hands, tuck } from './hands.js';
 import { World } from './world.js';
-import { loadWalls } from './walls.js';
+import { loadWalls, POOL } from './walls.js';
 import { makeTrees } from './trees.js';
 import { Headlights } from './light.js';
 import { Snowfall, Spray, makeSky } from './fx.js';
@@ -238,6 +238,7 @@ async function boot() {
     const nr = S.near, tun = S.tun = lerp(S.tun ?? 0, nr?.p.tun[nr.i] ? 1 : 0, 1 - Math.exp(-dt * 5)), hwy = S.hwy = lerp(S.hwy ?? 0, nr && nr.p.dry[nr.i] > 0.5 && nr.e < 30 ? 1 : 0, 1 - Math.exp(-dt * 0.9)); // тунель без снігу, над трасою світліше й прозоріше
     const su = world.snow.userData; su.uT.value = S.t % 1000; su.uBlow.value = clamp((air.wind - 0.6) / 3, 0.12, 1); car.weather(dt, veh, air.snow);
     car.update(dt, S.t, veh, head.on); camera(dt);
+    POOL.value.set(veh.p[0] + veh.F[0] * 8, veh.p[2] + veh.F[2] * 8);
     const L = world.lamps.map((l) => [Math.hypot(l.x - veh.p[0] - veh.F[0] * 8, l.z - veh.p[2] - veh.F[2] * 8), l]).sort((a, b) => a[0] - b[0]); pool.forEach((p, i) => { const l = L[i]?.[1]; if (l) { p.position.set(l.x, l.y - 0.15, l.z); p.color.setRGB(...(l.tree ? [1, 0.55, 0.45] : l.fire ? [1, 0.42, 0.12] : [1, 0.55, 0.2])); p.intensity = (l.sod ? 170 : l.fire ? 95 * world.wilds.flick : l.tree ? 60 : 42) * (1 - smooth(l.sod ? 32 : 70, l.sod ? 48 : 110, L[i][0])); } else p.intensity = 0; });
     head.update(S.t, dt); cam.getWorldDirection(fwd); inv.copy(car.mount.matrixWorld).invert();
     fall.mesh.geometry.instanceCount = Math.floor(Q.snow * air.snow * (1 - tun) * (1 - 0.45 * hwy)); fall.wind.set(0.9 + 2.3 * (air.wind - 1), -1.35 - 0.25 * (air.wind - 1), -0.5 - 2.0 * (air.wind - 1)); fall.m.uniforms.uBig.value = 1; fall.m.uniforms.uAmb.value.setRGB(lerp(0.2, 0.36, town), lerp(0.25, 0.3, town), lerp(0.34, 0.27, town)); post.vol.uniforms.uDens.value = 0.0016 * (0.6 + 0.4 * Math.min(2, air.fog)) * (head.fog ? 0.85 : 1);

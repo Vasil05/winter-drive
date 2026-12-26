@@ -8,6 +8,7 @@ import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, BUMP } from './layers.js';
 import { Glass, wiper, A0, A1 } from './glass.js';
 import { gloss, FLAKES } from './paint.js';
+import { bakeAO } from './ao.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
@@ -78,13 +79,13 @@ function unseat(model, z0, z1) {
 }
 const center = (g) => { g.computeBoundingBox(); return g.boundingBox.getCenter(V3()); };
 
-const GRAIN = [0, 1].map(() => ({ value: null }));
+const GRAIN = [0, 1, 2].map(() => ({ value: null }));
 export async function loadCabin(size = 512) { await Promise.all(GRAIN.map(async (g, i) => { g.value = await loadImage(`textures/cabin-${i}.webp`, { size }); })); }
 export class Car {
   constructor(renderer, mirrorSize) {
     this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); // root — центр мас, body — рівень землі
     this.mount = new THREE.Group(); this.body.add(this.mount); // координати моделі
-    this.tail = new THREE.PointLight(0xff1a08, 1.5, 14, 2); this.cabin = new THREE.PointLight(0xff8a3c, 0.11, 1.9, 2); this.bounce = new THREE.PointLight(0xffc98a, 0.05, 2.8, 2); this.mount.add(this.tail, this.cabin, this.bounce);
+    this.tail = new THREE.PointLight(0xff1a08, 1.5, 14, 2); this.cabin = new THREE.PointLight(0xff8a3c, 0.15, 1.9, 2); this.bounce = new THREE.PointLight(0xffc98a, 0.05, 2.8, 2); this.mount.add(this.tail, this.cabin, this.bounce);
     this.wiper = 1; this.ph = 0; this.eye = V3(); this.parts = {}; this.wheels = [];
     // Відблиски на лаку й хромі: темне небо, сніг унизу, теплий відсвіт фар попереду
     const s = new THREE.Scene(), box = (c, k, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
@@ -95,6 +96,7 @@ export class Car {
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
     this.pane = new Glass(renderer, mirrorSize ? 1024 : 512); this.lit = new THREE.Color(); this.road = new THREE.Color(); this.lamps = []; this.hit = 0;
     this.soilU = { uSoil: { value: new THREE.Vector2(0.04, 0.08) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
+    this.glowU = { uGlow: { value: new THREE.Color() }, uDash: { value: 2.0 } };
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
@@ -114,8 +116,8 @@ export class Car {
       if (key === 'bmw' && /lod0_body_/.test(n) && m.name !== 'body') { const P = pick(g, (x, z, y) => Math.abs(x) > 0.68 || z < 0.86 || z > 1.25 || y > 0.86 || y < 0.7); if (P) put(stat, m, P); return; } // там само лежать двірники BMW
       put(stat, m, g);
     });
-    const add = (parent, set, off = null) => { const r = []; for (const k in set) { const l = set[k].l, mix = l.some((x) => !x.index), g = l.length > 1 ? mergeGeometries(mix ? l.map((x) => (x.index ? x.toNonIndexed() : x)) : l) : l[0]; if (off) g.translate(-off.x, -off.y, -off.z); const q = new THREE.Mesh(g, this.mat(set[k].m)); q.layers.set(1); q.renderOrder = q.material.transparent ? 3 : -1; /* салон першим: закрите ним не малюється */ parent.add(q); r.push(q); } return r; };
-    add(M, stat);
+    const add = (parent, set, off = null) => { const r = []; for (const k in set) { const l = set[k].l, mix = l.some((x) => !x.index), g = l.length > 1 ? mergeGeometries(mix ? l.map((x) => (x.index ? x.toNonIndexed() : x)) : l) : l[0]; if (off) g.translate(-off.x, -off.y, -off.z); const q = new THREE.Mesh(g, this.mat(set[k].m)); q.layers.set(1); g.setAttribute('aO', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); q.renderOrder = q.material.transparent ? 3 : -1; /* салон першим: закрите ним не малюється */ parent.add(q); r.push(q); } return r; };
+    const fixed = add(M, stat).filter((q) => !q.material.transparent); bakeAO(fixed.map((q) => q.geometry), fixed.filter((q) => q.material.defines.CABIN !== undefined).map((q) => q.geometry));
     this.hubs = tyre.map(center); this.r = (tyre[0].boundingBox.max.y - tyre[0].boundingBox.min.y) / 2;
     wheel.forEach((w, i) => { add(this.wheels[i].spin, w.spin, this.hubs[i]); add(this.wheels[i], w.fix, this.hubs[i]); });
     // Кермо обертається навколо власної осі
@@ -137,13 +139,13 @@ export class Car {
   mat(src) {
     const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, lac = n === 'body' || n === 'body_2', m = new THREE[lac ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
     if (/^(body|body_2|plastic2|rubber_trim|bottom|tire|rim|material|material_48|outer_rim|inner_rim|tail_light_lod0|lights_glass|detail_glass_red|head_light|trim_\w+|lens_\w+|plate)$/.test(n)) this.soil(m, /tire|^(outer_|inner_)?rim$|material/.test(n));
-    const kind = lac ? 'paint' : /^(window|glass|black_glass|detail_glass_\w+|lights_glass|lens_\w+)$/.test(n) ? 'glass' : /^(chrome\w*|textured_reflector|reflector|reflector_cp|emblem)$/.test(n) ? 'chrome' : /^(material|material_48|material_54|rim|inner_rim|outer_rim|rotor)$/.test(n) ? 'rim' : /^(plastic2|rubber_trim|rubber|grille\w*)$/.test(n) ? 'trim' : null; if (kind) this.live(m, kind);
+    const kind = m.userData.kind = lac ? 'paint' : /^(window|glass|black_glass|detail_glass_\w+|lights_glass|lens_\w+)$/.test(n) ? 'glass' : /^(chrome\w*|textured_reflector|reflector|reflector_cp|emblem)$/.test(n) ? 'chrome' : /^(material|material_48|material_54|rim|inner_rim|outer_rim|rotor)$/.test(n) ? 'rim' : /^(plastic2|rubber_trim|rubber|grille\w*)$/.test(n) ? 'trim' : null; if (kind) this.live(m, kind);
     if (m.map) m.map.anisotropy = 8;
     const glow = (k, c = C.glow) => { m.emissive.setRGB(...c); m.emissiveMap = m.map; m.emissiveIntensity = k; };
     if (/^(window|glass)$/.test(n)) { m.color.setRGB(0.01, 0.012, 0.014); m.opacity = 0.16; m.roughness = 0.05; }
     if (/^(chrome|material|chrome_2|textured_reflector|reflector|reflector_cp)$/.test(n)) { m.metalness = Math.max(m.metalness, 0.85); m.roughness = Math.max(0.16, Math.min(0.35, m.roughness)); }
     if (lac) { m.roughness = 0.42; m.metalness = 0.3; m.clearcoat = 1; m.clearcoatRoughness = 0.05; if (m.color.r + m.color.g + m.color.b < 0.05) m.color.setRGB(0.012, 0.013, 0.016); }
-    if (n.startsWith('gauge_emissive')) glow(0.75); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 0.55; }
+    if (n.startsWith('gauge_emissive')) glow(2.3); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 1.1; }
     if (n === 'digital_gauge') { m.emissive.setRGB(0.5, 0.03, 0.01); m.emissiveIntensity = 0.12; }
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
     if (n === 'lens_clear') { m.color.setRGB(0.6, 0.62, 0.65); m.transparent = true; m.depthWrite = false; m.opacity = 0.16; m.roughness = 0.05; }
@@ -152,7 +154,9 @@ export class Car {
     if (n === 'detail_glass_red' || n === 'lights_glass' || n === 'lens_red') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
     if (n === 'reverse_light_lod0') { m.emissive.setRGB(1, 0.9, 0.75); m.emissiveIntensity = 0; this.mRev = m; }
     if (/chrome|metal/.test(n)) m.envMapIntensity = 0.55; if (/cloth|headliner|mottled|leather|plastic|rubber|solid/.test(n)) m.envMapIntensity = 0.45;
-    const g = /cloth|headliner|floor|belt/.test(n) ? [1, 0.20, 0.9] : /leather/.test(n) ? [0, 0.34, 1.0] : /plastic(?!2)|mottled|console|^dash|^interior$|^solid$|^trim_(tex|box|cap|misc)/.test(n) ? [0, 0.15, 0.55] : null; if (g) this.grain(m, ...g);
+    // Салон: тканина, шкіра чи пластик; вид зерна, сторона плитки в метрах, глибина рельєфу, найтемніший колір (чорне з моделі зовсім не ловить світла)
+    const g = /cloth|headliner|floor|belt/.test(n) ? [1, 0.17, 0.9, 0.034] : /leather/.test(n) ? [0, 0.15, 0.85, 0.030] : /plastic(?!2)|mottled|console|^dash|^interior$|^solid$|^misc$|^trim_(tex|box|cap|misc)/.test(n) ? [2, 0.11, 0.8, 0.024] : null; if (g) this.grain(m, ...g);
+    if (/plastic|mottled|badge|misc|leather|console|^solid$/.test(n) && m.map && !/^bump_leather/.test(n)) this.backlit(m);
     return this.mats[n] = m;
   }
   // Відблиски вулиці поверх решти: під брудом і снігом їх немає
@@ -160,14 +164,23 @@ export class Car {
     const was = m.onBeforeCompile, key = m.customProgramCacheKey, dirty = m.defines.SOIL !== undefined; m.customProgramCacheKey = () => key.call(m) + kind + dirty;
     m.onBeforeCompile = (s) => { was.call(m, s); if (kind === 'paint') s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n ' + FLAKES).replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= 1.0 - max(gr.x, gr.y);'); gloss(s, kind, dirty ? 'max(gr.x, gr.y) * 1.15' : '0.0'); };
   }
-  // Зерно шкіри, пластику й тканини з фотосканів: size — сторона плитки в метрах, k — глибина
-  grain(m, kind, size, k) {
-    const U = { tGrain: GRAIN[kind], tSoil: soilNoise() }, was = m.onBeforeCompile; m.customProgramCacheKey = () => ['grain', size, k, was.toString().length].join();
+  // Зерно шкіри, пластику й тканини: size — сторона плитки в метрах, k — глибина, low — найтемніший колір. Тут же м'які тіні з ao.js
+  grain(m, kind, size, k, low) {
+    const U = { tGrain: GRAIN[kind], tSoil: soilNoise() }, was = m.onBeforeCompile, key = m.customProgramCacheKey; m.defines = { ...m.defines, CABIN: '' }; m.customProgramCacheKey = () => key.call(m) + ['grain', kind, size, k].join();
     m.onBeforeCompile = (s) => { was.call(m, s); Object.assign(s.uniforms, U);
       if (!s.vertexShader.includes('vMp')) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform sampler2D tSoil;'); }
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrain; vec3 gg; vec2 gu;').replace('void main() {', BUMP + '\nvoid main() {')
-        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n { vec3 f = abs(vMn); gu = (f.y > f.x && f.y > f.z ? vMp.xz : f.x > f.z ? vMp.zy : vMp.xy) / ${size.toFixed(3)}; gg = texture2D(tGrain, gu).rgb; float worn = texture2D(tSoil, gu * ${(size * 1.7).toFixed(3)}).r; diffuseColor.rgb *= mix(1.0, gg.b * 2.0, ${(0.8 * k).toFixed(2)}) * (0.88 + 0.24 * worn); roughnessFactor = clamp(roughnessFactor * (0.80 + 0.40 * worn), 0.05, 1.0); }`)
-        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n normal = bumped(normal, (gg.xy * 2.0 - 1.0) * ${k.toFixed(2)}, gu);`); };
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aO; varying float vO;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvO = aO;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vO; uniform sampler2D tGrain; vec3 gg; vec2 gu;').replace('void main() {', BUMP + '\nvoid main() {')
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n { vec3 f = abs(vMn); gu = (f.y > f.x && f.y > f.z ? vMp.xz : f.x > f.z ? vMp.zy : vMp.xy) / ${size.toFixed(3)}; gg = texture2D(tGrain, gu).rgb; float worn = texture2D(tSoil, gu * ${(size * 1.3).toFixed(3)}).r; diffuseColor.rgb = max(diffuseColor.rgb, vec3(1.04, 1.0, 0.94) * ${low.toFixed(3)}) * mix(1.0, gg.b * 2.0, 0.9) * (0.86 + 0.28 * worn); roughnessFactor = clamp(roughnessFactor * (0.84 + 0.30 * worn) + 0.35 * (0.5 - gg.b), 0.22, 1.0); }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n normal = bumped(normal, (gg.xy * 2.0 - 1.0) * ${k.toFixed(2)} * (1.0 - smoothstep(0.02, 0.35, length(fwidth(gu)))), gu);`)
+        .replace('#include <aomap_fragment>', '{ float o = vO * vO * (1.6 - 0.6 * vO); reflectedLight.directDiffuse *= o; reflectedLight.directSpecular *= o; reflectedLight.indirectDiffuse *= vO; reflectedLight.indirectSpecular *= o; }'); };
+  }
+  // Підсвітка кнопок: білі значки й написи на темних деталях панелі світяться кольором приладів, кольорові — своїм
+  backlit(m) {
+    const was = m.onBeforeCompile, key = m.customProgramCacheKey, U = this.glowU; U.uGlow.value.setRGB(...this.cfg.glow); m.customProgramCacheKey = () => key.call(m) + 'lit';
+    m.onBeforeCompile = (s) => { was.call(m, s); Object.assign(s.uniforms, U); if (!s.vertexShader.includes('vMp')) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp;'); }
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uGlow; uniform float uDash;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      if (vMp.z > 0.12 && vMp.z < 1.15 && vMp.y > 0.42 && vMp.y < 1.03 && abs(vMp.x) < 0.8) { vec3 tx = texture2D(map, vMapUv).rgb; float hi = max(tx.r, max(tx.g, tx.b)), lo = min(tx.r, min(tx.g, tx.b)); totalEmissiveRadiance += uDash * (mix(uGlow, vec3(1.0, 0.8, 0.6), 0.25) * smoothstep(0.07, 0.45, lo) + tx * smoothstep(0.12, 0.5, hi - lo) * 0.8); }`); };
   }
   // Налиплий сніг і сіра каша: формули в grime.js. На колесах лише бруд, бо сніг із них злітає
   soil(m, wheel) {
@@ -223,7 +236,7 @@ export class Car {
     for (const l of this.lamps) { const x = l.position.x - veh.p[0], y = l.position.y - veh.p[1], z = l.position.z - veh.p[2], k = l.intensity * 0.016 * (0.4 + 0.6 * Math.max(0, (x * veh.F[0] + z * veh.F[2]) / (Math.hypot(x, y, z) + 0.1))) / (6 + x * x + y * y + z * z); for (const n of ['r', 'g', 'b']) { this.lit[n] += l.color[n] * k; this.road[n] += l.color[n] * k * 1.4; } }
     const fresh = veh.plow > 0.55 && veh.speed > 3 && (this.hitT = (this.hitT ?? 0) - dt) < 0 ? Math.min(1, veh.plow * 0.42) : 0; if (fresh) this.hitT = 0.22;
     this.pane.update(dt, { angle, snowing: this.snowing ?? 0.7, speed: Math.abs(veh.speed), hit: fresh, lit: this.lit, road: this.road });
-    this.dome.intensity += ((this.domeOn ? 0.75 : 0) - this.dome.intensity) * (1 - Math.exp(-dt * 7));
+    this.dome.intensity += ((this.domeOn ? 2.6 : 0) - this.dome.intensity) * (1 - Math.exp(-dt * 7));
     this.steerG.rotation.z = veh.steer * 14; // вісь дивиться на водія: + проти годинникової, тобто вліво
     const k = 1 - Math.exp(-dt * 12); this.vS += (Math.abs(veh.speed) * 3.6 * 1.03 - this.vS) * k; this.vT += (veh.rpm / 1000 - this.vT) * k; this.nSpeed.rotation.z = -this.cfg.speed(this.vS) - (this.cfg.turnFrom ?? 0) * DEG; this.nTach.rotation.z = -this.cfg.tach(this.vT) - (this.cfg.turnFrom ?? 0) * DEG;
     veh.wheels.forEach((w, i) => { const o = this.wheels[i], h = this.hubs[i]; o.position.set(h.x, h.y + (veh.spec.strut ?? 0.2) - (w.hub ?? 0.2), h.z); o.rotation.y = w.steer; o.spin.rotation.x = w.rot; });

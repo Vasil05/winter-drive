@@ -260,6 +260,13 @@ def grass():
     g = lum(S.c)[..., None]
     S.c = np.clip((S.c * 0.6 + g * np.array([1.25, 1.05, 0.72], np.float32) * 0.5), 0, 1)
     snowfall(S, 0.10, 4, 4, 0.5)
+    y, x = np.mgrid[0:1024, 0:1024].astype(np.float32)  # кущ росте з одного місця: унизу звужуємо
+    t = np.clip((1023 - y) / 640, 0, 1)
+    x = 512 + (x - 512) / (0.24 + 0.76 * t * t * (3 - 2 * t))
+    for k, v in vars(S).items():
+        if isinstance(v, np.ndarray) and v.shape[:2] == (1024, 1024):
+            f = lambda q: nd.map_coordinates(q, [y, x], order=1, mode='constant', cval=0)
+            setattr(S, k, f(v) if v.ndim == 2 else np.stack([f(v[..., i]) for i in range(v.shape[2])], -1))
     write('grass', S, (512, 512))
 
 

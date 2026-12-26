@@ -37,7 +37,7 @@ export class Sound {
     this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
     await this.engine(this.car ?? 'bmw');
   }
-  async engine(name) { const car = name === 'defender' || name === 'bokaroo' ? 'bmw' : name; // набір петель під обрану машину
+  async engine(name) { const car = /^(audi|s1|a8|rs2)$/.test(name) ? 'audi' : 'bmw'; // набір петель під обрану машину
     this.car = car; if (!this.buf[car + '-1']) await Promise.all([1, 2, 3, 4, 5, 6, 7].map(async (k) => { this.buf[`${car}-${k}`] = await fetchBuf(this.c, `${car}-${k}`).catch(() => null); }));
     if (this.car !== car || this.eng.car === car) return; this.eng.l?.forEach((x) => x?.s.stop()); this.eng = { car, l: [1, 2, 3, 4, 5, 6, 7].map((k) => this.loop(`${car}-${k}`, this.engSum)) };
   }

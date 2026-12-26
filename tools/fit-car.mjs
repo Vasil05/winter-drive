@@ -1,5 +1,5 @@
 // Готує чужу модель до гри: повертає носом у +z, дає деталям імена, які розуміє src/car.js, прибирає дрібноту, стискає.
-// node fit-car.mjs defender|bokaroo вхід.glb вихід.glb
+// node fit-car.mjs defender|bokaroo|a8|p911 вхід.glb вихід.glb
 // Потрібно: npm i @gltf-transform/core @gltf-transform/extensions meshoptimizer sharp
 import { NodeIO, Document } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, EXTTextureWebP } from '@gltf-transform/extensions';
@@ -37,17 +37,41 @@ const CFG = {
       [/./, 'lod0_trim', 'trim_tex', 0],
     ],
   },
+  a8: { // ноги на землю: у файлі нуль на рівні дзеркал
+    turn: ([x, y, z], dir) => [x, dir ? y : y + 0.5, z], mat: { body: { color: [1, 1, 1], metal: 0.3, rough: 0.25 }, rubber_trim: { color: [0.018, 0.018, 0.02], rough: 0.7 }, tire: { color: [0.018, 0.018, 0.02], rough: 0.9 }, bump_leather: { color: [0.02, 0.02, 0.022], rough: 0.7 }, rim: { color: [0.5, 0.51, 0.53], metal: 0.7, rough: 0.3 }, chrome: { color: [0.6, 0.6, 0.62], metal: 0.9, rough: 0.2 }, head_light: { color: [0.8, 0.8, 0.8] }, lens_amber: { color: [0.7, 0.22, 0.02], rough: 0.2 }, tail_light_lod0: { color: [0.45, 0.01, 0.01], rough: 0.2 }, window: {}, lens_clear: { rough: 0.05 }, dash_plastic: { color: [0.05, 0.046, 0.042], rough: 0.85 } },
+    tex: { wood: 512, console: 1024, gauge_emissive: 1024 },
+    rules: [
+      [/COLIDER|pulanumar/, null], [/Cube\.033.*negru/, 'cockpit_steering_wheel', 'bump_leather', 0], [/Cube\.033/, 'cockpit_steering_wheel_b', 'chrome', 0],
+      [/^[FR][RL]_negru/, 'wheel_wheel_tire', 'tire', 1.5], [/^[FR][RL]_rims/, 'wheel_rim', 'rim', 0.7], [/^[FR][RL]_chrome/, 'wheel_rim_c', 'chrome', 1],
+      [/primary/, 'lod0_body', 'body', 0.6], [/glass\.002/, 'cockpit_glassF', 'window', 0, (c) => c.lo[2] > 0.3 && c.hi[2] < 1.2 && c.lo[0] < 0 && c.hi[0] > 0], [/glass\.002/, 'lod0_lens', 'lens_clear', 1, (c) => c.hi[1] < 0.82], [/glass\.002/, 'lod0_glass', 'window', 0.5],
+      [/oglinzi/, 'cockpit_mirrorL', 'mirrorLeft', 0, (c) => c.lo[0] > 0.5], [/oglinzi/, 'cockpit_mirrorR', 'mirrorRight', 0, (c) => c.hi[0] < -0.5], [/oglinzi/, 'cockpit_mirrorIn', 'mirrorMiddle', 0],
+      [/_front_/, 'lod0_headlight', 'head_light', 1], [/_back_/, 'lod0_tail', 'tail_light_lod0', 1], [/_(left|right)_/, 'lod0_amber', 'lens_amber', 1],
+      [/salon\.5/, 'cockpit_wood', 'wood', 0], [/salon\.4/, 'cockpit_console', 'console', 0], [/salon\.6/, 'cockpit_dials', 'gauge_emissive', 0], [/interior/, 'cockpit_inner', 'dash_plastic', 0.5], [/chrome/, 'lod0_chrome', 'chrome', 2], [/./, 'lod0_black', 'rubber_trim', 1.5],
+    ],
+  },
+  p911: { // фарба лежить у спільній текстурі темним тоном: шматки цього тону стають кузовом, який можна фарбувати
+    turn: (v) => v, paint: [24, 24, 24, 9], mat: { body: { color: [1, 1, 1], metal: 0.2, rough: 0.25 }, window: { color: [0.01, 0.01, 0.01] }, lens_clear: { rough: 0.05 }, tire: { rough: 0.9 }, rim: { metal: 0.5, rough: 0.35 }, dash_tex: { rough: 0.85 }, trim_tex: { rough: 0.6 }, trim_misc: { rough: 0.6 }, trim_floor: { rough: 0.8 } },
+    tex: { tire: 512, rim: 512, rotor: 256, dash_tex: 512, trim_tex: 1024, trim_misc: 512, trim_floor: 512, badge: 512, head_light: 512, tail_light_lod0: 512, lights_glass: 512, caliper: 256 },
+    rules: [
+      [/mm_tyre$/, 'wheel_wheel_tire', 'tire', 0], [/mm_wheel$/, 'wheel_rim', 'rim', 0], [/mm_rotor$/, 'wheel_rotor', 'rotor', 0], [/TYRE.*mm_misc$/, 'wheel_caliper', 'caliper', 0],
+      [/GLASS_FRONT/, 'cockpit_glassF', 'window', 0], [/HEADLIGHT_LENS/, 'lod0_lens', 'lens_clear', 0], [/MIRROR_GLASS_LEFT/, 'cockpit_mirrorL', 'mirrorLeft', 0], [/MIRROR_GLASS_RIGHT/, 'cockpit_mirrorR', 'mirrorRight', 0], [/mm_windows/, 'lod0_glass', 'window', 0],
+      [/INTERIOR.*mm_cab/, null, null, 0, (c) => inBox(c, [0.15, 0.59, 0.14], [0.53, 0.97, 0.29]) || inBox(c, [-0.13, 1.1, 0.19], [0.13, 1.18, 0.24])], [/mm_cab/, 'cockpit_inner', 'dash_tex', 0],
+      [/BRAKES/, 'lod0_tail', 'tail_light_lod0', 0], [/mm_lights/, 'lod0_headlight', 'head_light', 0, (c) => c.lo[2] > 1.4], [/mm_lights/, 'lod0_lens_r', 'lights_glass', 0], [/mm_badges/, 'lod0_badge', 'badge', 0], [/mm_chassis/, 'lod0_floor', 'trim_floor', 0],
+      [/mm_ext/, 'lod0_body', 'body', 0, (c) => c.paint], [/mm_ext/, 'lod0_trim', 'trim_tex', 0], [/./, 'lod0_misc', 'trim_misc', 0],
+    ],
+  },
 }[key];
-const out = {}, tint = {}; let before = 0, after = 0;
+const out = {}, tint = {}, px = new Map(), pixels = async (t) => { if (!px.has(t)) px.set(t, await sharp(Buffer.from(t.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true })); return px.get(t); }; let before = 0, after = 0;
 for (const node of doc.getRoot().listNodes()) {
   const mesh = node.getMesh(); if (!mesh) continue; const M = node.getWorldMatrix(), nm = node.getName() + ' ' + (node.getParentNode()?.getName() ?? '');
   for (const p of mesh.listPrimitives()) {
-    const m = p.getMaterial(), id = nm + ' ' + m.getName(), P = p.getAttribute('POSITION'), N = p.getAttribute('NORMAL'), U = p.getAttribute('TEXCOORD_0'), n = P.getCount(), I = p.getIndices()?.getArray() ?? Uint32Array.from({ length: n }, (_, i) => i);
+    const m = p.getMaterial(), id = nm + ' ' + (m?.getName() ?? ''), P = p.getAttribute('POSITION'), N = p.getAttribute('NORMAL'), U = p.getAttribute('TEXCOORD_0'), n = P.getCount(), I = p.getIndices()?.getArray() ?? Uint32Array.from({ length: n }, (_, i) => i);
     const pos = [], nor = [], uv = [], v = [0, 0, 0], same = new Map(), rep = new Uint32Array(n), par = new Uint32Array(n).map((_, i) => i), find = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; }; before += I.length / 3;
     const xf = m.getBaseColorTextureInfo()?.getExtension('KHR_texture_transform'), so = xf?.getOffset() ?? [0, 0], ss = xf?.getScale() ?? [1, 1];
-    for (let i = 0; i < n; i++) { P.getElement(i, v); const w = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2] + M[12 + r])); pos.push(...w); N.getElement(i, v); const q = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2])), l = Math.hypot(...q) || 1; nor.push(...q.map((x) => x / l)); if (U) { U.getElement(i, v); uv.push(v[0] * ss[0] + so[0], v[1] * ss[1] + so[1]); } else uv.push(0, 0); const k = w.map((x) => x.toFixed(4)).join(); if (!same.has(k)) same.set(k, i); rep[i] = same.get(k); }
+    for (let i = 0; i < n; i++) { P.getElement(i, v); const w = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2] + M[12 + r])); pos.push(...w); N.getElement(i, v); const q = CFG.turn([0, 1, 2].map((r) => M[r] * v[0] + M[4 + r] * v[1] + M[8 + r] * v[2]), true), l = Math.hypot(...q) || 1; nor.push(...q.map((x) => x / l)); if (U) { U.getElement(i, v); uv.push(v[0] * ss[0] + so[0], v[1] * ss[1] + so[1]); } else uv.push(0, 0); const k = w.map((x) => x.toFixed(4)).join(); if (!same.has(k)) same.set(k, i); rep[i] = same.get(k); }
     for (let i = 0; i < I.length; i += 3) { const a = find(rep[I[i]]); par[find(rep[I[i + 1]])] = a; par[find(rep[I[i + 2]])] = find(a); }
     const comp = new Map(); for (let i = 0; i < I.length; i += 3) { const r = find(rep[I[i]]); let c = comp.get(r); if (!c) comp.set(r, c = { id, lo: [9, 9, 9], hi: [-9, -9, -9], t: [] }); c.t.push(I[i], I[i + 1], I[i + 2]); for (let q = 0; q < 3; q++) for (let a = 0; a < 3; a++) { const x = pos[I[i + q] * 3 + a]; c.lo[a] = Math.min(c.lo[a], x); c.hi[a] = Math.max(c.hi[a], x); } }
+    if (CFG.paint && m.getBaseColorTexture()) { const { data, info: { width: w, height: h } } = await pixels(m.getBaseColorTexture()); for (const c of comp.values()) { let ok = 0; for (let i = 0; i < c.t.length; i += 3) { const a = [0, 1].map((q) => (uv[c.t[i] * 2 + q] + uv[c.t[i + 1] * 2 + q] + uv[c.t[i + 2] * 2 + q]) / 3), o = (Math.min(h - 1, Math.floor((a[1] - Math.floor(a[1])) * h)) * w + Math.min(w - 1, Math.floor((a[0] - Math.floor(a[0])) * w))) * 3; if ([0, 1, 2].every((q) => Math.abs(data[o + q] - CFG.paint[q]) < CFG.paint[3])) ok++; } c.paint = ok > c.t.length / 6; } }
     const by = new Map(); for (const c of comp.values()) { const r = CFG.rules.find(([re, , , , test]) => re.test(id) && (!test || test(c))); if (!r[1]) continue; if (!by.has(r)) by.set(r, []); by.get(r).push(c); }
     for (const [r, cs] of by) { let idx = new Uint32Array(cs.flatMap((c) => c.t)); const [, name, mn, mm] = r;
       if (mm) idx = S.simplifyWithAttributes(idx, new Float32Array(pos), 3, new Float32Array(nor.flatMap((_, i) => (i % 3 ? [] : [nor[i], nor[i + 1], nor[i + 2], uv[i / 3 * 2], uv[i / 3 * 2 + 1]]))), 5, [0.004, 0.004, 0.004, 0.3, 0.3], null, 0, mm / 1000, ['Prune', 'ErrorAbsolute'])[0];

@@ -1,6 +1,7 @@
 :root { color-scheme: dark; --ink: #ece6da; --dim: #a9a49b; --lamp: #ffa02e; --lcd: #1c0d03; --night: #0a0e14; --plate: #232427; --plate2: #17181a; --edge: #3b3d41; --silk: "Sofia Sans Extra Condensed", "Arial Narrow", sans-serif; --dots: Handjet, "Courier New", monospace; }
 /* Підсвітка панелі як у справжніх машинах: BMW бурштинова, Audi червона */
-body[data-car=audi] { --lamp: #ff5a42; --lcd: #1d0504; }
+body:is([data-car=audi], [data-car=rs2], [data-car=a8], [data-car=s1]) { --lamp: #ff5a42; --lcd: #1d0504; }
+body[data-car=p911] { --lamp: #ffd98a; --lcd: #181205; }
 body[data-car=defender] { --lamp: #9be86a; --lcd: #071405; } body[data-car=bokaroo] { --lamp: #7ad4ff; --lcd: #04101a; }
 body:not([data-car=defender]):not([data-car=bokaroo]) .off4 { display: none; }
 * { box-sizing: border-box; min-width: 0; }
@@ -52,7 +53,7 @@ h1 { font: 600 clamp(48px, 8vw, 78px)/.9 var(--dots); text-transform: uppercase;
 #tracks { max-height: 104px; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 6px 10px; padding: 1px 1px 3px; } #tracks:empty { display: none; } #tracks div { display: flex; gap: 4px; } .del { min-width: 44px; }
 .track { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .track[aria-pressed=true] { color: var(--lamp); }
 
-.row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 12px 6px; padding: 12px 0 10px; border-block: 1px solid #0b0b0c; box-shadow: inset 0 1px 0 #3b3d41, 0 1px 0 #3b3d41; }
+.row { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 12px 6px; padding: 12px 0 10px; border-block: 1px solid #0b0b0c; box-shadow: inset 0 1px 0 #3b3d41, 0 1px 0 #3b3d41; }
 .push { display: flex; flex-wrap: wrap; gap: 7px; } .push button { flex: 1 1 auto; font-size: 18px; padding: 8px 10px; }
 .push button::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: #0c0c0d; box-shadow: inset 0 0 0 1px #000; } .push [aria-pressed=true]::before, .push [aria-expanded=true]::before { background: var(--lamp); box-shadow: 0 0 7px var(--lamp); }
 .paper-in { max-height: 38vh; overflow-y: auto; background: #e8dfc9; color: #221d16; padding: 14px 18px; border-radius: 3px; display: grid; gap: 10px; font-size: 16px; } .paper-in a { color: #7a2a05; }
@@ -100,3 +101,11 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 #titles .rest { visibility: hidden; } #titles .typed::after { content: ""; display: inline-block; width: .07em; height: .72em; margin-right: -.07em; background: currentColor; } #titles p:not(:last-child) .typed::after, #titles.out .typed::after { display: none; }
 #hud, #mapBox { transition: opacity .8s ease; } body:has(#titles.cine:not(.out)) :is(#toast, #hud, #mapBox) { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { #toast, .tape svg { transition: none; } .music .reel { animation: none; } }
+
+/* --- гараж */
+#shed { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); width: min(820px, calc(100% - 24px)); display: none; grid-template-columns: 60px minmax(0, 1fr) 60px 140px; gap: 10px; padding: 12px; border-radius: 10px; background: linear-gradient(#2c2d30, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #55585d, 0 12px 34px #000a; }
+.garage #shed { display: grid; } .garage #menu { display: none; }
+#shed > button { padding: 0; } #shed svg { width: 30px; height: 30px; fill: var(--lamp); } #gOut { font: 800 28px/1 var(--silk); background: var(--lamp); color: #1a0d02; } #gOut:hover:enabled { background: color-mix(in srgb, var(--lamp) 85%, #fff); }
+.gbox { display: grid; gap: 9px; } #shed .lcd { padding: 7px 14px 8px; display: grid; } #gName { font-size: 32px; line-height: 1; font-weight: 600; } #gInfo { font-size: 19px; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#gColors { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 5px; } #gColors button { min-height: 30px; padding: 0; background: var(--c); box-shadow: inset 0 0 0 1px #0008, inset 0 1px 0 #fff5; } #gColors [aria-pressed=true] { outline: 2px solid var(--lamp); outline-offset: 2px; }
+@media (max-width: 760px) { #shed { grid-template-columns: 48px minmax(0, 1fr) 48px; } #gOut { grid-column: 1 / -1; min-height: 48px; } #gColors { grid-template-columns: repeat(8, minmax(0, 1fr)); } #gInfo { white-space: normal; } }

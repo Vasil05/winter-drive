@@ -122,7 +122,7 @@ export class Car {
     this.mirrorCam = new THREE.PerspectiveCamera(52, 2, 0.3, 250);
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
     this.glassU = { uT: { value: 0 }, uPh: { value: 0 }, uIdle: { value: 0 }, uFirst: { value: 0 }, uPer: { value: 1.5 }, uLit: { value: new THREE.Color() }, uSnow: { value: 1 }, uSp: { value: 0 }, uLen: { value: 1 }, uW: { value: new THREE.Vector4() }, uG: { value: new THREE.Vector4() }, uHit: { value: new THREE.Vector2(0, 1e3) } };
-    this.soilU = { uSoil: { value: new THREE.Vector2(0.3, 0.16) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
+    this.soilU = { uSoil: { value: new THREE.Vector2(0.1, 0.03) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
@@ -200,9 +200,11 @@ export class Car {
   }
   // Сніг нападає на стоянці й у замет, на ходу його здуває; бруд росте з кілометрами, найшвидше на мокрому асфальті
   weather(dt, veh, snowing) {
-    const v = this.soilU.uSoil.value, sp = Math.hypot(veh.v[0], veh.v[2]), rest = 0.34 + 0.5 * snowing - 0.42 * Math.min(1, sp / 24); let bare = 0; for (const w of veh.wheels) bare += (w.bare ?? 0) / 4;
-    v.x += (rest - v.x) * dt * (rest > v.x ? 0.012 * (0.4 + snowing) : 0.02 + sp * 0.0012); v.x = Math.min(0.95, v.x + Math.min(1.5, veh.plow) * dt * 0.35); v.y = Math.min(1, v.y + sp * dt / (bare > 0.5 ? 1100 : 2600));
+    const v = this.soilU.uSoil.value, sp = Math.hypot(veh.v[0], veh.v[2]), rest = 0.1 + 0.3 * snowing - 0.3 * Math.min(1, sp / 24); let bare = 0; for (const w of veh.wheels) bare += (w.bare ?? 0) / 4;
+    v.x += (rest - v.x) * dt * (rest > v.x ? 0.012 * (0.4 + snowing) : 0.02 + sp * 0.0012); v.x = Math.min(0.6, v.x + Math.min(1.5, veh.plow) * dt * 0.2); v.y = Math.min(0.3, v.y + sp * dt / (bare > 0.5 ? 9000 : 16000)); // бруд лише трохи притрушує низ, кузов завжди видно
   }
+  clean() { this.soilU.uSoil.value.set(0, 0); }
+  get dirty() { const v = this.soilU.uSoil.value; return Math.max(v.x, v.y); }
   makeGlass(g, C) {
     const G = C.glass, U = this.glassU, p = g.attributes.position, uv = new Float32Array(p.count * 2), test = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), rc = new THREE.Raycaster();
     // Точка на склі за (вправо, висота): промінь із салону вперед

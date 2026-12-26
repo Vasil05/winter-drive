@@ -51,6 +51,8 @@ export class Spray {
   }
   // T — скільки секунд живе, grow — як швидко розпливається (м/с)
   emit(x, y, z, vx, vy, vz, size, a, g = 3.2, T = 1.15, grow = 0.9, kind = 0) { const i = this.i = (this.i + 1) % this.n; this.p.set([x, y, z], i * 3); this.v.set([vx, vy, vz], i * 3); this.a[i * 3] = a; this.a[i * 3 + 1] = size; this.a[i * 3 + 2] = kind; this.life[i] = a / T; this.g[i] = g; this.grow[i] = grow; }
+  // Сніг обсипається з кузова, коли машину очищають
+  shed(veh, much) { const l = veh.spec.half?.[1] ?? 2.2; for (let k = 0; k < 40 + 160 * much; k++) { const a = Math.random() * 2 - 1, p = veh.toWorld(a * 0.85, 0.1 + Math.random() * 0.7, (Math.random() * 2 - 1) * l), o = 0.6 + Math.random() * 1.4; this.emit(p[0], p[1], p[2], veh.v[0] * 0.8 + veh.R[0] * a * o, 0.3 + Math.random() * 0.9, veh.v[2] * 0.8 + veh.R[2] * a * o, 0.1 + Math.random() * 0.25, 0.35, 4.5, 1.1, 0.8, k % 3 ? 0 : -1); } }
   update(dt, veh, lamps = []) {
     for (let i = 0; i < LAMPS; i++) { const l = lamps[i]; if (l) { this.lampP[i].copy(l.position); this.lampC[i].copy(l.color).multiplyScalar(l.intensity * 0.14); } }
     const F = veh.F, R = veh.R, r = () => Math.random() - 0.5, at = (x, y, z) => veh.toWorld(x, y, z), times = (rate, max) => Math.min(max, rate * this.more * dt) + Math.random(); // скільки частинок за кадр: ціла частина з випадковим округленням

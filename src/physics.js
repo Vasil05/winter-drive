@@ -84,7 +84,7 @@ export class Vehicle {
     this.p[0] = x; this.p[2] = z;
     this.p[1] = surface(x, z, S1).h - S1.depth * 0.6 + this.spec.cg + 0.03;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null; this.drift = 0; this.wish = 0; this.held = 0; this.arc = 0; this.side = 0; this.hold = 0; this.mu = 0.5;
+    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null; this.drift = 0; this.wish = 0; this.held = 0; this.lean = 0; this.hold = 0; this.mu = 0.5;
     for (const w of this.wheels) { w.w = 0; w.comp = w.load0 / w.k; w.dig = 0; }
     this.basis();
   }
@@ -192,9 +192,14 @@ export class Vehicle {
     this.gasWish = Math.max(inp.throttle, this.gear === 0 ? inp.brake : 0);
     this.ascOn = this.assist.asc && (this.ascCut ?? 1) < 0.8;
     if (this.spec.top) th *= clamp((this.spec.top - Math.abs(v)) * 0.5, 0, 1);
-    // Зрив: ручник відпускає електроніку й корму, газ у заносі тримає її відпущеною, а рівна їзда за секунду повертає як було
-    const beta = Math.abs(Math.atan2(this.v[0] * this.R[0] + this.v[2] * this.R[2], Math.max(1, Math.abs(v)))); this.drift = inp.handbrake > 0.3 && Math.abs(v) > 3 ? Math.min(1, this.drift + dt * 8) : Math.max(inp.throttle > 0.35 && beta > 0.16 ? Math.min(this.drift, 0.75) : 0, this.drift - dt * 0.9);
-    if (!this.assist.esp && Math.abs(v) > 5 && (this.held > 0.25 || this.hold > 0.3 && this.arc > 0.004)) this.drift = Math.max(this.drift, Math.min(0.85, this.drift + dt * 6));
+    // Зрив: ручник відпускає електроніку й корму. Далі занос веде slide(): lean (−1..1) каже, наскільки машина лягла в дугу, + ліворуч
+    const sp = Math.hypot(this.v[0], this.v[2]), beta = Math.atan2(this.v[0] * this.R[0] + this.v[2] * this.R[2], v), hand = inp.handbrake > 0.3, off = !this.assist.esp, W = clamp(this.wish, -1, 1);
+    if (hand && Math.abs(v) > 3 || off && sp > 6 && v > 0 && this.held > 0.22) this.drift = Math.min(1, this.drift + dt * 8); else this.drift = Math.max(this.lean ? Math.min(this.drift, 0.75) : 0, this.drift - dt * 1.6);
+    if (this.drift > 0.3 && sp > 4 && v > -2) {
+      if (!this.lean) this.lean = W ? Math.sign(W) * 0.05 : Math.abs(beta) > 0.12 ? -Math.sign(beta) * Math.min(0.8, Math.abs(beta) / TUNE.side) : 0; // почався занос: куди тиснуть або куди вже веде
+      const t = Math.sign(this.lean), k = W * t, to = k > 0 ? W : k < 0 && off ? W : 0, rate = k > 0 ? 2.6 : k < 0 ? 3.2 : inp.throttle > 0.25 || hand ? 1.1 : 2.4; // у поворот — глибше, відпустив — машина сама випрямляється, назустріч — швидко вирівнює, а без стабілізації перекладає
+      this.lean += clamp(to - this.lean, -rate * dt, rate * dt); if (to === 0 && this.lean * t < 0.03) { if (Math.abs(beta) > 0.07) this.lean = 0.03 * t; else { this.lean = 0; this.drift = Math.min(this.drift, 0.2); } } // вирівнялась — далі звичайна їзда
+    } else this.lean = 0;
     this.throttle = th; this.brake = br; this.hand = inp.handbrake;
     this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? 2.6 : 7)));
     this.steer = inp.steer * (s0.lock ?? 0.6); // рад на колесах, максимум ~34°
@@ -314,26 +319,26 @@ export class Vehicle {
     const { R, U, F, spec: s } = this, v = this.speed; let on = 0; for (const w of this.wheels) if (w.contact) on += 0.25; 
     const roll = -R[1], rate = this.o[0] * F[0] + this.o[1] * F[1] + this.o[2] * F[2], sp = Math.hypot(this.v[0], this.v[2]); // межа перекидання: масу тримає земля, доки машина не стала на бік
     if (!s.esp && sp > 4 && U[1] > 0.1 && Math.abs(roll) > 0.22) { const T = clamp((Math.abs(roll) - 0.22) * Math.sign(roll) * 42000 - rate * 6500, -20000, 20000) * s.mass / 1500 * Math.max(on, 0.35); for (let i = 0; i < 3; i++) this.To[i] += F[i] * T; }
-    if (v < 4 || on < 0.5) return;
+    if (on < 0.5) return; if (v < 4) return this.slide(sp, on);
     const m = s.mass / 1090, b = Math.atan2(this.v[0] * R[0] + this.v[2] * R[2], v), x = Math.abs(b) - 0.55, g = clamp((v - 4) / 5, 0, 1) * on * m, k = (s.steady ?? 1.15) * g, y = this.o[1];
     let M = s.steady ? -y * 700 * k : 0; if (x > 0) M += (Math.sign(b) * Math.min(x, 0.6) * 16000 - y * 2600) * k; if (this.hand > 0.3) M *= 0.45; M -= y * 8000 * m * on * smooth(24, 50, v) * (1 - this.drift);
     // Поворот на швидкості: ніс іде туди, куди дивиться кермо, а бічна сила не дає машині пливти назовні. Діє, доки її не зірвали ручником
     const help = this.help(v) * on, cap = (0.85 * this.mu * 9.81 + help) / v, want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -cap, cap), turn = Math.max(smooth(0.02, 0.12, Math.abs(want)), 0.4 * smooth(0.2, 0.08, Math.abs(b)) * smooth(8, 14, v)); // і на прямій: відпустив кермо — машина одразу заспокоюється
     if (help > 0) { M += clamp((want - y) * 6, -7, 7) * s.inertia[1] * help / 8 * turn; const lat = this.v[0] * R[0] + this.v[2] * R[2], f = clamp(-lat * 7, -help, help) * s.mass * turn; for (const k of [0, 2]) this.Fo[k] += R[k] * f; }
     for (let i = 0; i < 3; i++) this.To[i] += U[i] * M;
-    this.slide(b, sp, on, 1 / 600);
+    this.slide(sp, on);
   }
-  // Дрифт. Зі стабілізацією починається з ручника, без неї — щойно клавішу вбік тримають довше за чверть секунди.
-  // Дуга тримається сама: клавіша в бік повороту затягує її, назустріч — розпрямляє, а без стабілізації ще й перекладає машину в інший бік.
-  // Рахуємо, скільки сили вже дали шини, і докладаємо лише різницю, тож дуга рівна і на снігу, і на асфальті
-  slide(b, sp, on, dt) {
-    const off = !this.assist.esp, B = Math.abs(b), k0 = this.hand > 0.3 ? 0 : smooth(0.2, 0.5, this.drift) * (off ? 1 : smooth(0.25, 0.4, this.throttle)) * Math.max(smooth(0.1, 0.24, B), off ? smooth(0.2, 0.45, this.held) : 0, this.hold > 0.3 && this.arc > 0.012 ? 0.8 : 0) * smooth(2, 4, sp) * smooth(36, 24, sp) * on;
-    this.hold = k0; if (k0 < 0.01) { this.side = 0; return; } if (!this.side) { this.side = B > 0.1 ? -Math.sign(b) : Math.sign(this.wish); this.arc = 1 / 40; }
-    const k = this.wish * this.side; this.arc = clamp(this.arc + (k > 0 ? 0.045 * k : k < 0 ? 0.085 * k : off ? -0.012 : -0.002) * dt, off || k < 0 && this.held > 0.45 ? 0 : 0.016, 1 / 13); if (this.arc === 0 && k < 0) { if (off) { this.side = -this.side; this.arc = 0.012; } else this.drift = Math.min(this.drift, 0.2); }
-    const { U, spec: s } = this, t = this.side, m = s.mass, I = s.inertia[1], y = this.o[1], a = Math.min(this.arc * sp * sp, 8.5), top = Math.min(17, Math.sqrt(7.5 / Math.max(this.arc, 0.01))), nx = this.v[2] / sp, nz = -this.v[0] / sp; // n — ліворуч від напрямку руху
-    const Fn = this.Fo[0] * nx + this.Fo[2] * nz, Ft = (this.Fo[0] * this.v[0] + this.Fo[2] * this.v[2]) / sp, dn = clamp(m * a * t - Fn, -8 * m, 8 * m) * k0, go = this.throttle > 0.25 ? clamp((top - sp) * 0.9, -3.5, 2.6) : -1.5 - 6 * this.brake, df = clamp(m * go - Ft, -6 * m, 6 * m) * k0; // газ тримає швидкість дуги, без газу машина котиться і гальмує боком
-    this.Fo[0] += nx * dn + this.v[0] / sp * df; this.Fo[2] += nz * dn + this.v[2] / sp * df;
-    const best = TUNE.side * smooth(0.006, 0.022, this.arc) + (k > 0 ? 0.08 : 0), yaw = t * a / sp + (t * best + b) * 2.6, T = this.To[0] * U[0] + this.To[1] * U[1] + this.To[2] * U[2], q = clamp(I * clamp((yaw - y) * 6, -10, 10) - T, -14 * I, 14 * I) * k0; for (let i = 0; i < 3; i++) this.To[i] += U[i] * q;
+  // Дрифт, яким легко керувати на будь-якій швидкості, як у NFS і Forza: кермо задає не силу, а саму дугу й кут, а решту робить машина.
+  // Рахуємо, скільки сили вже дали шини, і докладаємо лише різницю, тож занос однаковий на снігу й на асфальті, і дзиґою машина не йде.
+  // Клавіша в поворот — глибше й крутіше, відпустив — вирівнюється, гальмо й ручник скидають швидкість, не зриваючи дуги
+  slide(sp, on) {
+    const L = this.lean, A = Math.abs(L), k = this.hold = smooth(0.2, 0.5, this.drift) * smooth(3, 6, sp) * on * (L ? 1 : 0); if (k < 0.01) return;
+    const { U, R, F, v, spec: s } = this, m = s.mass, I = s.inertia[1], b = Math.atan2(v[0] * R[0] + v[2] * R[2], v[0] * F[0] + v[2] * F[2]), hand = this.hand > 0.3, nx = v[2] / sp, nz = -v[0] / sp; // n — ліворуч від напрямку руху
+    const a = L * Math.min(9.2, sp * sp / 9), top = lerp(34, 16 + 5 * smooth(0.82, 1, this.throttle), Math.pow(A, 1.5)), go = hand ? -4 : this.brake > 0.1 ? -2 - 5 * this.brake : this.throttle > 0.25 ? clamp((top - sp) * 0.6, -2.6, 2.8) : -2.2; // газ тягне дугу, зайва швидкість поволі стирається об дорогу
+    const Fn = this.Fo[0] * nx + this.Fo[2] * nz, Ft = (this.Fo[0] * v[0] + this.Fo[2] * v[2]) / sp, dn = clamp(m * a - Fn, -12 * m, 12 * m) * k, df = clamp(m * go - Ft, -7 * m, 7 * m) * k;
+    this.Fo[0] += nx * dn + v[0] / sp * df; this.Fo[2] += nz * dn + v[2] / sp * df;
+    const best = Math.sign(L) * TUNE.side * Math.pow(Math.min(1, A * 1.7), 0.8) * (hand ? 1.25 : 1) * lerp(1, 0.75, smooth(28, 55, sp)), yaw = a / sp + clamp((best + b) * 3.2, -2.4, 2.4), T = this.To[0] * U[0] + this.To[1] * U[1] + this.To[2] * U[2], q = clamp(I * clamp((yaw - this.o[1]) * 8, -14, 14) - T, -18 * I, 18 * I) * k;
+    for (let i = 0; i < 3; i++) this.To[i] += U[i] * q;
   }
   // Скільки допомоги зараз: у глибокому снігу, на льоду й на дуже великій швидкості менше, у заносі від ручника жодної
   help(v = this.speed) { let d = 0, ice = 0; for (const w of this.wheels) { d += w.depth / 4; ice += w.ice / 4; } return TUNE.bite * clamp(1 - 2 * this.drift, 0, 1) * smooth(3, 7, v) * lerp(0.6, 1, smooth(7, 14, v)) * lerp(1, 0.3, smooth(28, 58, v)) * (1 - 0.7 * smooth(0.1, 0.3, d)) * (1 - 0.5 * ice); }

@@ -64,7 +64,7 @@ dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 1
 #hud .lcd { width: 218px; height: 56px; padding: 4px 12px; display: flex; align-items: center; gap: 12px; }
 .sp { display: flex; align-items: baseline; gap: 5px; flex: none; width: 92px; justify-content: flex-end; } .sp small { font-size: 15px; white-space: nowrap; } #speed { font-size: 44px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
 .st { display: grid; font-size: 17px; line-height: 1.1; } #gear { font-weight: 600; } #now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#hud button { height: 56px; padding: 4px 9px; display: grid; align-content: center; gap: 4px; font-size: 15px; } #hud button b { color: var(--lamp); font: 600 20px/1 var(--dots); }
+#hud button { height: 56px; padding: 4px 9px; display: grid; align-content: center; gap: 4px; font-size: 15px; } #hud button b { color: var(--lamp); font: 600 20px/1 var(--dots); } #bEsp[aria-pressed=false] { color: #1a0d02; background: var(--lamp); } #bEsp[aria-pressed=false] b { color: inherit; }
 .mini .cap, .mini .val { display: none; } .mini .dial { --d: 58px; }
 /* мапа: круглий дисплей у тому ж пластику, що й магнітола */
 #mapBox { position: fixed; left: 16px; bottom: 14px; display: none; padding: 9px; border-radius: 50%; background: linear-gradient(#3a3c40, var(--plate2)); box-shadow: 0 0 0 1px #08080a, inset 0 1px 0 #6a6d72, 0 8px 22px #0008; } .playing #mapBox:not([hidden]) { display: block; }

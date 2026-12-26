@@ -99,7 +99,7 @@ function barkMat(map, normalMap, v = 1) {
   m.customProgramCacheKey = () => 'bark'; return m;
 }
 export async function makeTrees(renderer, q) {
-  const an = q.msaa ? 8 : 2, n = q.tex * 2, img = (k, o) => loadImage(`textures/${k}.webp`, { size: n, aniso: an, ...o });
+  const an = q.an ?? (q.msaa ? 8 : 2), n = q.tex * 2, img = (k, o) => loadImage(`textures/${k}.webp`, { size: n, aniso: an, ...o });
   const [bo, bi, bu, gr, b0, b0n, b1c, b1n] = await Promise.all([loadCut('bough', n * 2, n * 2, an), loadCut('birch', n, n, an), loadCut('bush', n, n, an), loadCut('grass', n / 2, n / 2, an), img('bark-0', { srgb: true }), img('bark-0-n', { normal: true }), img('bark-1', { srgb: true }), img('bark-1-n', { normal: true })]);
   const br = foliage(bo), tw = foliage(bi), bushM = foliage(bu), grassM = foliage(gr);
   const b1 = barkMat(b0, b0n), b2 = barkMat(b1c, b1n);

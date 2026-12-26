@@ -2,6 +2,7 @@
 // Той самий візерунок бачать дорога, сніжинки, туман і світловідбивачі.
 import * as THREE from 'three';
 import { smooth } from './noise.js';
+import { PHONE } from './phone.js';
 
 // Кожна лампа коштує часу на кожному пікселі, тож рахуємо лише ті, що справді дістають:
 // салон не бачить власних фар (перші дві), а світ не бачить лампочок у салоні (після четвертої), а стіни міста (WALL) рахують ліхтарі самі, у walls.js
@@ -14,6 +15,8 @@ import { smooth } from './noise.js';
     #if UNROLLED_LOOP_INDEX < 2
     { float hNL = saturate( dot( geometryNormal, directLight.direction ) ); directLight.color /= 1.0 + smoothstep( 0.12, 0.45, hNL ) * hNL * directLight.color.r / HEAD_SOFT; }
     #endif$2`).replace('IncidentLight directLight;', 'IncidentLight directLight;\n#define HEAD_SOFT 6.5');
+  // Телефон: дві фари рахуємо як одну подвійну (друга, з номером 1, випадає), а світло, що до точки не дістає, не рахуємо зовсім
+  if (PHONE) C[k] = C[k].replace('HEAD_SOFT 6.5', 'HEAD_SOFT 13.0').replace("#if ! defined( CAR ) || UNROLLED_LOOP_INDEX > 1", "#if ! defined( CAR ) && UNROLLED_LOOP_INDEX != 1 || UNROLLED_LOOP_INDEX > 1").replace(/\n(\t*)(RE_Direct\([^;]+;)/g, '\n$1if ( directLight.color.r + directLight.color.g + directLight.color.b > 0.0 ) { $2 }');
 }
 export const CONE = 0.66;
 const N = 256;
@@ -51,9 +54,9 @@ vec3 headOne(vec3 p, float soft, float cap){
   vec2 uv = q.xy / q.w; if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
   vec3 d = p - uHeadP; return uHeadC * 0.5 * min(textureLod(uCookie, uv, 0.0).r, cap) / (dot(d, d) + soft);
 }
-vec3 headlight(vec3 p){ return headOne(p - uHeadS, 0.6, 9.0) + headOne(p + uHeadS, 0.6, 9.0); }
+${PHONE ? 'vec3 headlight(vec3 p){ return 2.0 * headOne(p, 0.6, 9.0); }' : 'vec3 headlight(vec3 p){ return headOne(p - uHeadS, 0.6, 9.0) + headOne(p + uHeadS, 0.6, 9.0); }'}
 // Світло в повітрі: м'якше біля самої фари й без сліпучої середини, щоб крізь нього було видно дорогу
-vec3 headAir(vec3 p){ return headOne(p - uHeadS, 6.0, 0.085) + headOne(p + uHeadS, 6.0, 0.085); }
+${PHONE ? 'vec3 headAir(vec3 p){ return 2.0 * headOne(p, 6.0, 0.085); }' : 'vec3 headAir(vec3 p){ return headOne(p - uHeadS, 6.0, 0.085) + headOne(p + uHeadS, 6.0, 0.085); }'}
 // Світло, розсіяне снігом і повітрям навколо пучка: підсвічує сніжинки над межею фар
 float halo(vec3 p){ vec4 q = uHeadM * vec4(p, 1.0); if (q.w < 0.05) return 0.0; vec2 a = q.xy / q.w * 2.0 - 1.0; a.y -= 0.1; return exp(-a.x * a.x * 2.6 - a.y * a.y * 3.6); }`;
 const STEP = 0.066, LEVELS = [-4, 5]; // один крок коректора ≈ 0.38°
@@ -67,10 +70,10 @@ export class Headlights {
       l.position.set(x, 0.64, 2.16); l.target.position.set(x, 0.64, 12); this.x = x;
       scene.add(l, l.target); return l;
     });
-    HEAD.uCookie.value = this.maps[0];
+    HEAD.uCookie.value = this.maps[0]; if (PHONE) this.lamps[1].castShadow = false;
   }
   attach(group) { for (const l of this.lamps) group.add(l, l.target); }
-  place([x, y, z]) { this.pos = [x, y, z]; this.lamps.forEach((l, i) => { const s = i ? -x : x; l.position.set(s, y, z); l.target.position.set(s, y, z + 10); }); }
+  place([x, y, z]) { this.pos = [x, y, z]; this.lamps.forEach((l, i) => { const s = PHONE ? 0 : i ? -x : x; l.position.set(s, y, z); l.target.position.set(s, y, z + 10); }); }
   pickMap() { const m = this.maps[(this.isHigh ? 1 : 0) + (this.fog ? 2 : 0)]; for (const l of this.lamps) l.map = m; HEAD.uCookie.value = m; }
   toggleHigh() { this.isHigh = !this.isHigh; this.pickMap(); }
   toggleFog() { this.fog = !this.fog; this.pickMap(); }
@@ -80,7 +83,7 @@ export class Headlights {
     for (const l of this.lamps) l.target.updateMatrixWorld();
     const I = this.on ? 15000 * (1 + 0.012 * Math.sin(t * 31)) : 0;
     const l = this.lamps[0], m = this.lamps[1];
-    for (const k of this.lamps) k.intensity = I;
+    for (const k of this.lamps) k.intensity = PHONE ? 2 * I : I;
     const p = HEAD.uHeadP.value.setFromMatrixPosition(l.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)).multiplyScalar(0.5);
     HEAD.uHeadS.value.setFromMatrixPosition(l.matrixWorld).sub(p);
     const tg = new THREE.Vector3().setFromMatrixPosition(l.target.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.target.matrixWorld)).multiplyScalar(0.5);

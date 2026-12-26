@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { HEAD, HEAD_GLSL } from './light.js';
 import { hash2 } from './noise.js';
+import { PHONE } from './phone.js';
 const VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const noise3 = () => { const n = 32, d = new Uint8Array(n ** 3); for (let i = 0; i < d.length; i++) d[i] = hash2(i, 7) * 255; const t = new THREE.Data3DTexture(d, n, n, n); t.format = THREE.RedFormat; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t; };
 export const FLARES = 10, HALOS = 6; // скільки найближчих ліхтарів світять у сніговому повітрі
@@ -29,11 +30,14 @@ export class Post {
         gl_FragColor = vec4(s, 1.0); }`.replace(/STEPS/g, q.vol).replace(/HALOS/g, HALOS), { tDepth: { value: null }, uInv: { value: new THREE.Matrix4() }, uCam: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3() }, uT: { value: 0 }, uNear: { value: 0.05 }, uFar: { value: 600 }, uDens: { value: 0.0016 }, uAir: { value: 0.02 }, uLampP: { value: Array.from({ length: HALOS }, () => new THREE.Vector4()) }, uLampC: { value: Array.from({ length: HALOS }, () => new THREE.Vector3()) }, tN: { value: noise3() }, ...HEAD });
     this.down = mat(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; uniform float uFirst; void main(){ vec3 c = vec3(0.0); 
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 s = min(texture2D(t, vUv + vec2(x, y) * px * 1.33).rgb, vec3(40.0)); if (uFirst > 0.5) s /= 1.0 + 0.04 * max(s.r, max(s.g, s.b)); c += s * (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0); } gl_FragColor = vec4(c / 16.0, 1.0); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
+    // Телефон: ті самі 3×3 точки чотирма зчитуваннями замість дев'яти, решту додає сам фільтр текстури
+    if (PHONE) this.down = mat(`varying vec2 vUv; uniform sampler2D t; uniform vec2 px; uniform float uFirst; void main(){ vec3 c = vec3(0.0);
+      for (int k = 0; k < 4; k++) { vec3 s = min(texture2D(t, vUv + (vec2(float(k & 1), float(k >> 1)) - 0.5) * px * 1.8).rgb, vec3(40.0)); if (uFirst > 0.5) s /= 1.0 + 0.04 * max(s.r, max(s.g, s.b)); c += s; } gl_FragColor = vec4(c * 0.25, 1.0); }`, { t: { value: null }, px: { value: new THREE.Vector2() }, uFirst: { value: 0 } });
     this.up = mat(`varying vec2 vUv; uniform sampler2D t, tB; uniform vec2 px; void main(){ vec3 c = vec3(0.0);
       for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += texture2D(t, vUv + vec2(x, y) * px).rgb * (x == 0 ? 2.0 : 1.0) * (y == 0 ? 2.0 : 1.0); gl_FragColor = vec4(mix(texture2D(tB, vUv).rgb, c / 16.0, 0.62), 1.0); }`, { t: { value: null }, tB: { value: null }, px: { value: new THREE.Vector2() } });
     this.fin = mat(`varying vec2 vUv; uniform sampler2D t, tV, tB, tD; uniform float uT, uExp, uShut; uniform vec2 uRes; uniform mat4 uInv, uPrev, uCar; uniform vec3 uHalf, uFlC[FLARES]; uniform vec2 uAsp; varying vec4 vF[FLARES];
       // Ліхтар і зустрічні фари на об'єктиві: довга тонка смужка, промінці й м'який ореол. Видно лише те, чого не затулили
-      vec3 flares(vec2 uv){ vec3 s = vec3(0.0); for (int i = 0; i < FLARES; i++) { vec4 f = vF[i]; if (f.w <= 0.0) continue; vec2 d = (uv - f.xy) * uAsp; float r = length(d), a = atan(d.y, d.x);
+      vec3 flares(vec2 uv){ vec3 s = vec3(0.0); for (int i = 0; i < FLARES; i++) { vec4 f = vF[i]; if (f.w <= 0.0) continue; vec2 d = (uv - f.xy) * uAsp; float r = length(d)${PHONE ? '; if (abs(d.y) > 0.012 && r > 0.30) continue; if (r > 0.30) { s += uFlC[i] * f.w * exp(-abs(d.y) * 420.0) * exp(-abs(d.x) * 5.5) * 0.55 * vec3(0.95, 0.97, 1.0); continue; } float a' : ', a'} = atan(d.y, d.x);
           float line = exp(-abs(d.y) * 420.0) * exp(-abs(d.x) * 5.5) * 0.55, star = (pow(abs(cos(a * 3.0 + 0.52)), 60.0) + 0.6 * pow(abs(cos(a * 4.0)), 90.0)) * exp(-r * 30.0 / f.z) * 0.5, core = 0.5 * exp(-r * r * 9000.0 / (f.z * f.z)) + 0.05 * exp(-r * 13.0);
           s += uFlC[i] * f.w * (line * vec3(0.95, 0.97, 1.0) + star + core); } return s; }
       vec3 aces(vec3 v){ v = mat3(0.59719,0.076,0.0284,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777) * v; vec3 a = v*(v+0.0245786)-0.000090537, b = v*(0.983729*v+0.432951)+0.238081; return clamp(mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602) * (a/b), 0.0, 1.0); }
@@ -41,7 +45,10 @@ export class Post {
       void main(){ vec2 c = vUv - 0.5; float r2 = dot(c, c); vec2 o = c * r2 * 0.006;
         float raw = texture2D(tD, vUv).r, dz = 0.05 * 600.0 / (600.0 - raw * 599.95); // туман рахується в половинній роздільності: не даємо йому лізти на деталі салону
         vec3 col = vec3(texture2D(t, vUv + o).r, texture2D(t, vUv).g, texture2D(t, vUv - o).b);
-        vec4 w = uInv * vec4(vec3(vUv, raw) * 2.0 - 1.0, 1.0); w /= w.w; vec3 lq = (uCar * w).xyz;
+${PHONE ? `
+        // Легке різкішання: повертає чіткість, коли картинка менша за екран. Не виходить за межі сусідніх кольорів, тож ореолів немає
+        { vec2 e = 1.0 / vec2(textureSize(t, 0)); vec3 n = texture2D(t, vUv + vec2(0.0, e.y)).rgb, s = texture2D(t, vUv - vec2(0.0, e.y)).rgb, a = texture2D(t, vUv - vec2(e.x, 0.0)).rgb, b = texture2D(t, vUv + vec2(e.x, 0.0)).rgb, lo = min(col, min(min(n, s), min(a, b))), hi = max(col, max(max(n, s), max(a, b))); col = clamp(col + (4.0 * col - n - s - a - b) * 0.16, lo, hi); }
+` : ''}        vec4 w = uInv * vec4(vec3(vUv, raw) * 2.0 - 1.0, 1.0); w /= w.w; vec3 lq = (uCar * w).xyz;
         #if BLUR > 0
         // Змаз від руху: дерева й сніг біля вікон пливуть, а салон і сама машина лишаються чіткими
         vec3 lc = abs(lq) - uHalf;

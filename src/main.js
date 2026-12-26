@@ -13,7 +13,7 @@ import { makeTrees } from './trees.js';
 import { Headlights } from './light.js';
 import { Snowfall, Spray, makeSky } from './fx.js';
 import { Post } from './post.js';
-import { Car, MODELS, COLORS } from './car.js';
+import { Car, MODELS, COLORS, loadCabin } from './car.js';
 import { Sound } from './audio.js';
 import { Radio } from './radio.js';
 import { Traffic } from './traffic.js';
@@ -47,7 +47,7 @@ async function boot() {
   const scene = new THREE.Scene(), fog = new THREE.FogExp2(new THREE.Color(0.0145, 0.0188, 0.0275), 0.0075); scene.fog = fog;
   const cam = new THREE.PerspectiveCamera(62, 1, 0.05, 600); cam.layers.enable(1); scene.add(cam);
   await say('Ростимо ялинки…'); const trees = await makeTrees(renderer, Q);
-  await say('Муруємо стіни…'); await Promise.all([loadWalls(Q.tex * 2, Q.msaa ? 8 : 2), loadProps(Q.tex, Q.msaa ? 8 : 2)]);
+  await say('Муруємо стіни…'); await Promise.all([loadWalls(Q.tex * 2, Q.msaa ? 8 : 2), loadProps(Q.tex, Q.msaa ? 8 : 2), loadCabin(Q.tex)]);
   await say('Насипаємо сніг…'); await loadGround(Q); const world = new World(scene, trees, Q);
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.62, 0.78, 1), new THREE.Color(0.5, 0.55, 0.62), 0.11), moon = new THREE.DirectionalLight(new THREE.Color(0.6, 0.75, 1), 0.13); moon.position.set(-0.55, 0.6, 0.62); scene.add(hemi, moon);
   const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });

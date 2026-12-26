@@ -1,7 +1,7 @@
 // Дрібні речі вздовж доріг: паркани, дачі, стовпи, відбійники, щити. Дошки, метал, бетон і сніг на них із фотосканів (textures/prop-*.webp, tools/bake-walls.py).
 // Усе малює один матеріал: який шар і де його метри, записано у вершинах, тож різне дерево й метал лишаються одним викликом малювання.
 import * as THREE from 'three';
-import { loadLayers, flat } from './layers.js';
+import { loadLayers, flat, BUMP } from './layers.js';
 import { noise } from './walls.js';
 import { noise2 } from './noise.js';
 
@@ -59,16 +59,16 @@ export function propMaterial({ side = THREE.FrontSide, glow = false } = {}) {
       vPw = (modelMatrix * w).xyz; vPn = mat3(modelMatrix) * n; vMe = met + (kind > 3.5 && kind < 4.5 || kind > 0.5 && kind < 1.5 ? vec2(0.0) : fract(o.xz * 0.37)); vKd = kind; }`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */`#include <common>
       precision highp sampler2DArray; uniform sampler2DArray tP, tPn; uniform sampler2D tNz; varying vec2 vMe; flat varying float vKd; varying vec3 vPw, vPn; vec2 gT = vec2(0.0); float gS = 0.0;`)
-      .replace('void main() {', /* glsl */`vec3 bent(vec3 n, vec2 t, vec2 uv){ vec3 p = -vViewPosition, q0 = dFdx(p), q1 = dFdy(p); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, n), b = cross(n, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float k = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (t.x * k) + B * (t.y * k) + n * sqrt(max(0.05, 1.0 - dot(t, t)))); }
+      .replace('void main() {', `${BUMP}
 void main() {`)
       .replace('#include <color_fragment>', /* glsl */`
       vec3 c = vColor.rgb; vec4 nz = texture2D(tNz, vec2(vPw.x + vPw.z, vPw.y * 0.35 + vPw.z * 0.6) * 0.21), nf = texture2D(tNz, vec2(vPw.x - vPw.z, vPw.y + vPw.z * 0.7) * 0.83);
       if (vKd > -0.5) { vec3 nh = texture(tPn, vec3(vMe, vKd)).rgb; c *= texture(tP, vec3(vMe, vKd)).rgb; gT = nh.xy * 2.0 - 1.0; c *= vKd < 0.5 ? 1.0 : (0.74 + 0.42 * nz.r) * (0.80 + 0.20 * smoothstep(0.1, 0.5, nh.z)); }
       if (vKd < -0.5 || vKd > 0.5) { // сніг лягає на все, що дивиться вгору, і прилипає до стін
-        float up = normalize(vPn).y; gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.34 * step(-0.3, up)); c = mix(c, vec3(0.70, 0.76, 0.84), gS); gT *= 1.0 - gS * 0.8; }
+        float up = normalize(vPn).y; gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up)); c = mix(c, vec3(0.70, 0.76, 0.84), gS); gT *= 1.0 - gS * 0.8; }
       diffuseColor.rgb = c;`)
-      .replace('#include <normal_fragment_maps>', 'vec3 flatN = normal; if (vKd > -0.5) normal = bent(normal, gT, vMe);');
-    if (glow) s.fragmentShader = s.fragmentShader.replace('gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.34 * step(-0.3, up));', '')
+      .replace('#include <normal_fragment_maps>', 'vec3 flatN = normal; if (vKd > -0.5) normal = bumped(normal, gT, vMe);');
+    if (glow) s.fragmentShader = s.fragmentShader.replace('gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up));', '')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.5, 0.33) * clamp(1.0 + 1.5 * (inverseTransformDirection(normal, viewMatrix).y - inverseTransformDirection(flatN, viewMatrix).y), 0.4, 1.7);');
   };
   return m;

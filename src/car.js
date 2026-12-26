@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GRIME_GLSL } from './grime.js';
+import { GRIME_GLSL, soilNoise } from './grime.js';
+import { loadImage, BUMP } from './layers.js';
 import { fitJeep } from './jeep.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
@@ -105,6 +106,8 @@ const GLASS_FS = `varying vec2 g; varying vec3 vN; uniform vec2 uHit; uniform fl
     float film = s < 50.0 ? exp(-s * 3.0) * (0.5 + 0.5 * sin(rr * 420.0)) * 0.05 : 0.0;
     gl_FragColor = vec4(uLit * (0.65 + 0.5 * f), clamp(a * 0.9 + film, 0.0, 0.95)); }`;
 
+const GRAIN = [0, 1].map(() => ({ value: null }));
+export async function loadCabin(size = 512) { await Promise.all(GRAIN.map(async (g, i) => { g.value = await loadImage(`textures/cabin-${i}.webp`, { size }); })); }
 export class Car {
   constructor(renderer, mirrorSize) {
     this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); // root — центр мас, body — рівень землі
@@ -176,13 +179,23 @@ export class Car {
     if (n === 'detail_glass_red' || n === 'lights_glass' || n === 'lens_red') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
     if (n === 'reverse_light_lod0') { m.emissive.setRGB(1, 0.9, 0.75); m.emissiveIntensity = 0; this.mRev = m; }
     if (/chrome|metal/.test(n)) m.envMapIntensity = 0.55; if (/cloth|headliner|mottled|leather|plastic|rubber|solid/.test(n)) m.envMapIntensity = 0.45;
+    const g = /cloth|headliner|floor|belt/.test(n) ? [1, 0.20, 0.9] : /leather/.test(n) ? [0, 0.34, 1.0] : /plastic(?!2)|mottled|console|^dash|^interior$|^solid$|^trim_(tex|box|cap|misc)/.test(n) ? [0, 0.15, 0.55] : null; if (g) this.grain(m, ...g);
     return this.mats[n] = m;
+  }
+  // Зерно шкіри, пластику й тканини з фотосканів: size — сторона плитки в метрах, k — глибина
+  grain(m, kind, size, k) {
+    const U = { tGrain: GRAIN[kind], tSoil: soilNoise() }, was = m.onBeforeCompile; m.customProgramCacheKey = () => ['grain', size, k, was.toString().length].join();
+    m.onBeforeCompile = (s) => { was.call(m, s); Object.assign(s.uniforms, U);
+      if (!s.vertexShader.includes('vMp')) { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform sampler2D tSoil;'); }
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tGrain; vec3 gg; vec2 gu;').replace('void main() {', BUMP + '\nvoid main() {')
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n { vec3 f = abs(vMn); gu = (f.y > f.x && f.y > f.z ? vMp.xz : f.x > f.z ? vMp.zy : vMp.xy) / ${size.toFixed(3)}; gg = texture2D(tGrain, gu).rgb; float worn = texture2D(tSoil, gu * ${(size * 1.7).toFixed(3)}).r; diffuseColor.rgb *= mix(1.0, gg.b * 2.0, ${(0.8 * k).toFixed(2)}) * (0.88 + 0.24 * worn); roughnessFactor = clamp(roughnessFactor * (0.80 + 0.40 * worn), 0.05, 1.0); }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n normal = bumped(normal, (gg.xy * 2.0 - 1.0) * ${k.toFixed(2)}, gu);`); };
   }
   // Налиплий сніг і сіра каша: формули в grime.js. На колесах лише бруд, бо сніг із них злітає
   soil(m, wheel) {
-    const U = this.soilU; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform vec2 uSoil; uniform vec4 uCab; vec2 gr;' + GRIME_GLSL).replace('#include <color_fragment>', `#include <color_fragment>\n gr = ${wheel ? 'vec2(0.0, uSoil.y * (0.35 + 0.5 * gn(vMp * 14.0)))' : 'grime(vMp, normalize(vMn), uSoil.x, uSoil.y)'}; if (abs(vMp.x) < uCab.x && vMp.y < uCab.y && vMp.z < uCab.z && vMp.z > uCab.w) gr *= 0.0; diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.92, max(gr.x, gr.y));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - max(gr.x, gr.y);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1.0 - 0.6 * max(gr.x, gr.y);'); };
+    const U = this.soilU; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U, { tSoil: soilNoise() }); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform vec2 uSoil; uniform vec4 uCab; vec2 gr;').replace('void main() {', GRIME_GLSL + '\nvoid main() {').replace('#include <color_fragment>', `#include <color_fragment>\n gr = ${wheel ? 'vec2(0.0, uSoil.y * (0.35 + 0.9 * texture2D(tSoil, vMp.zy * 2.7).r * texture2D(tSoil, vMp.yz * 9.0).g))' : 'grime(vMp, normalize(vMn), uSoil.x, uSoil.y)'}; if (abs(vMp.x) < uCab.x && vMp.z > uCab.w && (vMp.y < uCab.y && vMp.z < uCab.z || vMp.y < uCab.y - 0.35 && vMp.z < uCab.z + 0.45)) { gr *= 0.0; snowH = 0.0; } diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = grimeBump(normal, snowH * 0.007);').replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.92, max(gr.x, gr.y));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - max(gr.x, gr.y);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1.0 - 0.6 * max(gr.x, gr.y);'); };
     m.customProgramCacheKey = () => 'soil' + wheel;
   }
   // Сніг нападає на стоянці й у замет, на ходу його здуває; бруд росте з кілометрами, найшвидше на мокрому асфальті

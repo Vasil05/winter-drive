@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { hash2, rng } from './noise.js';
 import { CITY_Z, AXIS, widen } from './base.js';
-import { loadLayers, flat } from './layers.js';
+import { loadLayers, flat, BUMP } from './layers.js';
 
 export const WALL = { silicate: 0, brick: 1, oldBrick: 2, plaster: 3, tile: 4, gravel: 5, concrete: 6, metal: 7, slate: 8, oldSilicate: 9, plain: -1 };
 const COUNT = 10, TILE = [2.0, 1.5, 1.8, 2.2, 2.0, 1.8, 2.0, 2.0, 1.8, 1.3]; // метрів у плитці кожного шару
@@ -69,8 +69,6 @@ const wire = (m, s, vh, vm, fh, map) => {
   s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + V_HEAD + vh).replace('#include <project_vertex>', '#include <project_vertex>\n' + V_MAIN + vm);
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + F_LIGHT + fh); for (const [a, b] of map) { if (!s.fragmentShader.includes(a)) console.warn('walls.js: немає ' + a); s.fragmentShader = s.fragmentShader.replace(a, b); }
 };
-const FRAME = /* glsl */`
-vec3 bumped(vec3 n, vec2 t, vec2 uv){ vec3 p = -vViewPosition, q0 = dFdx(p), q1 = dFdy(p); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, n), b = cross(n, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float k = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (t.x * k) + B * (t.y * k) + n * sqrt(max(0.05, 1.0 - dot(t, t)))); }`;
 
 export function wallMaterial(flood = false) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true }); m.defines = { WALL: '' }; if (flood) m.defines.FLOOD = '';
@@ -80,7 +78,7 @@ export function wallMaterial(flood = false) {
     precision highp sampler2DArray; uniform sampler2DArray tA, tN; varying vec2 vM; flat varying vec4 vMat; vec2 gN = vec2(0.0); float gSnow = 0.0;
     const float TL[10] = float[10](${TILE.map((v) => v.toFixed(2)).join(', ')});
     float hs(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`, [
-    ['void main() {', FRAME + '\nvoid main() {'],
+    ['void main() {', BUMP + '\nvoid main() {'],
     ['#include <color_fragment>', /* glsl */`
     vec3 tint = vColor.rgb; int L = int(floor(vMat.x + 0.5));
     if (L < 0) diffuseColor.rgb *= tint; else {

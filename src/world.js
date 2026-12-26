@@ -9,6 +9,7 @@ import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
 import { groundMaterial } from './ground.js';
+import { pane } from './walls.js';
 import { PROP, SNOW, block, paint, propMaterial } from './props.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
@@ -51,7 +52,7 @@ const box = (w, h, d, x, y, z, c = 0xffffff, rz = 0, kind) => block(w, h, d, x, 
 
 function house(seed) {
   const r = rng(seed), w = 5.5 + r() * 3, d = 6 + r() * 4, h = 2.7 + r() * 0.7, rise = w * (0.36 + r() * 0.16);
-  const [color, skin] = [[0x6b4a2f, PROP.planks], [0x56664d, PROP.siding], [0x7a6a52, PROP.planks], [0x465a6b, PROP.siding], [0x7d4634, PROP.siding]][seed % 5], TRIM = 0xb9bcb6, wall = [], snow = [], lit = [], dark = [], add = (w, h, d, x, y, z, c, k, rz) => wall.push(box(w, h, d, x, y, z, c, rz, k)); r();
+  const [color, skin] = [[0x7f6a55, PROP.planks], [0x64785c, PROP.siding], [0x8c8274, PROP.planks], [0x587084, PROP.siding], [0x9a8a58, PROP.siding]][seed % 5], TRIM = 0xb9bcb6, wall = [], snow = [], panes = [], r2 = rng(seed + 50), add = (w, h, d, x, y, z, c, k, rz) => wall.push(box(w, h, d, x, y, z, c, rz, k)); r();
   for (const e of [-1, 1]) { add(w, h, 0.12, 0, h / 2, e * d / 2, color, skin); add(0.12, h, d, e * w / 2, h / 2, 0, color, skin); for (const q of [-1, 1]) add(0.17, h, 0.17, e * w / 2, h / 2, q * d / 2, TRIM, PROP.siding); }
   const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, rise)]);
   for (const s of [-1, 1]) wall.push(paint(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).translate(0, h, s * d / 2 - 0.05), color, PROP.planks));
@@ -66,13 +67,12 @@ function house(seed) {
     g.rotateZ(-s * a); g.translate(cx + s * Math.sin(a) * 0.19, cy + Math.cos(a) * 0.2, 0); g.computeVertexNormals(); snow.push(paint(g, SNOW));
   }
   add(0.55, 1.5, 0.55, w * 0.2, h + rise * 0.75 + 0.35, d * 0.15, 0x74483a, PROP.brick); snow.push(box(0.66, 0.16, 0.66, w * 0.2, h + rise * 0.75 + 1.17, d * 0.15, SNOW));
-  const win = (x, y, z, ry, on) => { const g = new THREE.PlaneGeometry(0.95, 1.2).toNonIndexed(); g.rotateY(ry); g.translate(x, y, z); (on ? lit : dark).push(g); const side = ry % Math.PI !== 0; for (const [a, b, p, q] of [[1.13, 0.09, 0, 0.64], [1.13, 0.09, 0, -0.64], [0.09, 1.28, 0.52, 0], [0.09, 1.28, -0.52, 0]]) add(side ? 0.06 : a, b, side ? a : 0.06, x + (side ? 0 : p), y + q, z + (side ? p : 0), TRIM, PROP.siding); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
+  const win = (x, y, z, ry, on) => { panes.push(pane('double', 0, 0, r2, { w: 0.95, h: 1.2, lit: on, I: 1.0 + r2() * 0.5 }).rotateY(ry).translate(x, y, z)); const side = ry % Math.PI !== 0; for (const [a, b, p, q] of [[1.13, 0.09, 0, 0.64], [1.13, 0.09, 0, -0.64], [0.09, 1.28, 0.52, 0], [0.09, 1.28, -0.52, 0]]) add(side ? 0.06 : a, b, side ? a : 0.06, x + (side ? 0 : p), y + q, z + (side ? p : 0), TRIM, PROP.siding); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
   for (const s of [-1, 1]) { for (const k of [-0.25, 0.25]) win(s * (w / 2 + 0.07), h * 0.55, d * k, s * Math.PI / 2, r() < 0.62); win(-w * 0.2, h * 0.55, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.5); if (r() < 0.6) win(0, h + rise * 0.32, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.4); }
   add(0.95, 2.05, 0.08, w * 0.24, 1.2, d / 2 + 0.07, 0x5a3a26, PROP.planks); snow.push(box(1.8, 0.2, 1.3, w * 0.24, 2.62, d / 2 + 0.6, SNOW)); add(1.7, 0.08, 1.2, w * 0.24, 2.48, d / 2 + 0.6, 0x4a4038, PROP.wood);
   for (const s of [-0.75, 0.75]) add(0.09, 2.4, 0.09, w * 0.24 + s, 1.25, d / 2 + 1.1, 0x6b5a48, PROP.wood);
-  return { w, d, wall: mergeGeometries([...wall, ...snow]), lit: lit.length ? mergeGeometries(lit.map(strip)) : null, dark: dark.length ? mergeGeometries(dark.map(strip)) : null };
+  return { w, d, wall: mergeGeometries([...wall, ...snow]), panes: mergeGeometries(panes) };
 }
-const strip = (g) => { if (g.index) g = g.toNonIndexed(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; };
 
 const norm = (t, n, k, out, m) => { // нормаль вершини сітки за сусідами вздовж і впоперек
   const { X, Y, Z, nu } = t, a = n - (k ? 1 : 0), b = n + (k < nu - 1 ? 1 : 0), e = t.off && (k <= t.k0 || k >= t.k1) ? t.step : 1, c = Math.max(k, n - e * nu), d = Math.min(X.length - nu + k, n + e * nu), ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z[b] - Z[a], vx = X[d] - X[c], vy = Y[d] - Y[c], vz = Z[d] - Z[c]; let x = vy * uz - vz * uy, y = vz * ux - vx * uz, z = vx * uy - vy * ux; const l = (y < 0 ? -1 : 1) / (Math.hypot(x, y, z) || 1); out[m] = x * l; out[m + 1] = y * l || 1; out[m + 2] = z * l; };
@@ -82,7 +82,6 @@ export class World {
     this.snow = groundMaterial();
     const lam = (o) => new THREE.MeshLambertMaterial(o);
     this.mPlain = propMaterial();
-    const wt = T.windowTex(); this.mLit = new THREE.MeshBasicMaterial({ map: wt, color: new THREE.Color(1.25, 1.05, 0.8), fog: true }); this.mDark = new THREE.MeshStandardMaterial({ map: wt, color: 0x0b0f16, roughness: 0.15 });
     this.houses = [1, 2, 3, 4, 5].map(house);
     // Паркан
     const f = []; for (let i = 0; i < 12; i++) { const hh = 1.15 + (i * 7 % 5) * 0.02; f.push(box(0.105, hh, 0.025, 0, hh / 2, -1.1 + i * 0.2, 0x7d6b55)); }
@@ -250,7 +249,7 @@ export class World {
     for (const s of [-1, 1]) for (const oz of [10, 30]) {
       if (r() < 0.12 || village(z0 + oz) < 0.6) continue;
       const h = this.houses[Math.floor(r() * 5)], z = z0 + oz + (r() - 0.5) * 4, u = s * (17 + r() * 5), x = toWorldX(u, z); if (taken(x, z, null, z, h.d / 2 + 1.6)) continue; const ry = yaw(z) + [0, Math.PI / 2, Math.PI, -Math.PI / 2][Math.floor(r() * 4)] + (r() - 0.5) * 0.2, y = height(x, z) - 0.05;
-      mesh(h.wall, this.mPlain, x, y, z, ry); if (h.lit) mesh(h.lit, this.mLit, x, y, z, ry, false); if (h.dark) mesh(h.dark, this.mDark, x, y, z, ry, false);
+      mesh(h.wall, this.mPlain, x, y, z, ry); mesh(h.panes, this.town.win, x, y, z, ry, false);
       for (let q = -1; q <= 1; q += 0.25) for (const [px, pzz] of [[q * h.w / 2, h.d / 2], [q * h.w / 2, -h.d / 2], [h.w / 2, q * h.d / 2], [-h.w / 2, q * h.d / 2]]) c.obs.push([x + Math.cos(ry) * px + Math.sin(ry) * pzz, z - Math.sin(ry) * px + Math.cos(ry) * pzz, 0.6]);
     }
   }

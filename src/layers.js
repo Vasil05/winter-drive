@@ -1,6 +1,10 @@
 // Стоси картинок для шейдерів: кожен шар — свій матеріал (textures/*.webp роблять tools/bake-*.py з фотосканів Poly Haven, CC0).
 import * as THREE from 'three';
 
+// Рельєф із карти: t — нахил у метрах поверхні uv, осі рахуємо з похідних, тож дотичних у геометрії не треба
+export const BUMP = /* glsl */`
+vec3 bumped(vec3 n, vec2 t, vec2 uv){ vec3 p = -vViewPosition, q0 = dFdx(p), q1 = dFdy(p); vec2 s0 = dFdx(uv), s1 = dFdy(uv); vec3 a = cross(q1, n), b = cross(n, q0); vec3 T = a * s0.x + b * s1.x, B = a * s0.y + b * s1.y; float d = max(dot(T, T), dot(B, B)); float k = d == 0.0 ? 0.0 : inversesqrt(d); return normalize(T * (t.x * k) + B * (t.y * k) + n * sqrt(max(0.05, 1.0 - dot(t, t)))); }`;
+
 export const array = (data, n, layers, srgb) => { const t = new THREE.DataArrayTexture(data, n, n, layers); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
 export const flat = (a, layers) => { const d = new Uint8Array(4 * layers); for (let i = 0; i < layers; i++) d.set(a(i), i * 4); return array(d, 1, layers, false); };
 const bitmap = async (url, o) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none', imageOrientation: 'flipY', ...o }); };

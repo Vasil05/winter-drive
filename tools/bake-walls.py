@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Стіни й дрібні речі з фотосканів Poly Haven (CC0).
-Запуск: python3 tools/bake-walls.py [wall|prop] [номери]
+Запуск: python3 tools/bake-walls.py [wall|prop|cabin] [номери]
 textures/wall-N(.webp, -n.webp): цегла, тиньк, плитка, крихта, бетон, метал, шифер (src/walls.js, розміри плиток у TILE)
+textures/cabin-N.webp: зерно шкіри й тканини в салоні, RG нахил, B яскравість (src/car.js)
 textures/prop-N(.webp, -n.webp): сніг, дошки, дерево, бетон, метал для парканів, дач, стовпів і відбійників (src/props.js)
 Середній колір кожного шару сталий (MEAN у src/walls.js і src/props.js): фарбу з гри ділимо на нього."""
 import sys
@@ -110,8 +111,19 @@ PROP = [
 ]
 
 
+CABIN = [('fabric_leather_02', 1.0), ('rough_linen', 1.0)]
+
+
 def run(a):
     kind, i = a
+    if kind == 'cabin':
+        name, k = CABIN[i]
+        l = lum(even(scan(name, 'Diffuse', '1k'), 1, 0.05, 0.9))
+        s = slopes(name, k, res='1k')
+        s = s / np.sqrt(1 + (s ** 2).sum(-1, keepdims=True))
+        c = np.concatenate([s * 0.5 + 0.5, np.clip(l / l.mean() * 0.5, 0, 1)[..., None]], -1).reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3))
+        Image.fromarray((np.clip(c, 0, 1) * 255 + 0.5).astype(np.uint8)).save(f'{OUT}/cabin-{i}.webp', quality=88, method=6)
+        return
     c, s, h = (WALL if kind == 'wall' else PROP)[i]()
     if kind == 'prop':  # цей набір удвічі дрібніший: речі малі
         f = lambda x: x.reshape(N // 2, 2, N // 2, 2, *x.shape[2:]).mean((1, 3))
@@ -120,9 +132,10 @@ def run(a):
     print(kind, i, (c.reshape(-1, 3).mean(0) * 255).round(), 'нахил', np.abs(s).mean().round(3), flush=True)
 
 
+SETS = {'wall': WALL, 'prop': PROP, 'cabin': CABIN}
 if __name__ == '__main__':
     A = sys.argv[1:]
-    kinds = [a for a in A if a in ('wall', 'prop')] or ['wall', 'prop']
+    kinds = [a for a in A if a in SETS] or list(SETS)
     nums = [int(a) for a in A if a.isdigit()]
     with ProcessPoolExecutor(3) as ex:
-        list(ex.map(run, [(k, i) for k in kinds for i in (nums or range(len(WALL if k == 'wall' else PROP)))]))
+        list(ex.map(run, [(k, i) for k in kinds for i in (nums or range(len(SETS[k])))]))

@@ -1,8 +1,8 @@
-// Усе, що стоїть уздовж доріг із net.js: ліхтарі й розділювач траси, тунель, відбійники й знаки серпантину, ралійна траса, гаражі, ліс.
+// Усе, що стоїть уздовж доріг із net.js: ліхтарі й розділювач траси, тунель, відбійники й знаки серпантину, ралійна траса, ліс.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { height, village } from './road.js';
-import { railAt, at, field, paths, byName, TUNNELS, RALLY, GARAGES, ARMS, TJ, places, gapTo, nearestS } from './net.js';
+import { railAt, at, field, paths, byName, TUNNELS, RALLY, ARMS, TJ, places, gapTo, nearestS } from './net.js';
 import { taken } from './world.js';
 import { ctex, canvas } from './textures.js';
 import { noise2, hash2 } from './noise.js';
@@ -29,9 +29,6 @@ export class Along {
     this.flag = mergeGeometries([cyl(0.025, 0.03, 1.6, 0, 0.7, 0, 0xc9ccd0, 5), box(0.5, 0.3, 0.02, 0.26, 1.3, 0, 0xd8341f)]);
     this.arch = mergeGeometries([box(0.5, 5.2, 0.5, -5.7, 2.4, 0, 0xb0281e), box(0.5, 5.2, 0.5, 5.7, 2.4, 0, 0xb0281e), box(12, 1.3, 0.5, 0, 5.3, 0, 0x16181b), box(12.1, 0.16, 0.6, 0, 6.03, 0, SNOW)]);
     this.tent = mergeGeometries([box(4, 0.12, 3, 0, 2.5, 0, 0x27496b), box(4.2, 0.16, 3.2, 0, 2.62, 0, SNOW), ...[[-1.9, -1.4], [1.9, -1.4], [-1.9, 1.4], [1.9, 1.4]].map(([x, z]) => cyl(0.04, 0.04, 2.6, x, 1.2, z, 0xc9ccd0, 5)), box(3.2, 0.08, 0.8, 0, 0.9, 0.7, 0x6b4a2c), box(0.5, 0.5, 0.5, -1.2, 1.2, 0.7, 0x9a2a20)]);
-    // Гараж: цегляна коробка з відчиненими воротами
-    const B = 0x8a6a55, D = 0x3b4148; this.shed = mergeGeometries([box(0.3, 3.7, 8.2, -3.85, 1.65, 0, B), box(0.3, 3.7, 8.2, 3.85, 1.65, 0, B), box(8, 3.7, 0.3, 0, 1.65, -4.05, B), box(8, 0.9, 0.3, 0, 3.1, 4.05, B), box(8.6, 0.22, 8.9, 0, 3.6, 0, 0x2c2f33), box(8.7, 0.3, 9, 0, 3.84, 0, SNOW), box(7.4, 0.06, 8.1, 0, 0.02, 0, 0x55575a), box(0.5, 2.7, 0.3, -3.5, 1.3, 4.05, B), box(0.5, 2.7, 0.3, 3.5, 1.3, 4.05, B), box(1.7, 2.6, 0.08, -4.1, 1.35, 4.95, D), box(1.7, 2.6, 0.08, 4.1, 1.35, 4.95, D), box(0.75, 0.62, 7.9, -3.42, 0.2, 0, 0x6f6d68), box(0.75, 0.62, 7.9, 3.42, 0.2, 0, 0x6f6d68), box(3, 0.9, 0.6, -2.0, 0.45, -3.5, 0x51402c), box(1, 1.8, 0.5, 2.9, 0.9, -3.5, 0x7c2a22), ...[0, 1, 2].map((k) => paint(new THREE.TorusGeometry(0.3, 0.12, 6, 14).rotateX(Math.PI / 2).translate(1.5, 0.15 + k * 0.24, -3.3), 0x131416)), box(1.6, 0.9, 0.05, -2, 2, -3.85, 0x8b8f92)]);
-    this.shedLamp = mergeGeometries([new THREE.BoxGeometry(0.2, 0.06, 2.4).translate(-1.3, 3.42, -0.5), new THREE.BoxGeometry(0.2, 0.06, 2.4).translate(1.3, 3.42, -0.5)]); this.gShedSign = new THREE.PlaneGeometry(4.2, 0.8).translate(0, 3.15, 4.22);
   }
   lazy() { // щити потребують шрифтів і матеріалів світу, тож робимо їх при першій потребі
     if (this.S) return this.S; const W = this.W, hw = byName['Траса'], n = byName['Північна'], w = byName['Обʼїзна'], [ts, tw] = TJ, S = this.S = [], add = (p, s, side, lines, o = {}) => { const h = o.h ?? 0.36 * lines.length + 0.5, wd = o.w ?? 3.6, m = W.signMat(o.warn ? warn(lines) : blue(lines, o.bg)); S.push({ p, s, u: side * (p.hw[Math.round(s / p.ds)] + 2.6), back: side > 0, w: wd, h, m, y: (o.y ?? 2.1) + h / 2, geo: new THREE.PlaneGeometry(wd, h), legs: this.legs(wd, (o.y ?? 2.1) + h) }); }; // side -1 — праворуч за рухом до більших s
@@ -60,7 +57,7 @@ export class Along {
     if (!tun && (k === 'asphalt' || k === 'snowy' || k === 'pass')) for (const s of [s0 + p.cl * 0.25, s0 + p.cl * 0.75]) for (const e of [-1, 1]) { const u = e * (hw + 1.2), q = at(p, s, u); if (taken(q.x, q.z, p, s, 1.5)) continue; this.mesh(c, W.post, W.mPlain, s, u, -0.1, 0, true, true); this.mesh(c, W.reflector, e > 0 ? W.mReflW : W.mRefl, s, u, -0.1, 0, false, true); }
     if (!tun && (k === 'pass' || k === 'mud')) for (let s = Math.ceil(s0 / 9) * 9; s < s1; s += 9) { const K = p.K[Math.round(s / p.ds) % p.n], q = Math.abs(K); if (q < (k === 'pass' ? 1 / 42 : 1 / 34)) continue; const u = -Math.sign(K) * (hw + (k === 'pass' ? 1.75 : 2.4)), P = at(p, s, u); if (taken(P.x, P.z, p, s, 2)) continue; const m = this.mesh(c, k === 'pass' ? this.chev : this.tyres, this.mat, s, u, k === 'pass' ? 0.25 : -0.12, K > 0 ? Math.PI / 2 : -Math.PI / 2, true, k !== 'pass'); if (k === 'mud') for (const d of [-1, 0, 1]) c.obs.push([m.position.x + Math.sin(m.rotation.y + Math.PI / 2) * d, m.position.z + Math.cos(m.rotation.y + Math.PI / 2) * d, 0.42]); }
     for (const g of this.lazy()) if (g.p === p && g.s >= s0 && g.s < s1) { const m = this.mesh(c, g.legs, this.mat, g.s, g.u, 0, g.back ? 0 : Math.PI, true, true), b = this.mesh(c, g.geo, g.m, g.s, g.u, g.y, g.back ? 0 : Math.PI, false, true); const y = b.rotation.y; b.position.x += Math.sin(y) * 0.09; b.position.z += Math.cos(y) * 0.09; for (const d of [-1, 1]) c.obs.push([m.position.x + Math.cos(y) * d * g.w * 0.36, m.position.z - Math.sin(y) * d * g.w * 0.36, 0.1]); }
-    if (p === RALLY.p) this.rally(c); if (p.name.startsWith('до гаража') && c.i === p.nc - 1) this.garage(c, GARAGES[+(p.name.slice(10) || 1) - 1]);
+    if (p === RALLY.p) this.rally(c);
   }
   forest(c, r, k) {
     const p = c.p, W = this.W, L = {}, n = Math.round(W.q.trees * (k === 'highway' ? 0.4 : k === 'pass' ? 0.4 : k === 'mud' || k === 'link' ? 0.22 : 0.6)), from = p.hw[c.m] + (k === 'highway' ? 9 : k === 'mud' ? 6 : 4.4);
@@ -82,12 +79,6 @@ export class Along {
     const p = c.p, R = RALLY, inC = (s) => s >= c.s0 && s < c.s0 + p.cl; if (inC(R.start)) { const m = this.mesh(c, this.arch, this.mat, R.start, 0, 0); this.gArch ??= mergeGeometries([new THREE.PlaneGeometry(9, 1.05).translate(0, 5.3, 0.27), new THREE.PlaneGeometry(9, 1.05).rotateY(Math.PI).translate(0, 5.3, -0.27)]); this.mArch ??= new THREE.MeshBasicMaterial({ map: ctex(canvas(1024, 120, (g, w, h) => { g.fillStyle = '#16181b'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd24a'; g.font = `800 96px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('СТАРТ · ФІНІШ', w / 2, h / 2 + 6); })), color: new THREE.Color(1.6, 1.6, 1.6) }); this.mesh(c, this.gArch, this.mArch, R.start, 0, 0, 0, false); for (const e of [-5.7, 5.7]) { const q = at(p, R.start, e); c.obs.push([q.x, q.z, 0.35]); } void m; for (const [s, u] of [[R.start + 9, 10], [R.start - 8, 10.5]]) { const t = this.mesh(c, this.tent, this.mat, s, u, 0, Math.PI / 2, true, true); c.obs.push([t.position.x, t.position.z, 1.9]); this.W.lamps.push({ c, x: t.position.x, y: t.position.y + 2.2, z: t.position.z, warm: true }); } }
     for (const j of R.jumps) for (const [d, e] of [[-22, 1], [-22, -1], [0, 1], [0, -1]]) if (inC(j + d)) this.mesh(c, this.flag, this.mat, j + d, e * (p.hw[c.m] + 0.7), 0, 0, true, true);
     if (c.i % 6 === 3) { const q = at(p, c.s0 + p.cl / 2, (c.i % 12 === 3 ? 1 : -1) * 11), W = this.W; if (!taken(q.x, q.z, p, c.s0 + p.cl / 2, 4)) { const y = height(q.x, q.z), w = W.wilds; for (const [g, m] of [[w.fire, w.mat], [w.flame, w.mFlame]]) { const o = new THREE.Mesh(g, m); o.position.set(q.x, y, q.z); c.group.add(o); if (g === w.flame) w.fires.push(o); } c.obs.push([q.x, q.z, 0.6]); W.lamps.push({ c, x: q.x, y: y + 1.1, z: q.z, fire: true }); } } // уболівальники гріються біля вогню
-  }
-  garage(c, g) {
-    const m = new THREE.Group(), y = at(c.p, c.p.len - 7).y, W = this.W; g.y = y; m.position.set(g.x, y, g.z); m.rotation.y = Math.atan2(g.fx, g.fz); c.group.add(m); const put = (geo, mat, sh) => { const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = !!sh; m.add(o); };
-    this.mShed ??= new THREE.MeshBasicMaterial({ map: ctex(canvas(512, 96, (q, w, h) => { q.fillStyle = '#0a0b0e'; q.fillRect(0, 0, w, h); q.fillStyle = '#ffcf5a'; q.font = `800 82px ${FONT}`; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText('ГАРАЖ', w / 2, h / 2 + 5); })), color: new THREE.Color(1.9, 1.9, 1.9) }); put(this.shed, this.mat, true); put(this.shedLamp, this.mTube); put(this.gShedSign, this.mShed);
-    const s = Math.sin(m.rotation.y), k = Math.cos(m.rotation.y), o = (x, z, r) => c.obs.push([g.x + k * x + s * z, g.z - s * x + k * z, r]); for (let z = -4; z <= 4.3; z += 0.6) for (const e of [-1, 1]) o(e * 3.95, z, 0.32); for (let x = -3.6; x <= 3.7; x += 0.6) o(x, -4.1, 0.35); o(-4.4, 4.9, 0.45); o(4.4, 4.9, 0.45);
-    W.lamps.push({ c, x: g.x, y: y + 3.1, z: g.z, warm: true });
   }
 }
 void paths; void ARMS; void gapTo; void hash2;

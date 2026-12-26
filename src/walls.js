@@ -3,14 +3,13 @@
 import * as THREE from 'three';
 import { hash2, rng } from './noise.js';
 import { CITY_Z, AXIS, widen } from './base.js';
+import { loadLayers, flat } from './layers.js';
 
 export const WALL = { silicate: 0, brick: 1, oldBrick: 2, plaster: 3, tile: 4, gravel: 5, concrete: 6, metal: 7, slate: 8, oldSilicate: 9, plain: -1 };
 const COUNT = 10, TILE = [2.6, 2.4];
 // Середній колір шару (sRGB): фарбу 0xRRGGBB ділимо на нього, щоб стіна вийшла саме того кольору
 const MEAN = [[161, 157, 148], [125, 76, 60], [101, 67, 54], [198, 193, 184], [168, 166, 158], [120, 114, 106], [135, 131, 123], [186, 177, 169], [122, 122, 117], [127, 119, 107]].map(([r, g, b]) => new THREE.Color(`rgb(${r},${g},${b})`));
 
-const array = (data, n, layers, srgb) => { const t = new THREE.DataArrayTexture(data, n, n, layers); t.format = THREE.RGBAFormat; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
-const flat = (a, layers) => { const d = new Uint8Array(4 * layers); for (let i = 0; i < layers; i++) d.set(a(i), i * 4); return array(d, 1, layers, false); };
 const U = { // спільні для всіх стін і вікон
   tA: { value: null }, tN: { value: null }, tNoise: { value: null }, tMask: { value: null }, uTown: { value: 1 },
   uLive: { value: [] },
@@ -18,18 +17,9 @@ const U = { // спільні для всіх стін і вікон
 const I0 = Math.floor((CITY_Z - 520) / 40), NL = 28; // квартали, де є ліхтарі
 for (let k = 0; k < NL; k++) U.uLive.value.push(new THREE.Vector4(...[-1, 1].map((s) => (hash2(I0 + k, s + 3) < 0.13 ? 0 : 1)), widen((I0 + k) * 40 + 8), widen((I0 + k) * 40 + 28)));
 
-// Картинки шарів. Якщо якась не прийшла, стіна лишається рівною, а гра працює далі
-export async function loadWalls(size = 1024, aniso = 8) {
-  const n = size, A = new Uint8Array(n * n * 4 * COUNT), B = new Uint8Array(n * n * 4 * COUNT), c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true });
-  const one = async (url, out, k, def) => {
-    try { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); const im = await createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); g.clearRect(0, 0, n, n); g.save(); g.translate(0, n); g.scale(1, -1); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, n, n); g.restore(); out.set(g.getImageData(0, 0, n, n).data, k * n * n * 4); im.close(); }
-    catch (e) { console.warn(e); for (let i = k * n * n * 4; i < (k + 1) * n * n * 4; i += 4) out.set(def, i); }
-  };
-  await Promise.all(Array.from({ length: COUNT }, (_, k) => [one(`textures/wall-${k}.webp`, A, k, [160, 154, 144, 255]), one(`textures/wall-${k}-n.webp`, B, k, [128, 128, 128, 255])]).flat());
-  U.tA.value = array(A, n, COUNT, true); U.tN.value = array(B, n, COUNT, false); U.tA.value.anisotropy = aniso; U.tN.value.anisotropy = Math.min(aniso, 4);
-}
+export async function loadWalls(size = 1024, aniso = 8) { [U.tA.value, U.tN.value] = await loadLayers('wall', COUNT, size, aniso); }
 // Плями, патьоки, вицвітання: чотири незалежні безшовні шуми в одній картинці
-function noiseTex(n = 256) {
+export function noiseTex(n = 256) {
   const d = new Uint8Array(n * n * 4), f = (x, y, p, s) => { const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j, a = u * u * (3 - 2 * u), b = v * v * (3 - 2 * v), h = (q, w) => hash2((q % p + p) % p + s * 97, (w % p + p) % p); return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
   for (let c = 0; c < 4; c++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let v = 0, w = 0.5, s = 0; for (let o = 0; o < 5; o++) { const p = 8 << o; v += w * f(x / n * p, y / n * p, p, c * 7 + o); s += w; w *= 0.55; } d[(y * n + x) * 4 + c] = Math.max(0, Math.min(255, ((v / s - 0.5) * 1.9 + 0.5) * 255)); }
   const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;

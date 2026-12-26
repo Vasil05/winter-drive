@@ -8,7 +8,7 @@ import { rng, noise2, clamp, hash2 } from './noise.js';
 import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
-import { streetGround } from './walls.js';
+import { groundMaterial } from './ground.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
 
@@ -32,82 +32,6 @@ function foreign(x, z, own, s) {
   if (mine > 900) return other < 900 ? 1 : 0; const d = mine - other; return d < 0.5 ? 0 : d > 3 ? 1 : (d - 0.5) / 2.5;
 }
 
-function snowMaterial(detail, road) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  m.userData = { uBlow: { value: 0 }, uT: { value: 0 } };
-  m.onBeforeCompile = (s) => {
-    const done = () => streetGround(s); // міські ліхтарі
-    s.uniforms.uBlow = m.userData.uBlow; s.uniforms.uSnowT = m.userData.uT; s.uniforms.tDet = { value: detail }; s.uniforms.tRoad = { value: road };
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 aS; attribute vec4 aP; attribute vec4 aM; varying vec4 vM; varying vec4 vS; varying vec4 vPP; varying vec3 vNW; varying float vD;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vS = aS; vPP = aP; vM = aM; vNW = normal; vD = length((modelViewMatrix * vec4(position, 1.0)).xyz);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tDet, tRoad; varying vec4 vM; varying vec4 vS; varying vec4 vPP; varying vec3 vNW; varying float vD; uniform float uBlow, uSnowT;
-      vec3 snowN; float glint; float wornK; float wetK;
-      float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      // vS: колія, глибина снігу, лід, перемет; vP: u впоперек, z уздовж шматка
-      vec2 vP = vPP.xy; float wide = max(vPP.z, 0.0), rx = vP.x, lx = rx - sign(rx) * 3.36 * step(3.36, abs(rx)) * step(0.6, wide); // друга смуга повторює першу
-      float mud = clamp(vM.y, 0.0, 1.0), dry = clamp(-vS.w - 1.0, 0.0, 1.0);
-      float onRoad = 1.0 - smoothstep(3.0, 3.9, abs(vM.w)); // vM.w — відстань до осі, ніби дорога звичайна: на перехрестях уже зі скругленими кутами
-      vec4 d1 = texture2D(tDet, vP * vec2(0.37, 0.4)), d2 = texture2D(tDet, vP.yx * vec2(0.1, 0.093)), d3 = texture2D(tDet, vP * vec2(1.7, 1.6));
-      vec4 rd = texture2D(tRoad, vec2(lx / 8.0 + 0.5, vP.y / 10.0));
-      float fluff = clamp(vS.w * 1.4, 0.0, 1.0);
-      float rk = onRoad * (1.0 - fluff);
-      vec2 g1 = d1.xy * 2.0 - 1.0, g2 = (d2.yx * 2.0 - 1.0), g3 = d3.xy * 2.0 - 1.0, gr = rd.xy * 2.0 - 1.0;
-      float nearK = exp(-vD * 0.09);
-      vec2 slope = (g1 * 0.85 + g2 * 0.7) * (1.0 - 0.6 * rk) + g3 * 0.5 * nearK + gr * 1.15 * rk;
-      slope += (g3 * 0.9 + g1 * 0.5) * clamp(vS.y, 0.0, 1.0) * (1.0 - rk) * (0.35 + nearK);
-      slope *= 1.0 - 0.75 * vS.z;
-      slope *= 1.0 - 0.96 * smoothstep(0.2, 0.7, clamp(-vS.w, 0.0, 1.0));
-      snowN = normalize(mix(vNW, vec3(0.0, 1.0, 0.0), 0.92 * smoothstep(0.2, 0.7, clamp(-vS.w, 0.0, 1.0))) + vec3(slope.x, 0.0, slope.y));
-      float worn = wornK = rk * clamp(rd.a * 0.75 + vS.x * 0.55, 0.0, 1.0);
-      float n = d2.z * 0.6 + d1.z * 0.4;
-      // розритий сніг: грудкуватий, трохи темніший за незайманий
-      float dug = clamp(vS.y, 0.0, 1.0) * (1.0 - rk); vec3 snowC = vec3(0.80, 0.845, 0.90) * (0.84 + 0.28 * d1.z) * mix(1.0, 0.66 + 0.34 * d3.z, dug);
-      // тротуар уздовж вулиці: втоптаний сніг із піском, стежки до проїзної частини
-      float au = abs(vRoad.x) - live(floor(vRoad.y / 40.0)).z, zq = abs(fract(vRoad.y / 40.0) - 0.5) * 40.0, wob = (d2.z - 0.5) * 0.7 + (d1.z - 0.5) * 0.3;
-      float path = max(1.0 - smoothstep(0.85, 1.2, abs(au - 10.4) + wob), (1.0 - smoothstep(0.7, 1.0, zq + wob)) * step(4.0, au) * step(au, 10.6)) * cityAt(vRoad.y) * (1.0 - smoothstep(0.02, 0.2, clamp(-vS.w, 0.0, 1.0))) * (1.0 - onRoad);
-      snowN = normalize(mix(snowN, normalize(vNW + vec3(g3.x * 0.35, 0.0, g3.y * 0.35)), path * 0.8));
-      vec3 packed_ = mix(vec3(0.40, 0.405, 0.41), vec3(0.62, 0.64, 0.67), d3.z);
-      vec3 col = mix(snowC, packed_, worn * 0.85);
-      // пісок і бруд у колії та асфальт, що проглядає
-      col = mix(col, vec3(0.27, 0.215, 0.16), rk * smoothstep(0.52, 0.8, d2.z * 0.7 + d3.z * 0.45) * 0.42);
-      // ґрунтівка: накатана, дві темні колії, між ними пухкіше
-      float tr = 1.0 - smoothstep(1.9, 3.0, abs(vPP.w) + (d2.z - 0.5) * 1.4); tr *= 1.0 - onRoad; float trk = exp(-pow((abs(vPP.w) - 0.78) / 0.27, 2.0));
-      col = mix(col, vec3(0.50, 0.50, 0.50) * (0.62 + 0.5 * d3.z), tr * 0.55); col = mix(col, vec3(0.20, 0.17, 0.135) * (0.5 + d3.z), tr * trk * (0.45 + 0.5 * smoothstep(0.4, 0.65, d2.z)));
-      float bare = vS.x * rk * smoothstep(0.55, 0.66, n + 0.1 * rd.a);
-      col = mix(col, vec3(0.055, 0.056, 0.06) * (0.6 + d3.z), bare * 0.85);
-      col = mix(col, vec3(0.19, 0.225, 0.26) * (0.7 + 0.5 * d1.z), vS.z * 0.85);
-      // почищена міська вулиця: мокрий асфальт із латками, вузькі смуги каші, стерта розмітка
-      float town = clamp(-vS.w, 0.0, 1.0) * smoothstep(0.25, 0.7, clamp(-vS.w, 0.0, 1.0) + 0.45 * (d1.z - 0.5) + 0.3 * (d2.z - 0.5)) * (1.0 - 0.8 * clamp(vS.y * 0.3, 0.0, 1.0));
-      vec3 asph = vec3(0.062, 0.063, 0.068) * (0.65 + 0.7 * d3.z) * mix(1.0, 0.72, step(0.62, d2.z));
-      asph = mix(asph, vec3(0.105, 0.104, 0.102) * (0.8 + 0.4 * d3.z) * (1.0 - 0.18 * exp(-pow((abs(abs(lx) - 1.68) - 0.0) / 0.5, 2.0))), dry);
-      float slush = (1.0 - dry) * smoothstep(0.58, 0.8, d1.z * 0.6 + d2.z * 0.35 + 0.16 * exp(-pow((abs(abs(lx) - 1.68)) / 0.22, 2.0)) + 0.2 * exp(-pow(rx / 0.35, 2.0)));
-      float dbl = step(1.0, wide), ln = mix(abs(rx), abs(abs(rx) - 0.12), dbl); float dash = max((1.0 - smoothstep(0.055, 0.075, ln)) * max(dbl, step(fract(vP.y / 8.0), 0.42)), dbl * (1.0 - smoothstep(0.055, 0.075, abs(abs(vP.x) - 3.36))) * step(fract(vP.y / 8.0), 0.42)) * smoothstep(0.35 - 0.3 * dry, 0.55 - 0.3 * dry, d3.z + 0.12) * vM.z;
-      dash = max(dash, vM.z * dry * (1.0 - smoothstep(0.07, 0.09, abs(abs(vP.x) - wide - 3.1)))); // суцільна біля краю траси
-      asph = mix(asph, vec3(0.42, 0.42, 0.40), dash * 0.75); asph = mix(asph, vec3(0.36, 0.35, 0.34) * (0.7 + 0.6 * d3.z), slush * 0.6);
-      // поземка: вітер тягне смуги снігу через асфальт
-      float bl = texture2D(tDet, vec2(vP.x * 0.045 + uSnowT * 0.19, vP.y * 0.16 + uSnowT * 0.035)).z * 0.6 + texture2D(tDet, vec2(vP.x * 0.11 + uSnowT * 0.42, vP.y * 0.31 - uSnowT * 0.05)).z * 0.4;
-      float snake = (1.0 - 0.75 * dry) * uBlow * smoothstep(0.5, 0.72, bl) * (0.5 + 0.5 * smoothstep(1.0, 12.0, vD)); asph = mix(asph, vec3(0.62, 0.65, 0.69), snake * 0.7);
-      col = mix(col, mix(vec3(0.30, 0.295, 0.29), vec3(0.21, 0.175, 0.135), smoothstep(0.45, 0.7, d2.z * 0.5 + d3.z * 0.5)) * (0.55 + 0.8 * d3.z), path * 0.85);
-      col = mix(col, asph, town); wetK = town * (1.0 - slush * 0.8) * (1.0 - snake) * (1.0 - 0.75 * dry);
-      // грязюка: брунатне місиво, у коліях стоїть вода
-      float md = mud * onRoad * smoothstep(0.25, 0.5, 0.75 - 0.5 * d2.z + vS.x * 0.4); col = mix(col, mix(vec3(0.115, 0.075, 0.045), vec3(0.2, 0.14, 0.09), d1.z) * (0.55 + 0.7 * d3.z), md); float pud = md * smoothstep(0.42, 0.6, vS.x * 0.55 + d2.z * 0.45); col = mix(col, vec3(0.03, 0.024, 0.018), pud); wetK = max(wetK, pud);
-      diffuseColor.rgb = col;
-      // іскри: окремі кристали, що ловлять світло
-      glint = 0.0;
-      if (vD < 16.0) { vec3 cell = floor(vec3(vP * 140.0, 1.0)); float r = h31(cell + floor(vD * 1.7) * 3.0); glint = step(0.9965, r) * exp(-vD * 0.16) * (1.0 - worn) * (1.0 - bare); }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.93, 0.55, worn), 0.16, vS.z * 0.9); roughnessFactor = mix(roughnessFactor, 0.35, bare); roughnessFactor = mix(roughnessFactor, 0.4 + 0.25 * d2.z, wetK); roughnessFactor = mix(roughnessFactor, 0.12, pud);')
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(snowN, 0.0)).xyz); vec3 nonPerturbedNormal = normal;')
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      { vec3 sd, sp; streetFar(snowN, normalize(cameraPosition - vWp), wetK, sd, sp); reflectedLight.directDiffuse += diffuseColor.rgb * sd * 0.3183; reflectedLight.directSpecular += sp; }
-      reflectedLight.directDiffuse *= 1.0 + glint * 9.0; reflectedLight.indirectDiffuse += diffuseColor.rgb * vM.x * vec3(1.0, 0.72, 0.42); // ліхтарі траси й тунелю запечено в сітку`);
-    done();
-  };
-  return m;
-}
 export function retro(mat, k) { // світловідбивна плівка: світить туди, звідки прийшло світло
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, HEAD);
@@ -156,7 +80,7 @@ const norm = (t, n, k, out, m) => { // нормаль вершини сітки 
 export class World {
   constructor(scene, trees, q) {
     this.scene = scene; this.q = q; this.job = null; this.near0 = null; this.trees = trees; this.chunks = new Map(); this.lamps = [];
-    this.snow = snowMaterial(T.snowDetail(q.tex), T.roadDetail(q.tex * 2, q.tex * 2));
+    this.snow = groundMaterial();
     const lam = (o) => new THREE.MeshLambertMaterial(o);
     this.mWood = lam({ map: T.planks(), vertexColors: true }); this.mSnow = lam({ vertexColors: true }); this.mPlain = lam({ vertexColors: true });
     const wt = T.windowTex(); this.mLit = new THREE.MeshBasicMaterial({ map: wt, color: new THREE.Color(1.25, 1.05, 0.8), fog: true }); this.mDark = new THREE.MeshStandardMaterial({ map: wt, color: 0x0b0f16, roughness: 0.15 });
@@ -231,15 +155,17 @@ export class World {
   // Стрічка дороги: ряди поперек осі. Де землею володіє інша дорога, ця сітка пірнає під неї
   *ribbon(c, fine) {
     const p = c.p, m = c.m, dry = p.dry[m] > 0.5, ext = p.tun[m] ? p.hw[m] + 1.35 : p.ext[m]; let U = fine ? (dry ? UH : UR) : UF; if (p.yard || p.slip) U = U.filter((u) => Math.abs(u) < ext * 0.97); else if (p.tun[m]) U = U.filter((u) => Math.abs(u) < ext - 0.1); if (ext < 46) U = [-ext, ...U.filter((u) => Math.abs(u) < ext - 0.15), ext];
-    const dens = fine ? (dry ? 1.2 : p.bare[m] > 0.8 ? this.q.rows * 0.6 : this.q.rows * 0.85) : 0.26, rows = Math.max(3, Math.round(p.cl * dens) + 1), st = p.cl / (rows - 1), nu = U.length, R = rows + 2, X = new Float32Array(R * nu), Y = new Float32Array(R * nu), H = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), o = {}, q = {};
+    const s00 = Math.floor(c.s0 / 40) * 40, dens = fine ? (dry ? 1.2 : p.bare[m] > 0.8 ? this.q.rows * 0.6 : this.q.rows * 0.85) : 0.26, rows = Math.max(3, Math.round(p.cl * dens) + 1), st = p.cl / (rows - 1), nu = U.length, R = rows + 2, X = new Float32Array(R * nu), Y = new Float32Array(R * nu), H = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), o = {}, q = {};
     for (let j = 0; j < R; j++) { if (j % 3 === 2) yield; const s = c.s0 + (j - 1) * st, sc = p.closed ? s : clamp(s, 0, p.len); at(p, sc, 0, q); if (sc !== s) { q.x -= q.nz * (s - sc); q.z += q.nx * (s - sc); } const i = q.i, K = p.K[i], w = p.hw[i], lim = 0.88 / (Math.abs(K) + 1e-4), nx = q.nx, nz = q.nz, x0 = q.x, z0 = q.z, scale = w < 3.1 ? 3.35 / w : p.round ? 3.35 / w : 1, wide = w > 5.5 ? w - 3.35 : 0, lt = p.light[i], pool = lt > 1.5 ? 1.15 : lt > 0 ? lt * (0.2 + 0.8 * Math.exp(-(((s / p.cl - c.i - 0.5) * p.cl / 13) ** 2))) : 0;
       for (let k = 0; k < nu; k++) { const u = K > 0 ? Math.min(U[k], lim) : Math.max(U[k], -lim), x = x0 + nx * u, z = z0 + nz * u, n = j * nu + k; surface(x, z, o); let h = o.h + (o.cut ?? 0); const f = foreign(x, z, p, sc); if (f) h -= f * (0.9 + Math.min(3, Math.abs(u) * 0.05)); if (ext < 46 && !p.tun[i] && (k === 0 || k === nu - 1)) h -= 0.35;
-        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - (o.cut ?? 0); if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s; P[v + 2] = wide; P[v + 3] = 9; M[v] = pool ? pool * (lt > 1.5 ? 1 : Math.exp(-((Math.max(0, Math.abs(u) - w * 0.6) / 7) ** 2))) : 0; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = o.s; } } }
+        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - (o.cut ?? 0); if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s - s00; P[v + 2] = wide; P[v + 3] = 9; M[v] = pool ? pool * (lt > 1.5 ? 1 : Math.exp(-((Math.max(0, Math.abs(u) - w * 0.6) / 7) ** 2))) : 0; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = o.s; } } }
     yield; this.mesh(c, { X, Y, Z, H, rows, nu, st, k0: 0, k1: nu - 1, step: 1, fine, dug: fine && !dry }, S, P, M);
   }
   mesh(c, t, S, P, M) { // нормалі й буфери, однакові для головної дороги і стрічок
     const { X, Y, Z, rows, nu } = t, pos = new Float32Array(rows * nu * 3), nor = new Float32Array(rows * nu * 3); for (let j = 0; j < rows; j++) for (let k = 0; k < nu; k++) { const n = (j + 1) * nu + k, m = (j * nu + k) * 3; pos[m] = X[n] - c.cx; pos[m + 1] = Y[n]; pos[m + 2] = Z[n] - c.cz; norm(t, n, k, nor, m); }
-    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); geo.setIndex(this.index(rows, nu, false, t.k0, t.k1, t.step));
+    // Довжина по поверхні впоперек: на схилах і валах візерунок не тягнеться
+    const H = t.H, L = new Float32Array(rows * nu), mid = nu >> 1; for (let j = 0; j < rows; j++) for (const d of [1, -1]) for (let k = mid + d, l = 0; k >= 0 && k < nu; k += d) { const n = (j + 1) * nu + k, a = n - d; l += Math.hypot(X[n] - X[a], H[n] - H[a], Z[n] - Z[a]); L[j * nu + k] = l * d; }
+    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4], ['aL', L, 1]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); geo.setIndex(this.index(rows, nu, false, t.k0, t.k1, t.step));
     const m = new THREE.Mesh(geo, this.snow); m.position.set(c.cx, 0, c.cz); m.receiveShadow = true; c.group.add(m); c.own.push(geo); c.ter = { ...t, geo }; c.mesh = m;
   }
   *terrain(c, z0) {

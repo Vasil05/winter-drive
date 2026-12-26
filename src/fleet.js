@@ -96,18 +96,20 @@ export class Fleet {
     this.scene = scene; this.env = env; this.kinds = FLEET.map(() => null); this.reach = detail < 0.7 ? [0, 20] : detail < 1 ? [11, 36] : [16, 50]; this.plates = new Plates(scene);
     this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ'); this.v = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1);
   }
-  async load() {
-    const glass = glassMaterial(this.env);
+  // prepare(група) дає відеокарті скласти матеріали до того, як машини з'являться у сцені
+  async load(prepare) {
+    const glass = glassMaterial(this.env), group = new THREE.Group(), kinds = [];
     await Promise.all(FLEET.map(async (f, i) => {
       const g = await loadModel(f.url).catch((e) => { console.warn(e); return null; }); if (!g) return; const part = {}; g.scene.traverse((o) => { if (o.isMesh) part[PARTS.some(([k]) => k === o.name) ? o.name : o.parent.name] = o.geometry; });
       const body = bodyMaterial(this.env, f), inst = (n, k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * k), k); a.setUsage(THREE.DynamicDrawUsage); return a; };
       const lod = MAX.map((n) => ({ n: 0, max: n, mat: inst(n, 16), aI: inst(n, 4), aC: inst(n, 3), aW: inst(n, 2), meshes: [] }));
       for (const [name, j] of PARTS) { // скло й кузов одного рівня беруть ті самі дані машин
         const src = part[name], L = lod[j]; if (!src) continue; const geo = new THREE.BufferGeometry(); for (const a in src.attributes) geo.setAttribute(a, src.attributes[a]); geo.setIndex(src.index); const w = wheels(src.attributes); geo.setAttribute('aWh', w.attr); f.r = w.r || f.r; for (const a of ['aI', 'aC', 'aW']) geo.setAttribute(a, L[a]);
-        const see = /Glass/.test(name), m = new THREE.InstancedMesh(geo, see ? glass : body, 1); m.instanceMatrix = L.mat; m.count = 0; m.frustumCulled = false; m.castShadow = j < 2 && !see; if (see) m.renderOrder = -1; this.scene.add(m); L.meshes.push(m);
+        const see = /Glass/.test(name), m = new THREE.InstancedMesh(geo, see ? glass : body, 1); m.instanceMatrix = L.mat; m.count = 0; m.frustumCulled = false; m.castShadow = j < 2 && !see; if (see) m.renderOrder = -1; group.add(m); L.meshes.push(m);
       }
-      this.kinds[i] = lod;
+      kinds[i] = lod;
     }));
+    await prepare?.(group); this.scene.add(group); kinds.forEach((k, i) => { this.kinds[i] = k; });
   }
   begin(cam) { this.cam = cam; this.close = []; for (const k of this.kinds) if (k) for (const L of k) L.n = 0; }
   // o: { kind, p, yaw, pit, rol, color, snow, dirt, brake, lit }

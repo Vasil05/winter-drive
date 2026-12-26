@@ -7,7 +7,7 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { lerp } from './noise.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
-import { loadImage, BUMP, VER } from './layers.js';
+import { loadImage, get, BUMP, VER } from './layers.js';
 import { Glass, wiper, A0, A1, DROP } from './glass.js';
 import { gloss, FLAKES } from './paint.js';
 import { bakeAO } from './ao.js';
@@ -45,10 +45,11 @@ const hexColor = (h) => new THREE.Color(h);
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), cache = {};
 // Деякі хостинги не віддають .glb: тоді беремо ту саму модель текстом (base64) з .glb.json
 async function fetchModel(url) {
-  let r = await fetch(url + VER).catch(() => null); if (r?.ok) return r.arrayBuffer();
-  r = await fetch(url + '.json' + VER); if (!r.ok) throw new Error('не завантажилась модель машини'); const s = atob((await r.json()).glb), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer;
+  const b0 = await get(url).catch(() => null); if (b0) return b0.arrayBuffer();
+  const r = await fetch(url + '.json' + VER); if (!r.ok) throw new Error('не завантажилась модель машини'); const s = atob((await r.json()).glb), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b.buffer;
 }
 export const loadModel = (url) => load(url);
+export const fetchCar = (k) => load(MODELS[k].url); // почати завантаження наперед
 const load = (url) => cache[url] ??= fetchModel(url).then((b) => loader.parseAsync(b, '')).catch((e) => { delete cache[url]; throw e; });
 
 function bake(mesh) { // геометрія у координатах моделі, однаковий набір атрибутів

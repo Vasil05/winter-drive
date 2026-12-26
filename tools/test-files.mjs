@@ -6,4 +6,5 @@ for (const f of have) if (!src.includes(f)) bad.push(`src/${f}.js немає у 
 for (const f of src) if (!have.includes(f)) bad.push(`src/${f}.js є у списку SRC, а файла немає`);
 for (const f of list('LIB')) if (!existsSync(new URL(`../vendor/addons/${f}.js`, import.meta.url))) bad.push(`vendor/addons/${f}.js є у списку LIB, а файла немає`);
 for (const f of have) for (const m of readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8').matchAll(/from 'three\/addons\/([^']+)\.js'/g)) if (!list('LIB').includes(m[1])) bad.push(`${m[1]} (src/${f}.js) немає у списку LIB в index.html`);
+{ const { list: assets } = await import('./list-assets.mjs'), { ASSETS } = await import('../src/assets.js'); if (JSON.stringify(assets()) !== JSON.stringify(ASSETS)) bad.push('src/assets.js застарів, запусти node tools/list-assets.mjs'); }
 console.log(bad.length ? 'FAIL ' + bad.join('\nFAIL ') : `ok   усі ${have.length} модулів у списку index.html`); process.exitCode = bad.length ? 1 : 0;

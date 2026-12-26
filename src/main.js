@@ -25,6 +25,7 @@ import { autopilot, safeSpeed, foot } from './autopilot.js';
 import { Choice, Slide, row, screen } from './deck.js';
 import { clamp, lerp, smooth } from './noise.js';
 import { Live, LIVE } from './paint.js';
+import { PHONE } from './phone.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('peremety.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('peremety.' + k, v); } catch { /* приватний режим */ } } };
@@ -32,9 +33,11 @@ const QUALITY = {
   low: { scale: 0.7, msaa: 0, shadow: 0, snow: 6000, vol: 8, blur: 0, trees: 110, ahead: 5, behind: 1, rows: 1.5, tex: 256, mirror: 0, live: 0, cars: 0.6 },
   medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 6, behind: 2, rows: 3, tex: 512, mirror: 512, live: 128, cars: 0.85 },
   high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 8, behind: 2, rows: 4, tex: 512, mirror: 768, live: 256, cars: 1 },
+  // Єдиний режим телефона: на вигляд як середній, але легший. Дрібні картинки, половина згладжування, тіні й відблиски через кадр (див. draw)
+  phone: { scale: 1.4, msaa: 2, shadow: 1024, snow: 10000, vol: 8, blur: 0, trees: 150, ahead: 6, behind: 1, rows: 2, tex: 256, an: 2, mirror: 256, live: 128, cars: 0.8 },
 };
-const coarse = matchMedia('(pointer: coarse)').matches, app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone; // телефон; відкрито з іконки на Початковому екрані
-const qName = store.get('q', coarse ? 'low' : 'medium'), Q = QUALITY[qName] ?? QUALITY.medium;
+const coarse = PHONE, app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone; // телефон; відкрито з іконки на Початковому екрані
+const qName = coarse ? 'phone' : store.get('q', 'medium'), Q = QUALITY[qName] ?? QUALITY.medium;
 progress.small = Q.tex <= 256; // проста графіка бере половинні картинки з textures/m
 const HIDE = ['p911']; // машини, яких немає у виборі: Porsche схований через салон; щоб повернути, прибери його з цього списку
 let carName = store.get('car', 'bmw'); if (!CARS[carName] || HIDE.includes(carName)) carName = 'bmw';
@@ -50,8 +53,8 @@ async function boot() {
   const scene = new THREE.Scene(), fog = new THREE.FogExp2(new THREE.Color(0.0145, 0.0188, 0.0275), 0.0075); scene.fog = fog;
   const cam = new THREE.PerspectiveCamera(62, 1, 0.05, 600); cam.layers.enable(1); scene.add(cam);
   // Усе, що видно на старті, вантажиться разом. Стіни міста й машини потоку приходять, поки відкрите меню (late)
-  const [trees] = await Promise.all([makeTrees(renderer, Q), loadProps(Q.tex, Q.msaa ? 8 : 2), loadCabin(Q.tex), loadGround(Q), fetchCar(carName)]); progress.on = false; splash(70); await next();
-  const walls = loadWalls(Q.tex * 2, Q.msaa ? 8 : 2);
+  const [trees] = await Promise.all([makeTrees(renderer, Q), loadProps(Q.tex, Q.an ?? (Q.msaa ? 8 : 2)), loadCabin(Q.tex), loadGround(Q), fetchCar(carName)]); progress.on = false; splash(70); await next();
+  const walls = loadWalls(Q.tex * 2, Q.an ?? (Q.msaa ? 8 : 2));
   const world = new World(scene, trees, Q);
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.62, 0.78, 1), new THREE.Color(0.5, 0.55, 0.62), 0.11), moon = new THREE.DirectionalLight(new THREE.Color(0.6, 0.75, 1), 0.13); moon.position.set(-0.55, 0.6, 0.62); scene.add(hemi, moon);
   const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
@@ -178,7 +181,7 @@ async function boot() {
     ['Вигляд', [
       { name: 'Камера', options: CYCLE.map((i) => SHORT[i]), get: () => CYCLE.indexOf(S.cam), set: (v) => { setCam(CYCLE[v]); store.set('cam', S.cam); } },
       // Нова графіка потребує перезапуску
-      { name: 'Графіка', options: ['Проста', 'Середня', 'Висока'], get: () => qPick, set: (v) => { qPick = v; if (QN[v] !== qName) line('Перезапускаю з новою графікою…'); later('q', 900, () => { if (QN[qPick] !== qName) { store.set('q', QN[qPick]); location.reload(); } }); } },
+      ...(coarse ? [] : [{ name: 'Графіка', options: ['Проста', 'Середня', 'Висока'], get: () => qPick, set: (v) => { qPick = v; if (QN[v] !== qName) line('Перезапускаю з новою графікою…'); later('q', 900, () => { if (QN[qPick] !== qName) { store.set('q', QN[qPick]); location.reload(); } }); } }]),
       { name: 'Мапа', key: '3', get: () => map.mode > 0, toggle: press('Digit3') }, ...(screen.can ? [{ name: 'На весь екран', key: '2', get: () => screen.on, toggle: press('Digit2') }] : []), { name: 'Світліша ніч', key: 'L', get: () => S.bright, toggle: press('KeyL') }]],
     ['Погода й машина', [
       { name: 'Погода', options: ['Сама', 'Тихо', 'Сніг', 'Хуга'], get: () => (S.skyAuto ? 0 : S.sky + 1), set: (v) => { S.skyAuto = v === 0; if (v) S.sky = v - 1; } },
@@ -249,7 +252,7 @@ async function boot() {
     { const dx = p.x - veh.p[0], dz = p.z - veh.p[2], d = Math.hypot(dx, dz); if (d > 110) { p.x = veh.p[0] + dx / d * 110; p.z = veh.p[2] + dz / d * 110; } } const g = height(p.x, p.z); p.y = clamp(p.y, g + 0.35, g + 40);
     cam.position.copy(p); cam.quaternion.setFromEuler(e1.set(free.pitch, free.yaw, 0)); cam.fov = cam.aspect < 0.8 ? 70 : 58; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
-  function resize() { const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
+  function resize() { const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = coarse ? Math.min(devicePixelRatio || 1, Q.scale) : Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
   function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761 && w <= h) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
   await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize); addEventListener('orientationchange', () => { for (const t of [150, 600]) setTimeout(resize, t); }); // iPhone повідомляє новий розмір із запізненням
 
@@ -307,12 +310,15 @@ async function boot() {
   function crowd() {
     fleet.begin(cam.position); glows.begin(); traffic.draw(fleet, glows, cam.position, S.t); for (const c of world.chunks.values()) { for (const o of c.parked ?? []) fleet.add(o.free ? { ...o, pit: (o.pit ?? 0) + (o.sp ?? 0), rol: (o.rol ?? 0) + (o.sr ?? 0) } : o); if (c.beacon && world.wilds.on) glows.add(...c.beacon, 6, 0.25, 0.12, 3.2); }
     for (const l of world.lamps) { const D = Math.hypot(l.x - veh.p[0], l.z - veh.p[2]); if (D > (l.dbl ? 330 : 190) || l.tun) continue; if (l.dbl) { for (const e of [-1, 1]) glows.add(l.x + l.dbl[0] * e, l.y, l.z + l.dbl[1] * e, 2.1, 1.15, 0.4, 3); continue; } if (l.fire) glows.add(l.x, l.y - 0.4, l.z, 3 * world.wilds.flick, 1.15 * world.wilds.flick, 0.25, 3.4); else if (l.lone || !l.sod && !l.tree && !l.warm) glows.add(l.x, l.y - 0.1, l.z, ...(l.cool ? [1.5, 1.8, 2.3] : [2.1, 1.1, 0.36]), 3.4); else if (l.sod) glows.add(l.x, l.y - 0.1, l.z, 1.9, 0.92, 0.26, 3.6 * (0.6 + 0.4 * (S.town ?? 0))); }
-    if (view() > 1 && head.on) for (const [e, l] of head.lamps.entries()) { if (car.beamAt) tmp.set(car.beamAt[0] * (e ? -1 : 1), car.beamAt[1], car.beamAt[2]).applyMatrix4(car.mount.matrixWorld); else tmp.setFromMatrixPosition(l.matrixWorld); const dx = cam.position.x - tmp.x, dy = cam.position.y - tmp.y, dz = cam.position.z - tmp.z, d = Math.hypot(dx, dy, dz), f = Math.max(0, (dx * veh.F[0] + dy * veh.F[1] + dz * veh.F[2]) / d), I = f ** 4 * (head.isHigh ? 1.7 : 1); if (f > 0) glows.add(tmp.x, tmp.y, tmp.z, 0.5 + 5 * I, 0.31 + 3.1 * I, 0.14 + 1.3 * I, 0.45 + 1.3 * I * Math.min(1, d / 15)); }
+    if (view() > 1 && head.on) for (const [e, l] of head.lamps.entries()) { if (car.beamAt) tmp.set(car.beamAt[0] * (e ? -1 : 1), car.beamAt[1], car.beamAt[2]).applyMatrix4(car.mount.matrixWorld); else if (coarse) tmp.set(head.pos[0] * (e ? -1 : 1), head.pos[1], head.pos[2]).applyMatrix4(car.mount.matrixWorld); else tmp.setFromMatrixPosition(l.matrixWorld); const dx = cam.position.x - tmp.x, dy = cam.position.y - tmp.y, dz = cam.position.z - tmp.z, d = Math.hypot(dx, dy, dz), f = Math.max(0, (dx * veh.F[0] + dy * veh.F[1] + dz * veh.F[2]) / d), I = f ** 4 * (head.isHigh ? 1.7 : 1); if (f > 0) glows.add(tmp.x, tmp.y, tmp.z, 0.5 + 5 * I, 0.31 + 3.1 * I, 0.14 + 1.3 * I, 0.45 + 1.3 * I * Math.min(1, d / 15)); }
     fleet.end(); glows.end(renderer.domElement.height, cam.fov, fog.density);
   }
   // Панорама для відблисків: без сніжинок і куряви, далечінь силуетами, вогники завбільшки з саму панораму
   const panorama = (fn) => { const u = glows.m.uniforms.uS, h = u.value, a = fall.mesh.visible; world.mirror(true); fleet.simple(true); fall.mesh.visible = spray.mesh.visible = false; u.value = Q.live / 2; fn(); u.value = h; fall.mesh.visible = a; spray.mesh.visible = true; world.mirror(false); fleet.simple(false); };
-  let frame = 0; const draw = () => { if (view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, was = [c.x, c.y, c.z]; c.set(4, 14, 0.22); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); } if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; post.render(scene, cam, S.t, S.dt); };
+  let frame = 0, turn = 0;
+  // Телефон: кадр малює щось одне додаткове по черзі: тіні, відблиски чи дзеркала. Тіні нерухомі відносно світу, тож пропущений кадр не видно
+  if (coarse) renderer.shadowMap.autoUpdate = false;
+  const draw = () => { const odd = coarse && turn++ % 2 === 1; if (coarse ? view() === 0 && turn % 4 === 2 : view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, was = [c.x, c.y, c.z]; c.set(4, 14, 0.22); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); } if (coarse && view() > 1 && LIVE.uLive.value && !odd) { /* відблиски лишаються з минулого кадру */ } else if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; if (coarse) renderer.shadowMap.needsUpdate = !odd; post.render(scene, cam, S.t, S.dt); };
   window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize, sky };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди
   // Матеріали складаються всі разом (compileAsync), а не по одному на кадр
@@ -330,6 +336,12 @@ async function boot() {
     slow += dt; if (++n < 60) return; const f = slow / n; n = slow = 0; if (skip-- > 0) return;
     // Не встигає: трохи менша роздільність. Є запас кілька секунд поспіль: пробуємо повернути
     const set = (v) => { S.dyn = v; skip = 1; calm = 0; resize(); };
+    // Телефон: різкість не чіпаємо, якщо від меншої роздільності швидше не стало (режим економії тримає 30 кадрів, або гальмує не відеочип)
+    if (coarse) {
+      const was = S.was; S.was = null; if (was && f > was.f * 0.93) { S.wait = S.hold = (S.hold ?? 12) * 2; return set(was.dyn); } if (S.wait > 0) { S.wait--; return; }
+      if (f > 1 / 50 && S.dyn > 0.76) { S.was = { dyn: S.dyn, f }; set(Math.max(0.75, S.dyn * 0.88)); } else if (f < 1 / 57 && S.dyn < 1 && ++calm > 15 && tries < 2) { tries++; set(Math.min(1, S.dyn * 1.12)); }
+      return;
+    }
     if (f > 1 / 50 && S.dyn > 0.6) { if (S.up) { tries++; S.up = false; } set(Math.max(0.6, S.dyn * (f > 1 / 35 ? 0.82 : 0.91))); }
     else if (f < 1 / 57) { if (++calm > 12 && S.dyn < 1 && tries < 2) { S.up = true; set(Math.min(1, S.dyn * 1.1)); } } else calm = 0;
   });

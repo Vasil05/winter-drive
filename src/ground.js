@@ -3,12 +3,13 @@
 import * as THREE from 'three';
 import { loadLayers, loadImage, flat } from './layers.js';
 import { streetGround } from './walls.js';
+import { PHONE } from './phone.js';
 
 const COUNT = 6; // 0 сніг, 1 брили, 2 стоптаний, 3 асфальт, 4 латаний асфальт, 5 грязюка
 const G = { tGA: { value: null }, tGN: { value: null }, tTrk: { value: null }, tTrkN: { value: null } };
 export async function loadGround(q) {
-  const an = q.msaa ? 8 : 2, n = q.tex * 2, [L, a, b] = await Promise.all([loadLayers('ground', COUNT, n, an, [200, 204, 210, 255]), loadImage('textures/track.webp', { size: n * 2, aniso: an, def: [220, 40, 0, 255] }), loadImage('textures/track-n.webp', { size: n * 2, aniso: Math.min(an, 4) })]);
-  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = Math.min(an, 4); G.tTrk.value = a; G.tTrkN.value = b;
+  const an = q.an ? 4 : q.msaa ? 8 : 2, n = q.tex * 2, [L, a, b] = await Promise.all([loadLayers('ground', COUNT, n, an, [200, 204, 210, 255]), loadImage('textures/track.webp', { size: n * 2, aniso: an, def: [220, 40, 0, 255] }), loadImage('textures/track-n.webp', { size: n * 2, aniso: Math.min(an, 4) })]);
+  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = q.an ?? Math.min(an, 4); G.tTrk.value = a; G.tTrkN.value = b;
 }
 
 const VERT_HEAD = 'attribute vec4 aS, aP, aM; attribute float aL; varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;';
@@ -115,6 +116,13 @@ slope *= 0.55 + 0.45 * nearK; diffuseColor.rgb = col;
 // іскри: окремі кристали, що ловлять світло
 glint = 0.0; if (vD < 18.0) { float r = h31(floor(vec3(uvm * 150.0, 1.0)) + floor(vD * 1.7) * 3.0); glint = step(0.9968, r) * exp(-vD * 0.15) * snowW * (1.0 - 0.7 * rd.a * rk); }`;
 
+// Телефон: сніг читаємо одним рівнем різкості (gL) замість дорогої вибірки за похідними; асфальт і накатана дорога лишаються з нею, бо їх видно під гострим кутом.
+// Пухкий сніг не блищить, тож відблиск рахуємо лише там, де поверхня гладша
+const lite = (head) => { const swap = (t, call) => { const cut = `textureGrad(${t}, ${call}, `; if (!head.includes(cut)) console.warn('ground.js: немає ' + cut); return cut; };
+  for (const [t, at, g] of [['tGN', 'vec3(p * k, L)', 'gA * k, gB * k'], ['tGN', 'vec3(p.yx * k + 0.37, L)', 'gA.yx * k, gB.yx * k'], ['tGA', 'vec3(p * k, L)', 'gA * k, gB * k']]) { const old = swap(t, at) + g + ')'; head = head.replace(old, `(L > 2.5 && L < 4.5 ? ${old} : textureLod(${t}, ${at}, gL + log2(k)))`); }
+  return head.replace('vec2 gA, gB;', 'vec2 gA, gB; float gL;'); };
+const liteColor = (c) => c.replace('gB = dFdy(uvm);', 'gB = dFdy(uvm); { float M = max(dot(gA, gA), dot(gB, gB)), A = abs(gA.x * gB.y - gA.y * gB.x); gL = 0.5 * log2(max(M, 1e-12)) + log2(float(textureSize(tGN, 0).x)) - min(0.5 * log2(max(M / max(A, 1e-12), 1.0)), 1.0); }');
+
 export function groundMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
   m.userData = { uBlow: { value: 0 }, uT: { value: 0 } };
@@ -124,9 +132,10 @@ export function groundMaterial() {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD)
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS; vPP = aP; vM = aM; vL = aL; vNW = normal; vD = length((modelViewMatrix * vec4(position, 1.0)).xyz);');
     // Світло розходиться в снігу на кілька сантиметрів, тож дрібний рельєф дає м'якші тіні, ніж на асфальті: половину беремо від рівної поверхні
-    const pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = saturate( mix( dotNL, mix( dot( snowG, directLight.direction ), dotNL, 0.52 ) + 0.02, snowW ) );')
+    let pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = saturate( mix( dotNL, mix( dot( snowG, directLight.direction ), dotNL, 0.52 ) + 0.02, snowW ) );')
       .replace('reflectedLight.directSpecular += irradiance * specularBRDF', 'reflectedLight.directSpecular += saturate( dot( geometryNormal, directLight.direction ) ) * directLight.color * specularBRDF');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + HEAD).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', COLOR)
+    if (PHONE) pars = pars.replace(/vec3 specularBRDF = (BRDF_GGX\([^;]+\));/, 'vec3 specularBRDF = material.roughness < 0.86 ? $1 : vec3( 0.0 );');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (PHONE ? lite(HEAD) : HEAD)).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', PHONE ? liteColor(COLOR) : COLOR)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = snowN; vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

@@ -1,5 +1,6 @@
 // Світ шматками по 40 м: спершу поруч, потім далі; позаду зникають. Головна дорога дає широкі смуги землі, решта доріг — стрічки (paths з net.js).
 import * as THREE from 'three';
+import { PHONE } from './phone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surface, traceAt, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
 import { gather, paths, at, field, fieldGrid } from './net.js';
@@ -127,7 +128,7 @@ export class World {
   mirror(on) { for (const c of this.chunks.values()) for (const m of c.group.children) { if (m.userData.full) m.visible = !on; if (m.userData.ghost) { m.userData.seen = on; m.count = on ? m.instanceMatrix.count : 0; } } if (!on) { this.near0 = null; this.detail(); } } // у дзеркалі вистачає силуетів
   detail() { // далекі відрізки: рідша сітка снігу й без тіней, усе одно губляться в темряві
     if (this.near0) return; this.near0 = true;
-    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72); if (!c.p) c.ter.geo.setIndex(this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !far; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
+    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72) * (PHONE ? 0.7 : 1); if (!c.p) c.ter.geo.setIndex(this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !far; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
   }
   index(rows, nu, far, k0 = 0, k1 = nu - 1, step = 1) { // спільні для всіх відрізків
     const k = (far ? 'far' : 'full') + nu + '_' + rows + '_' + step; if (this[k]) return this[k];

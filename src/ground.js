@@ -8,7 +8,7 @@ const COUNT = 6; // 0 сніг, 1 брили, 2 стоптаний, 3 асфал
 const G = { tGA: { value: null }, tGN: { value: null }, tTrk: { value: null }, tTrkN: { value: null } };
 export async function loadGround(q) {
   const an = q.msaa ? 8 : 2, n = q.tex * 2, [L, a, b] = await Promise.all([loadLayers('ground', COUNT, n, an, [200, 204, 210, 255]), loadImage('textures/track.webp', { size: n * 2, aniso: an, def: [220, 40, 0, 255] }), loadImage('textures/track-n.webp', { size: n * 2, aniso: Math.min(an, 4) })]);
-  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = an; G.tTrk.value = a; G.tTrkN.value = b;
+  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = Math.min(an, 4); G.tTrk.value = a; G.tTrkN.value = b;
 }
 
 const VERT_HEAD = 'attribute vec4 aS, aP, aM; attribute float aL; varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;';
@@ -29,20 +29,24 @@ const COLOR = /* glsl */`
 vec2 vP = vPP.xy, uvm = vec2(vL, vPP.y); gA = dFdx(uvm); gB = dFdy(uvm);
 float wide = max(vPP.z, 0.0), rx = vP.x, lx = rx - sign(rx) * 3.36 * step(3.36, abs(rx)) * step(0.6, wide); // друга смуга повторює першу
 float mud = clamp(vM.y, 0.0, 1.0), dry = clamp(-vS.w - 1.0, 0.0, 1.0), clear = clamp(-vS.w, 0.0, 1.0), sx = abs(vM.w), onRoad = 1.0 - smoothstep(3.0, 3.9, sx);
-vec4 n1 = texture2D(tNoise, uvm * 0.05), n2 = texture2D(tNoise, uvm * 0.4), n3 = texture2D(tNoise, uvm.yx * 1.6);
+vec4 n1 = texture2D(tNoise, uvm * 0.05), n2 = texture2D(tNoise, uvm * 0.4);
 float nearK = exp(-vD * 0.05), fluff = clamp(vS.w * 1.4, 0.0, 1.0), rk = onRoad * (1.0 - fluff), dug = clamp(vS.y, 0.0, 1.0);
 
+// Де асфальт почищено начисто, снігу під ним не видно, тож його шари не читаємо: на місто й трасу йде вдвічі менше роботи
+float hgt = 0.5, tb = clear + 0.45 * (n2.r - 0.5) + 0.3 * (n1.b - 0.5); bool under = clear < 0.985 || tb < 0.83 || vS.y > 0.03; vec2 slope = vec2(0.0); vec4 rd = vec4(0.0);
+vec3 col = vec3(0.4); aoK = 1.0; rough = 0.93; snowW = 1.0; wetK = 0.0;
+if (under) {
 // --- незайманий сніг: дрібне зерно й м'які надуви
-vec3 s0 = nrm(0.0, uvm, 0.4), s1 = nrm90(0.0, uvm, 0.1);
-vec2 slope = s0.xy * 0.55 + s1.xy * 0.75; float hgt = s0.z;
-vec3 col = vec3(0.80, 0.845, 0.90) * (0.90 + 0.10 * s0.z + 0.10 * (n1.r - 0.5)); aoK = 1.0; rough = 0.93; snowW = 1.0; wetK = 0.0;
+if (rk < 0.97 || vD < 22.0) { vec3 s0 = nrm(0.0, uvm, 0.4); slope = s0.xy * 0.55; hgt = s0.z; }
+if (rk < 0.9 && vD < 90.0) slope += nrm90(0.0, uvm, 0.1).xy * 0.75;
+col = vec3(0.80, 0.845, 0.90) * (0.90 + 0.10 * hgt + 0.10 * (n1.r - 0.5));
 
 // --- розтрощений сніг: вал від грейдера й усе, що розрили колесами
 float bank = smoothstep(3.15, 3.75, sx) * (1.0 - smoothstep(4.7, 6.6, sx + (n1.g - 0.5) * 2.4));
 float brk = clamp(max(bank * (0.62 + 0.5 * n1.b), dug * (1.0 - 0.75 * rk)), 0.0, 1.0);
 if (brk > 0.02) {
   vec3 c0 = nrm(1.0, uvm, 0.5), ca = alb(1.0, uvm, 0.5); float w = smoothstep(0.42, 0.72, brk * 0.95 + (c0.z - 0.5) * 0.55 + (n2.r - 0.5) * 0.5);
-  if (vD < 45.0) { vec3 c1 = nrm90(1.0, uvm, 1.25); c0.xy = mix(c0.xy, c0.xy * 0.75 + c1.xy * 0.45, 0.8); }
+  if (vD < 28.0) { vec3 c1 = nrm90(1.0, uvm, 1.25); c0.xy = mix(c0.xy, c0.xy * 0.75 + c1.xy * 0.45, 0.8); }
   slope = mix(slope, slope * 0.35 + c0.xy * 0.95, w); col = mix(col, ca * vec3(0.90, 0.925, 0.955), w); hgt = mix(hgt, c0.z, w);
   col *= 1.0 - 0.30 * bank * smoothstep(0.52, 0.85, n2.b * 0.6 + n1.a * 0.55) * vec3(0.55, 0.72, 1.0); // бруд із дороги, що його згорнув грейдер
 }
@@ -52,7 +56,6 @@ float path = max(1.0 - smoothstep(0.85, 1.25, abs(au - 10.4) + wob), (1.0 - smoo
 if (path > 0.01) { vec3 p0 = nrm(2.0, uvm, 0.5); slope = mix(slope, p0.xy * 0.9, path); col = mix(col, alb(2.0, uvm, 0.5) * mix(vec3(0.86, 0.85, 0.84), vec3(0.62, 0.53, 0.43), smoothstep(0.42, 0.68, n1.b * 0.5 + n2.b * 0.5)), path * 0.92); hgt = mix(hgt, p0.z, path); }
 
 // --- укочена дорога: втертий сніг, сліди шин, пісок, асфальт, що проглядає
-vec4 rd = vec4(0.0);
 if (rk > 0.01) {
   vec2 tuv = vec2(lx / 8.0 + 0.5, vP.y / 10.0), ta = vec2(gA.x / 8.0, gA.y / 10.0), tb = vec2(gB.x / 8.0, gB.y / 10.0);
   vec3 tk = textureGrad(tTrk, tuv, ta, tb).rgb, tn = textureGrad(tTrkN, tuv, ta, tb).rgb; vec2 t = tn.xy * 2.0 - 1.0; t /= sqrt(max(0.12, 1.0 - dot(t, t)));
@@ -69,12 +72,14 @@ float tr = (1.0 - smoothstep(1.9, 3.0, abs(vPP.w) + (n1.r - 0.5) * 1.6)) * (1.0 
 if (tr > 0.01) { vec3 p0 = nrm(2.0, uvm, 0.5); slope = mix(slope, p0.xy * 0.7 + slope * 0.4, tr * 0.8); col = mix(col, vec3(0.58, 0.59, 0.60) * (0.7 + 0.4 * p0.z), tr * 0.55); float e = tr * trk * smoothstep(0.35, 0.65, n2.g * 0.6 + n1.b * 0.5); vec3 m0 = nrm(5.0, uvm, 0.625); slope = mix(slope, m0.xy, e); col = mix(col, alb(5.0, uvm, 0.625) * 0.9, e * 0.9); snowW *= 1.0 - 0.7 * e; }
 // --- лід
 col = mix(col, vec3(0.19, 0.225, 0.26) * (0.75 + 0.4 * n2.r), vS.z * 0.85); slope *= 1.0 - 0.8 * vS.z; rough = mix(rough, 0.15, vS.z * 0.9);
+}
 
 // --- почищений асфальт: місто мокре, з латками й кашею, траса суха
-float town = clear * smoothstep(0.25, 0.7, clear + 0.45 * (n2.r - 0.5) + 0.3 * (n1.b - 0.5) + 0.25 * (0.5 - hgt)) * (1.0 - 0.8 * clamp(vS.y * 0.3, 0.0, 1.0)), snake = 0.0, slush = 0.0;
+float town = clear * smoothstep(0.25, 0.7, tb + 0.25 * (0.5 - hgt)) * (1.0 - 0.8 * clamp(vS.y * 0.3, 0.0, 1.0)), snake = 0.0, slush = 0.0;
 if (town > 0.004) {
-  vec3 a = nrm(3.0, uvm, 0.325), ac = alb(3.0, uvm, 0.325), b = nrm(4.0, uvm, 0.25), bc = alb(4.0, uvm, 0.25);
-  float mx = smoothstep(0.44, 0.60, n1.b * 0.75 + n2.a * 0.25 + (a.z - b.z) * 0.15); vec3 an = mix(a, b, mx); vec3 asph = mix(ac, bc, mx);
+  float m0 = n1.b * 0.75 + n2.a * 0.25, mx = step(0.52, m0); vec3 a, ac, an, asph; // цілий або латаний асфальт; обидва читаємо лише на межі
+  if (m0 < 0.68) { a = nrm(3.0, uvm, 0.325); ac = alb(3.0, uvm, 0.325); an = a; asph = ac; }
+  if (m0 > 0.36) { vec3 b = nrm(4.0, uvm, 0.25), bc = alb(4.0, uvm, 0.25); if (m0 < 0.68) { mx = smoothstep(0.44, 0.60, m0 + (a.z - b.z) * 0.15); an = mix(a, b, mx); asph = mix(ac, bc, mx); } else { a = an = b; ac = asph = bc; } }
   // латки від ремонту: свіжіший темний асфальт, залитий по краю бітумом
   vec2 cell = vec2(floor(vP.x / 3.36 + 0.02), floor(vP.y / 10.0)), q = vec2(fract(vP.x / 3.36 + 0.02) * 3.36, fract(vP.y / 10.0) * 10.0); float r0 = h31(vec3(cell, 3.0)), r1 = h31(vec3(cell, 7.0)), r2 = h31(vec3(cell, 11.0));
   if (r0 < 0.42 * (1.0 - dry) + 0.06) { vec2 c = vec2(0.8 + 1.7 * r1, 2.0 + 6.0 * r2), hs = vec2(0.45 + 0.75 * r2, 0.5 + 2.2 * r1), d = hs - abs(q - c); float e = min(d.x, d.y) + (n2.b - 0.5) * 0.10, in1 = smoothstep(0.0, 0.02, e), rim = band(e, 0.035) * step(0.35, r1);
@@ -96,7 +101,7 @@ if (town > 0.004) {
 }
 // --- грязюка: брунатне місиво, у коліях стоїть вода
 float md = mud * onRoad;
-if (md > 0.01) { vec3 m0 = nrm(5.0, uvm, 0.625), m1 = nrm90(5.0, uvm, 0.25); vec3 mc = alb(5.0, uvm, 0.625) * (0.75 + 0.5 * n1.r);
+if (md > 0.01) { vec3 m0 = nrm(5.0, uvm, 0.625), m1 = vD < 45.0 ? nrm90(5.0, uvm, 0.25) : vec3(0.0); vec3 mc = alb(5.0, uvm, 0.625) * (0.75 + 0.5 * n1.r);
   md *= smoothstep(0.22, 0.5, 0.78 - 0.5 * n1.g + vS.x * 0.4 - 0.25 * (0.5 - m0.z)); float lie = smoothstep(0.60, 0.78, n1.g * 0.6 + m0.z * 0.45) * (1.0 - vS.x) * 0.75; // сніг, що ще лежить на горбах
   float pud = smoothstep(0.54, 0.64, vS.x * 0.34 + (1.0 - m0.z) * 0.22 + n1.b * 0.46) * md; vec2 ms = m0.xy * 0.9 + m1.xy * 0.6; ms += (rd.a > 0.0 ? 0.35 : 0.0) * slope;
   mc = mix(mc * 0.72, col, lie); col = mix(col, mc, md); slope = mix(slope, ms * (1.0 - 0.7 * lie), md); col = mix(col, vec3(0.034, 0.027, 0.020), pud * 0.9); slope *= 1.0 - 0.96 * pud;

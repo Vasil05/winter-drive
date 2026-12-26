@@ -1,13 +1,13 @@
 // Кругла мапа на бурштиновому дисплеї, як у бортового комп'ютера 90-х: грубі точки, один колір.
 // Обертається за машиною: куди їдеш, те вгорі.
 import { roadX, toWorldX, sideX, widen, wild, trailU, city, village, SUMMIT, WILD_Z, CITY_Z, Z0, Z1, RING_Z, CUT, VILLAGES } from './road.js';
-import { paths, GARAGES, RALLY, TUNNELS, places, byName, at } from './net.js';
+import { paths, RALLY, TUNNELS, places, byName, at } from './net.js';
 import { hash2 } from './noise.js';
 
 const N = 92, DOT = 3; // точок на бік і їхній розмір
 const ICON = {
   hill: ['...#...', '..###..', '..#.#..', '.##.##.', '.#...#.', '#######'], lake: ['.......', '.##..##', '#..##..', '.##..##', '#..##..', '.......'], town: ['...##..', '.#.##.#', '.######', '.#.#.##', '.######', '.#.#.##'],
-  pass: ['...#...', '..#.#..', '.#...#.', '#..#..#', '..#.#..', '.#...#.'], race: ['##.##..', '##.##..', '..##.##', '..##.##', '##.....', '##.....'], tun: ['..###..', '.#####.', '##...##', '##...##', '##...##', '.......'], gar: ['.#####.', '#.....#', '#######', '#.#.#.#', '#.....#', '#######'],
+  pass: ['...#...', '..#.#..', '.#...#.', '#..#..#', '..#.#..', '.#...#.'], race: ['##.##..', '##.##..', '..##.##', '..##.##', '##.....', '##.....'], tun: ['..###..', '.#####.', '##...##', '##...##', '##...##', '.......'],
   fire: ['...#...', '..##...', '..###..', '.##.##.', '.#...#.', '..###..'], home: ['...#...', '..###..', '.#####.', '..#.#..', '..###..', '.......'],
 };
 export class MiniMap {
@@ -36,7 +36,7 @@ export class MiniMap {
     if (t % 0.8 < 0.62) for (const o of cars) { const n = P(o.p[0], o.p[2]); this.dot(n[0], n[1], 4); this.dot(n[0] + 1, n[1], 4); this.dot(n[0], n[1] + 1, 4); this.dot(n[0] + 1, n[1] + 1, 4); }
     // куди їхати: значки тримаються краю мапи, поки місце далеко
     const lim = this.mode === 2 ? 2600 : 900, mark = (k, x, z, own = 0) => { const d = Math.hypot(x - px, z - pz); if (d < lim && d > own) { const n = P(x, z); this.icon(k, n[0], n[1]); } }, on = (s) => at(byName['Траса'], s, 0);
-    mark('hill', sideX(SUMMIT[0], W + SUMMIT[1]), W + SUMMIT[1]); mark('lake', sideX(-62, W - 40), W - 40); mark('town', roadX(CITY_Z), CITY_Z, 460); mark('home', roadX(VILLAGES[0][0]), VILLAGES[0][0], 160); { const q = on(places.pass); mark('pass', q.x, q.z, 200); } { const q = on(TUNNELS[0].a + 480); mark('tun', q.x, q.z, 460); } { const q = at(RALLY.p, RALLY.start); mark('race', q.x, q.z, 60); } let g = null; for (const q of GARAGES) if (!g || Math.hypot(q.x - px, q.z - pz) < Math.hypot(g.x - px, g.z - pz)) g = q; mark('gar', g.x, g.z, 12);
+    mark('hill', sideX(SUMMIT[0], W + SUMMIT[1]), W + SUMMIT[1]); mark('lake', sideX(-62, W - 40), W - 40); mark('town', roadX(CITY_Z), CITY_Z, 460); mark('home', roadX(VILLAGES[0][0]), VILLAGES[0][0], 160); { const q = on(places.pass); mark('pass', q.x, q.z, 200); } { const q = on(TUNNELS[0].a + 480); mark('tun', q.x, q.z, 460); } { const q = at(RALLY.p, RALLY.start); mark('race', q.x, q.z, 60); }
     // сама машина: стрілка
     const ax = N >> 1, ay = Math.round(cy); for (let j = -5; j <= 4; j++) { const w = j < 2 ? Math.floor((j + 5) / 2) : 3; for (let i = -w - 1; i <= w + 1; i++) this.b[(ay + j) * N + ax + i] = Math.abs(i) <= w && !(j > 1 && Math.abs(i) < j - 1) ? 5 : 0; }
     const X = this.x, A = [0, 0.26, 0.5, 0.72, 0.95, 1]; X.clearRect(0, 0, N * DOT, N * DOT); X.fillStyle = color; const R2 = (N / 2) ** 2;

@@ -18,7 +18,6 @@ const KIND = {
   slip: { hw: 2.5, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 12, v: 10, one: true, light: 0.8 },
   yard: { hw: 2.5, bare: 0.15, dry: 0, mud: 0, bank: 0.45, ice: 0.35, drift: 0, ext: 10, v: 5, yard: true },
   pad: { hw: 2.5, bare: 0.5, dry: 0, mud: 0, bank: 0.35, ice: 0, drift: 0, ext: 9, v: 4, yard: true },
-  shed: { hw: 3.3, bare: 0.7, dry: 0, mud: 0, bank: 0.05, ice: 0, drift: 0, ext: 9, v: 3, yard: true },
 };
 const TUN = [], net = { paths: [], by: {} };
 export const ringC = () => net.C;
@@ -104,7 +103,7 @@ export function field(x, z) { // квадратичний B-сплайн: без
 export const fieldGrid = { x: GX, z: GZ, s: FS, w: FW, h: FH, f: FLD };
 
 // ---------------------------------------------------------------- карта
-export const GARAGES = [], RALLY = {}, ARMS = [], TJ = [], places = {};
+export const RALLY = {}, ARMS = [], TJ = [], places = {};
 function build() {
   const main = (z, u = 0) => [toWorldX(u, z), z], hdg = (z, d = 1) => { const k = Math.hypot(1, roadDX(z)); return [roadDX(z) / k * d, d / k]; }, C = net.C = main(RING_Z), K = hdg(RING_Z), Lx = [K[1], -K[0]]; // Lx — ліворуч від головної
   const yC = roadY(RING_Z), arm = (d, r) => [C[0] + d[0] * r, C[1] + d[1] * r];
@@ -154,12 +153,6 @@ function build() {
   for (const [c, a] of [[420, 1], [420, -1], [2330, 1], [3800, -1]]) lane(`вуличка ${c} ${a}`, [[a * 0.5, c - 78], [a * 13, c - 70], [a * 29, c - 46], [a * 32, c - 10], [a * 32, c + 30], [a * 28, c + 58], [a * 13, c + 82], [a * 0.5, c + 90]]);
   // заїзди у двори крізь ворота
   for (const [c, l] of [[420, [[-95, -1], [-18, 1], [22, -1], [118, 1]]], [2330, [[-60, -1], [10, -1], [105, 1]]], [3800, [[-90, 1], [15, 1], [70, -1]]]]) for (const [d, s] of l) { const p = lane(`подвірʼя ${c + d}`, [[s * 0.5, c + d], [s * 7, c + d], [s * 15.5, c + d]], 'pad'); p.end = true; }
-  // Гаражі: у Мостах біля старту, у дворі на Соборній і біля ралійного кола
-  const gar = (name, x, z, tx, tz) => { const l = Math.hypot(tx - x, tz - z); GARAGES.push({ name, x, z, yaw: Math.atan2((x - tx) / l, (z - tz) / l), fx: (tx - x) / l, fz: (tz - z) / l }); }; // yaw — куди дивиться машина, коли заїжджає; f — назовні
-  { const z = START_Z + 62, s = -16.5, a = [sideX(s, z), z], b = [sideX(-0.5, z), z]; lane('до гаража', [[-0.5, z], [-9, z], [-20, z]], 'shed').end = true; gar('Мости', ...a, ...b); }
-  { const z = q0 - 3 * 40 + 20, a = [sideX(45, z), z], b = [sideX(33, z), z]; lane('до гаража 2', [[33, z], [40, z], [48.5, z]], 'shed').end = true; gar('Рівне', ...a, ...b); }
-  { const A = at(west, proj(west, -540, 1330) - 60), x = A.x - A.nx * 17, z = A.z - A.nz * 17; add('до гаража 3', dense([[A.x, A.z], [A.x - A.nx * 9, A.z - A.nz * 9], [A.x - A.nx * 20.5, A.z - A.nz * 20.5]]), { kind: 'shed', ys: [A.y, A.y, A.y], soft: 4 }).end = true; gar('Ралі', x, z, A.x, A.z); }
-  for (const g of GARAGES) g.y = 0;
   // Звичні швидкості за кривиною: гальмувати заздалегідь
   for (const p of net.paths) { const v = p.v, lim = (i) => Math.sqrt((p.dry[i] > 0.5 ? 4.6 : p.mud[i] > 0.5 ? 3.2 : 2.3) / (Math.abs(p.K[i]) + 1e-4)); for (let i = 0; i < p.n; i++) v[i] = Math.min(v[i], lim(i)); p.vf = Float32Array.from(v); p.vb = Float32Array.from(v); const a = 1.3; for (let k = 0; k < 2; k++) { for (let i = p.n - 2; i >= 0; i--) p.vf[i] = Math.min(p.vf[i], Math.sqrt(p.vf[i + 1] ** 2 + 2 * a * p.ds)); if (p.closed) p.vf[p.n - 1] = p.vf[0]; for (let i = 1; i < p.n; i++) p.vb[i] = Math.min(p.vb[i], Math.sqrt(p.vb[i - 1] ** 2 + 2 * a * p.ds)); if (p.closed) p.vb[0] = p.vb[p.n - 1]; } }
   for (const p of net.paths) index(p); relax();

@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { height, roadDX, sideX, toWorldX, city, signal, blockN, LIGHTS, widen } from './road.js';
-import { GARAGES } from './net.js';
 import { taken } from './world.js';
 import { makeLandmarks } from './landmarks.js';
 import { PARK, PAINTS } from './fleet.js';
@@ -143,7 +142,7 @@ export class City {
     // обличчям до дороги, s: 1 — зліва (+x)
     const at = (u, z) => { const x = Math.abs(u) > 4 ? sideX(u, z) : toWorldX(u, z); return [x, height(x, z), z]; }, put = (geo, mat, p, ry, sh = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(...p); m.rotation.y = ry; m.castShadow = m.receiveShadow = sh; g.add(m); return m; }, face = (s, z) => yaw(z) - s * Math.PI / 2;
     const wall = (p, ry, L, D, step = 1.6) => { const cs = Math.cos(ry), sn = Math.sin(ry); for (let a = -L / 2; a <= L / 2 + 0.01; a += step) for (const b of [D / 2 - 0.8]) c.obs.push([p[0] + cs * a + sn * b, p[2] - sn * a + cs * b, 0.95]); for (const a of [-L / 2 + 0.8, L / 2 - 0.8]) for (let b = -D / 2; b < D / 2; b += step) c.obs.push([p[0] + cs * a + sn * b, p[2] - sn * a + cs * b, 0.95]); };
-    const house = (k, u, z, s, back) => { const h = this.houses[k]; const p = at(s * u, z); p[1] -= 0.4; const ry = face(s, z); if (GARAGES.some((g) => { const a = g.x - p[0], b = g.z - p[2], C = Math.cos(ry), S = Math.sin(ry); return Math.abs(a * C - b * S) < h.L / 2 + 6 && Math.abs(a * S + b * C) < h.D / 2 + 6; })) return; put(h.wall, h.mat, p, ry); put(h.det, this.det, p, ry); if (!back) wall(p, ry, h.L, h.D); };
+    const house = (k, u, z, s, back) => { const h = this.houses[k]; const p = at(s * u, z); p[1] -= 0.4; const ry = face(s, z); put(h.wall, h.mat, p, ry); put(h.det, this.det, p, ry); if (!back) wall(p, ry, h.L, h.D); };
     // стовпи з натрієвими ліхтарями через один бік
     for (const [s, z] of [[-1, z0 + 8], [1, z0 + 28]]) { const p = at(s * 5.6, z), ry = yaw(z) + (s > 0 ? 0 : Math.PI), dead = hash2(i, s + 3) < 0.13; put(this.lampPost, this.det, p, ry); c.obs.push([p[0], p[2], 0.17]); if (!dead) { put(this.lampGlow, this.mSod, p, ry, false); W.lamps.push({ c, x: p[0] - s * Math.cos(yaw(z)) * 2.6, y: p[1] + 8.3, z: z + s * Math.sin(yaw(z)) * 2.6, sod: true }); } }
     // контактна мережа тролейбуса

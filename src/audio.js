@@ -2,6 +2,7 @@
 // (1000, 2000 … 7000), між якими йде плавний перехід. Чужі машини завжди грають петлю. Сніг, вітер, сигнал і удари — записи. Звідки що взято — у README.
 import { clamp, lerp } from './noise.js';
 import { VER } from './layers.js';
+import { squeal } from './skid.js';
 
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
 const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
@@ -12,26 +13,31 @@ export class Sound {
     const C = this.c = new (window.AudioContext || window.webkitAudioContext)();
     this.muted = false; this.buf = {}; this.eng = {}; this.ex = null; this.wasHit = 0; this.lastGear = 1; this.pop = 0;
     this.master = this.G(0, C.destination);
-    const comp = C.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3.5; comp.connect(this.master); this.out = this.F('highpass', 32, 0.7, comp); // гул, якого не чути, лише з'їдав гучність
+    const comp = C.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 3.5; comp.connect(this.master); this.mix = this.F('highpass', 32, 0.7, comp); // гул, якого не чути, лише з'їдав гучність
+    // Два регулятори гравця: середовище (вітер, сніг, шини, удари, чужі машини) і своя машина (вихлоп, турбіна, передачі)
+    this.vol = { car: 1, env: 1 }; this.out = this.G(1, this.mix); this.own = this.G(1, this.mix); this.demoT = 0;
     // Кабіна: усе, що звучить зовні, приходить у салон приглушеним
-    this.cab = this.F('lowpass', 20000, 0.5, this.out); this.boom = this.F('peaking', 95, 0.9, this.cab); this.boom.gain.value = 0;
+    this.cab = this.F('lowpass', 20000, 0.5, this.out); this.engCab = this.F('lowpass', 20000, 0.5, this.own); this.boom = this.F('peaking', 95, 0.9, this.engCab); this.boom.gain.value = 0;
     this.engBus = this.G(1, this.boom); this.engLp = this.F('lowpass', 3000, 0.6, this.engBus); this.engIn = this.G(1, this.engLp);
     // Легке насичення під навантаженням робить випуск злішим
     const ws = C.createWaveShaper(), k = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const x = i / 512 - 1; k[i] = Math.tanh(x * 2.6 + 0.12) * 0.72; } ws.curve = k; ws.oversample = '2x';
     this.drive = this.G(0, ws); this.dry = this.G(1, this.engIn); ws.connect(this.engIn); this.engSum = this.G(1, this.dry); this.engSum.connect(this.drive);
-    this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8);
+    this.noise = this.makeNoise(); this.wipeG = this.noiseChan('bandpass', 620, 1.6); this.popG = this.noiseChan('lowpass', 420, 0.8, this.engCab);
     // Асфальт: низький гул протектора й мокре шипіння замість хрускоту
     this.humG = this.noiseChan('bandpass', 190, 1.1); this.wetG = this.noiseChan('bandpass', 2600, 0.5);
     // Вихлоп гучніший за решту й має власний шлях: у салоні його глушить обшивка, але низ і постріли лишаються
     const lim = C.createWaveShaper(), lk = new Float32Array(2049); for (let i = 0; i < 2049; i++) { const x = (i / 1024 - 1) * 2, a = Math.abs(x); lk[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.38 * Math.tanh((a - 0.6) / 0.38)); } lim.curve = lk; // удар не має хрипіти, хоч який гучний
     this.master.disconnect(); this.master.connect(this.G(0.5, lim)); lim.connect(C.destination);
     this.exG = this.G(0, this.master); this.exLow = this.F('lowshelf', 130, 0.7, this.exG); this.exLow.gain.value = 5; this.exLp = this.F('lowpass', 12000, 0.5, this.exLow);
+    // Занос: вереск гуми на асфальті й шурхіт снігу, який гребуть шини боком
+    this.skidG = this.G(0, this.cab); this.skidF = this.F('peaking', 1500, 0.8, this.skidG); this.skidF.gain.value = 5; const sq = squeal(C.sampleRate), sb = C.createBuffer(1, sq.length, C.sampleRate), sk = this.skid = C.createBufferSource(); sb.getChannelData(0).set(sq); sk.buffer = sb; sk.loop = true; sk.connect(this.skidF); sk.start();
+    this.scrubF = this.F('highpass', 500, 0.6, this.cab); this.gritG = this.noiseChan('bandpass', 1700, 0.6);
     this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
   F(type, f, q, to) { const b = this.c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; }
   makeNoise() { const C = this.c, b = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = C.createBufferSource(); s.buffer = b; s.loop = true; s.start(); return s; }
-  noiseChan(type, f, q) { const g = this.G(0, this.cab), b = this.F(type, f, q, g); this.noise.connect(b); return g; }
+  noiseChan(type, f, q, to = this.cab) { const g = this.G(0, to), b = this.F(type, f, q, g); this.noise.connect(b); return g; }
   loop(name, to, gain = 0) {
     const b = this.buf[name]; if (!b) return null; const s = this.c.createBufferSource(), g = this.G(gain, to);
     s.buffer = b; s.loop = true; s.loopStart = WRAP; s.loopEnd = WRAP + this.len(name); s.connect(g); s.start(0, WRAP); return { s, g: g.gain, r: s.playbackRate, node: g };
@@ -39,7 +45,7 @@ export class Sound {
   len(name) { return /^bmw-/.test(name) ? 1.92 : { turbo: 3, 'snow-roll': 4, 'snow-plow': 4, wind: 4.4, horn: 56807 / 44100 }[name]; }
   async load() {
     await Promise.all([...LOOPS, ...HITS].map(async (n) => { this.buf[n] = await fetchBuf(this.c, n).catch(() => null); }));
-    this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
+    this.roll = this.loop('snow-roll', this.cab); this.plow = this.loop('snow-plow', this.cab); this.scrub = this.loop('snow-plow', this.scrubF); this.wind = this.loop('wind', this.out); this.gust = this.loop('wind', this.out); this.turbo = this.loop('turbo', this.engBus); this.hornL = this.loop('horn', this.cab);
     this.buf['bmw-3'] ??= await fetchBuf(this.c, 'bmw-3').catch(() => null); // голос чужих машин
     try {
       await this.c.audioWorklet.addModule('src/exhaust.js' + VER); this.exCar = this.car ?? 'bmw';
@@ -55,12 +61,23 @@ export class Sound {
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
-  hush() { this.master.gain.setTargetAtTime(0, this.c.currentTime, 0.12); } // меню: гра стоїть, двигуна не чути
+  // Гучність 0…1,5 з меню; demo дає одразу почути її, бо гра тим часом стоїть
+  volume(k, v) { this.vol[k] = clamp(v, 0, 1.5); }
+  level(k) { const v = this.vol[k]; return v < 1 ? v ** 1.6 : v; }
+  demo(k) {
+    if (this.muted || !this.loaded) return; const t = this.c.currentTime, S = (p, x, d = 0, q = 0.05) => { p?.cancelScheduledValues(t + d); p?.setTargetAtTime(x, t + d, q); }, car = k === 'car';
+    if (car && !this.ex) return; const go = !(t < this.demoT && this.demoK === k); this.demoT = t + 1.6; this.demoK = k;
+    S(this.master.gain, 0.85); S(this.own.gain, 0); S(this.out.gain, car ? 0 : this.level('env')); S(this.exG.gain, car ? 1.3 * this.level('car') : 0);
+    if (!car) { S(this.wind?.g, 0.3); S(this.wind?.r, 1.3); S(this.roll?.g, 0.7); S(this.roll?.r, 1); S(this.plow?.g, 0.2); return; }
+    if (!go) return; const P = this.ex.parameters; S(this.exLp.frequency, 12000); P.get('cut').value = 0; S(P.get('rpm'), 5200, 0, 0.25); S(P.get('load'), 1); S(P.get('load'), 0, 0.8, 0.02); S(P.get('rpm'), 1500, 0.8, 0.5);
+  }
+  hush() { if (this.c.currentTime < this.demoT) return; this.master.gain.setTargetAtTime(0, this.c.currentTime, 0.12); } // меню: гра стоїть, двигуна не чути
   hit(name, gain, rate = 1, to = this.cab) { const b = this.buf[name]; if (!b) return; const s = this.c.createBufferSource(); s.buffer = b; s.playbackRate.value = rate; s.connect(this.G(gain, to)); s.start(); }
   update(v, inside, wph, on, o = {}) {
     const t = this.c.currentTime, S = (p, x, k = 0.05) => p?.setTargetAtTime(x, t, k), sp = Math.hypot(v.v[0], v.v[2]);
     S(this.master.gain, this.muted || !o.playing ? 0 : 0.85, 0.12);
-    S(this.cab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
+    this.demoT = 0; S(this.out.gain, this.level('env')); S(this.own.gain, this.level('car'));
+    S(this.cab.frequency, inside ? 1500 : 16000); S(this.engCab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
     // --- двигун
     const rpm = clamp(v.rpm, 550, 7400), th = v.limiter ? 0 : (v.throttle ?? 0) * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
     const live = rpm * (1 + (rpm < 1100 ? 0.012 * Math.sin(t * 7.3) + 0.008 * Math.sin(t * 17.1) : 0)), x = clamp(live / 1000, 1, 7), a = Math.min(6, Math.floor(x)), f = x - a;
@@ -74,16 +91,19 @@ export class Sound {
       if (v.limiter && v.gasWish > 0.3) this.cutT = t + 0.15; const cut = t < (this.cutT ?? 0) && v.shiftT <= 0 && v.gasWish > 0.3;
       X('rpm', live, 0.012); X('load', gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); this.ex.parameters.get('cut').value = cut ? 1 : 0;
       if (up && gas > 0.5 && rpm > v.spec.redline * 0.55) this.ex.port.postMessage({ bang: 0.45 + 0.4 * gas }); // постріл на перемиканні вгору
-      S(this.exG.gain, inside ? 1.25 : 1.3); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
+      S(this.exG.gain, (inside ? 1.25 : 1.3) * this.level('car')); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
     }
     if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }
-    if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.out); this.lastGear = v.gear;
+    if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.own); this.lastGear = v.gear;
     // --- колеса на снігу
-    let slip = 0, deep = 0, con = 0, ice = 0, bare = 0; for (const w of v.wheels) if (w.contact) { bare += (w.bare ?? 0) / 4; slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
+    let rub = 0, plough = 0, slip = 0, deep = 0, con = 0, ice = 0, bare = 0; for (const w of v.wheels) if (w.contact) { const on = w.bare ?? 0, z = Math.hypot((w.w * v.spec.r - w.vlong) * 0.7, w.vlat); rub += on * clamp((z - 1.6) / 6, 0, 1) * (0.7 + 0.3 * (w.dry ?? 0)) / 4; plough += (1 - on) * (1 - 0.5 * (w.ice ?? 0)) * clamp((z - 1) / 7, 0, 1) / 4; bare += (w.bare ?? 0) / 4; slip += Math.hypot(w.w * v.spec.r - w.vlong, w.vlat) / 4; deep += w.sink / 4; con += 0.25; ice += w.ice / 4; }
     const s1 = Math.min(6, slip), act = sp + s1 * 1.6, dry = this.dryK = lerp(this.dryK ?? 0, bare, 0.12);
     S(this.humG.gain, dry * Math.min(0.55, sp * 0.02) * (inside ? 1.5 : 0.8), 0.08); S(this.wetG.gain, dry * Math.min(0.12, sp * 0.0055) * (inside ? 0.9 : 1.3), 0.08);
     S(this.roll?.g, con * Math.min(1.15, act * 0.045 + Math.min(1, act * 0.3) * deep * 1.6) * (1 - 0.6 * ice) * (1 - 0.82 * dry) * (inside ? 1.5 : 1)); S(this.roll?.r, clamp(0.62 + act * 0.024, 0.6, 1.35));
     S(this.plow?.g, Math.min(1.7, Math.min(1.4, v.plow * 0.9) + (1 - 0.85 * dry) * con * Math.min(0.75, act * 0.02 + deep * Math.min(1, sp) * 1.1)) * (inside ? 1.8 : 1), 0.04); S(this.plow?.r, clamp(0.55 + sp * 0.03 + slip * 0.03, 0.55, 1.4));
+    // --- занос: що більше ковзання, то голосніше й вище
+    S(this.skidG.gain, Math.pow(rub, 0.7) * (inside ? 1.15 : 0.95), rub > (this.rub ?? 0) ? 0.05 : 0.09); S(this.skid.playbackRate, 0.84 + 0.26 * rub + Math.min(0.12, sp * 0.004), 0.08); this.rub = rub;
+    S(this.scrub?.g, Math.pow(plough, 0.8) * (inside ? 2 : 1.6), 0.06); S(this.scrub?.r, 1.15 + 0.6 * plough, 0.08); S(this.gritG.gain, Math.pow(plough, 0.8) * (inside ? 0.2 : 0.13), 0.06);
     // --- вітер
     const g = o.wind ?? 1, q = 0.5 + 0.5 * Math.sin(t * 0.41) * Math.sin(t * 0.17 + 1);
     S(this.wind?.g, Math.min(0.85, sp * sp * 0.00075) * (inside ? 0.6 : 1), 0.15); S(this.wind?.r, 0.9 + sp * 0.022, 0.2); S(this.gust?.g, (0.05 + 0.1 * g * q) * g * (inside ? 0.5 : 1), 0.4); S(this.gust?.r, 0.6 + 0.3 * q, 0.5);

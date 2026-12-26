@@ -8,8 +8,8 @@ import { PHONE } from './phone.js';
 const COUNT = 6; // 0 сніг, 1 брили, 2 стоптаний, 3 асфальт, 4 латаний асфальт, 5 грязюка
 const G = { tGA: { value: null }, tGN: { value: null }, tTrk: { value: null }, tTrkN: { value: null } };
 export async function loadGround(q) {
-  const an = q.an ? 4 : q.msaa ? 8 : 2, n = q.tex * 2, [L, a, b] = await Promise.all([loadLayers('ground', COUNT, n, an, [200, 204, 210, 255]), loadImage('textures/track.webp', { size: n * 2, aniso: an, def: [220, 40, 0, 255] }), loadImage('textures/track-n.webp', { size: n * 2, aniso: Math.min(an, 4) })]);
-  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = q.an ?? Math.min(an, 4); G.tTrk.value = a; G.tTrkN.value = b;
+  const an = q.an ? 4 : q.msaa ? 8 : 4, n = q.tex * 2, [L, a, b] = await Promise.all([loadLayers('ground', COUNT, n, an, [200, 204, 210, 255]), loadImage('textures/track.webp', { size: n * 2, aniso: an, def: [220, 40, 0, 255] }), loadImage('textures/track-n.webp', { size: n * 2, aniso: Math.min(an, 4) })]);
+  [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = q.an ?? an; G.tTrk.value = a; G.tTrkN.value = b;
 }
 
 const VERT_HEAD = 'attribute vec4 aS, aP, aM; attribute float aL; varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;';
@@ -121,6 +121,9 @@ glint = 0.0; if (vD < 18.0) { float r = h31(floor(vec3(uvm * 150.0, 1.0)) + floo
 const lite = (head) => { const swap = (t, call) => { const cut = `textureGrad(${t}, ${call}, `; if (!head.includes(cut)) console.warn('ground.js: немає ' + cut); return cut; };
   for (const [t, at, g] of [['tGN', 'vec3(p * k, L)', 'gA * k, gB * k'], ['tGN', 'vec3(p.yx * k + 0.37, L)', 'gA.yx * k, gB.yx * k'], ['tGA', 'vec3(p * k, L)', 'gA * k, gB * k']]) { const old = swap(t, at) + g + ')'; head = head.replace(old, `(L > 2.5 && L < 4.5 ? ${old} : textureLod(${t}, ${at}, gL + log2(k)))`); }
   return head.replace('vec2 gA, gB;', 'vec2 gA, gB; float gL;'); };
+// Комп'ютер: рельєф сягає далеко вперед. Поріг, де дрібний шар зникає, далі й з плавним згасанням, а читається він на пів рівня різкіше
+const deep = (c) => { for (const [a, b] of [['gB = dFdy(uvm);', 'gB = dFdy(uvm); gA *= 0.7; gB *= 0.7;'], ['exp(-vD * 0.05)', 'exp(-vD * 0.018)'], ['rk < 0.97 || vD < 22.0', 'rk < 0.97 || vD < 80.0'], ['slope = s0.xy * 0.55;', 'slope = s0.xy * 0.55 * (1.0 - smoothstep(50.0, 80.0, vD) * step(0.97, rk));'],
+  ['if (vD < 28.0) {', 'if (vD < 90.0) {'], ['c0.xy * 0.75 + c1.xy * 0.45, 0.8)', 'c0.xy * 0.75 + c1.xy * 0.45, 0.8 * (1.0 - smoothstep(60.0, 90.0, vD)))'], ['vD < 45.0 ? nrm90(5.0, uvm, 0.25) :', 'vD < 110.0 ? nrm90(5.0, uvm, 0.25) * (1.0 - smoothstep(75.0, 110.0, vD)) :']]) { if (!c.includes(a)) console.warn('ground.js: немає ' + a); c = c.replace(a, b); } return c; };
 const liteColor = (c) => c.replace('gB = dFdy(uvm);', 'gB = dFdy(uvm); { float M = max(dot(gA, gA), dot(gB, gB)), A = abs(gA.x * gB.y - gA.y * gB.x); gL = 0.5 * log2(max(M, 1e-12)) + log2(float(textureSize(tGN, 0).x)) - min(0.5 * log2(max(M / max(A, 1e-12), 1.0)), 1.0); }');
 
 export function groundMaterial() {
@@ -135,7 +138,7 @@ export function groundMaterial() {
     let pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = saturate( mix( dotNL, mix( dot( snowG, directLight.direction ), dotNL, 0.52 ) + 0.02, snowW ) );')
       .replace('reflectedLight.directSpecular += irradiance * specularBRDF', 'reflectedLight.directSpecular += saturate( dot( geometryNormal, directLight.direction ) ) * directLight.color * specularBRDF');
     if (PHONE) pars = pars.replace(/vec3 specularBRDF = (BRDF_GGX\([^;]+\));/, 'vec3 specularBRDF = material.roughness < 0.86 ? $1 : vec3( 0.0 );');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (PHONE ? lite(HEAD) : HEAD)).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', PHONE ? liteColor(COLOR) : COLOR)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + (PHONE ? lite(HEAD) : HEAD)).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', PHONE ? liteColor(COLOR) : deep(COLOR))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = snowN; vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>

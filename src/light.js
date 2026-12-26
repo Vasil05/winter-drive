@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { smooth } from './noise.js';
 
 // Кожна лампа коштує часу на кожному пікселі, тож рахуємо лише ті, що справді дістають:
-// салон не бачить власних фар (перші дві), а світ не бачить лампочок у салоні (після четвертої)
+// салон не бачить власних фар (перші дві), а світ не бачить лампочок у салоні (після четвертої), а стіни міста (WALL) рахують ліхтарі самі, у walls.js
 {
   const k = 'lights_fragment_begin', C = THREE.ShaderChunk, wrap = (src, light, cond) => src.replace(new RegExp(`(for \\( int i = 0; i < ${light}; i \\+\\+ \\) \\{)([\\s\\S]+?)(\\n\\t\\}\\s+#pragma unroll_loop_end)`), `$1\n#if ${cond}$2\n#endif$3`);
-  C[k] = wrap(wrap(C[k], 'NUM_POINT_LIGHTS', '! defined( CAR ) && UNROLLED_LOOP_INDEX < 4 || defined( CAR )'), 'NUM_SPOT_LIGHTS', '! defined( CAR ) || UNROLLED_LOOP_INDEX > 1');
+  C[k] = wrap(wrap(C[k], 'NUM_POINT_LIGHTS', '( ! defined( CAR ) && UNROLLED_LOOP_INDEX < 4 || defined( CAR ) ) && ( ! defined( WALL ) || UNROLLED_LOOP_INDEX > 2 )'), 'NUM_SPOT_LIGHTS', '! defined( CAR ) || UNROLLED_LOOP_INDEX > 1');
 }
 export const CONE = 0.66;
 const N = 256;

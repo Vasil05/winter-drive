@@ -4,7 +4,7 @@ import { noise1, smooth, clamp } from './noise.js';
 
 export const ROAD_HALF = 3.35, START_Z = 185, Z0 = 60, Z1 = 4300; // Z0..Z1 — де головна дорога є; далі її підхоплюють дороги з net.js
 // Вісь дороги: сума синусоїд. Повороти від плавних до R≈90 м.
-const W = [[72, 0.0083, 0.4], [6.5, 0.029, 1.7], [30, 0.0046, 2.1]];
+const W = [[72, 0.0083, 0.4], [6.5, 0.029, 1.7], [30, 0.0046, 2.1]]; export const AXIS = W;
 const X0 = W.reduce((s, [a, k, p]) => s + a * Math.sin(p), 0);
 export function roadX(z) { let x = -X0; for (const [a, k, p] of W) x += a * Math.sin(k * z + p); return x; }
 export function roadDX(z) { let d = 0; for (const [a, k, p] of W) d += a * k * Math.cos(k * z + p); return d; }

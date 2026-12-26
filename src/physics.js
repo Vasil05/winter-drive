@@ -35,6 +35,25 @@ export const CARS = {
 };
 // Довший, ширший і трохи прудкіший американець 1967 року на тій самій схемі
 CARS.bokaroo = { ...CARS.defender, name: 'Bokaroo 67', mass: 1960, inertia: [3300, 3650, 1150], a: 1.27, b: 1.345, track: 1.565, cg: 0.63, r: 0.385, half: [0.95, 2.2], kF: 24500, kR: 24000, cF: 3450, cR: 3400, torque: CARS.defender.torque.map(([n, t]) => [n, t * 1.12]), top: 32, grip: 1.5, float: 0.38 };
+// Ралійна Audi Sport quattro S1 (група B): коротка база, наддув, жорсткі самоблоки, шипи й глибокий протектор (loose — тримає
+// на ґрунті, снігу й грязюці), довгий хід підвіски, більший виворот коліс. Керується ковзанням, а не проти нього.
+CARS.s1 = { name: 'Audi Sport quattro S1, 1986', drive: 'awd', rally: true, mass: 1090, inertia: [1500, 1650, 420], a: 1.02, b: 1.185, track: 1.56, cg: 0.47, r: 0.315, strut: 0.25, clear: 0.21, half: [0.92, 2.05],
+  kF: 27000, kR: 25500, cF: 3300, cR: 3150, arbF: 6500, arbR: 8500, torque: [[600, 110], [2000, 190], [3000, 330], [4200, 450], [5500, 480], [7000, 460], [7800, 410], [8400, 0]],
+  gears: [-3.4, 0, 3.5, 2.24, 1.6, 1.2, 0.93], final: 4.3, redline: 8000, shiftUp: 1.18, engI: 0.13, brake: 2700, brakeBias: 0.56, lsdPre: 160, lsdK: 0.5, centrePre: 160, centreK: 0.5, cdA: 0.95, turbo: true, loose: 1.42, lock: 0.72, float: 0.6, steady: 0.5, ang: 1.35 };
+// Audi A8 4.2 quattro: довга, важка, м'яка. Стабілізація (esp) і тяга за потреби: знесла — система вже пригальмувала колесо
+CARS.a8 = { name: 'Audi A8 4.2 quattro, 1997', drive: 'awd', mass: 1780, inertia: [3300, 3650, 680], a: 1.27, b: 1.612, track: 1.56, cg: 0.54, r: 0.35, half: [0.94, 2.46], strut: 0.21, clear: 0.17,
+  kF: 27000, kR: 23500, cF: 3500, cR: 3200, arbF: 15000, arbR: 8500, torque: [[600, 230], [1500, 330], [2500, 385], [3500, 410], [4500, 395], [5700, 380], [6300, 330], [6900, 0]],
+  gears: [-4.0, 0, 3.57, 2.2, 1.51, 1.0, 0.8], final: 3.2, redline: 6500, engI: 0.26, brake: 3500, brakeBias: 0.64, lsdPre: 60, lsdK: 0.2, centrePre: 160, centreK: 0.45, cdA: 0.63, calm: 1.32, esp: 1.55, tc: true };
+CARS.e34 = { name: 'BMW M5 E34 3.8, 1995', drive: 'rwd', mass: 1725, inertia: [2700, 3050, 640], a: 1.33, b: 1.431, track: 1.51, cg: 0.52, r: 0.325, half: [0.88, 2.36],
+  kF: 29000, kR: 31000, cF: 3000, cR: 3150, arbF: 16000, arbR: 9500, torque: [[600, 210], [1500, 290], [2500, 330], [3500, 365], [4750, 400], [5800, 385], [6900, 345], [7300, 280], [7600, 0]],
+  gears: [-3.75, 0, 4.23, 2.51, 1.67, 1.23, 1.0, 0.83], final: 3.23, redline: 7200, engI: 0.22, brake: 3000, brakeBias: 0.64, lsdPre: 60, lsdK: 0.25, cdA: 0.72 };
+CARS.rs2 = { name: 'Audi RS2 Avant, 1995', drive: 'awd', mass: 1595, inertia: [2450, 2750, 610], a: 1.07, b: 1.54, track: 1.47, cg: 0.53, r: 0.305, half: [0.86, 2.27],
+  kF: 33000, kR: 28500, cF: 3150, cR: 2850, arbF: 17000, arbR: 11000, torque: [[600, 140], [1500, 205], [2300, 310], [3000, 410], [4500, 400], [5500, 370], [6500, 340], [7100, 220], [7400, 0]],
+  gears: [-3.5, 0, 3.5, 1.89, 1.32, 1.03, 0.79, 0.68], final: 4.11, redline: 7000, engI: 0.2, brake: 3100, brakeBias: 0.66, lsdPre: 30, lsdK: 0.12, cdA: 0.72, turbo: true, centrePre: 100, centreK: 0.45 };
+// Мотор за задньою віссю: зад тягне й заноситься маятником, перед легкий
+CARS.p911 = { name: 'Porsche 911 Carrera RS, 1995', drive: 'rwd', mass: 1310, inertia: [1750, 1950, 500], a: 1.39, b: 0.882, track: 1.45, cg: 0.47, r: 0.32, half: [0.87, 2.1],
+  kF: 23000, kR: 35000, cF: 2500, cR: 3500, arbF: 15000, arbR: 11000, torque: [[600, 170], [1500, 235], [2500, 285], [3500, 315], [5400, 355], [6500, 325], [6900, 280], [7200, 0]],
+  gears: [-3.15, 0, 3.15, 2.0, 1.52, 1.22, 1.0, 0.82], final: 3.44, redline: 6800, engI: 0.15, brake: 2700, brakeBias: 0.55, lsdPre: 110, lsdK: 0.4, cdA: 0.68, rear: 1.2 };
 const G = 9.81;
 const S1 = {}, S2 = {};
 // Скільки снігу лишається під колесом: тонкий шар ущільнюється, товстий продавлюється майже до землі
@@ -55,14 +74,14 @@ export class Vehicle {
         load, fx: 0, fy: 0, slip: 0, kap: 0, tanA: 0, sink: 0, depth: 0, ice: 0, y: 0, contact: true, cx: 0, cy: 0, cz: 0, vlat: 0, vlong: 0, dig: 0, frac: 0.7 };
     });
   }
-  reset(z, u = -1.68, turn = 0) { this.winch = null;
-    const x = toWorldX(u, z), yaw = Math.atan(roadDX(z)) + turn;
+  reset(z, u = -1.68, turn = 0) { this.place(toWorldX(u, z), z, Math.atan(roadDX(z)) + turn); }
+  place(x, z, yaw) { this.winch = this.route = null; this.planes ??= [];
     this.p = [0, 0, 0]; this.v = [0, 0, 0]; this.o = [0, 0, 0]; // o — кутова швидкість у світі
     this.q = [0, 0, 0, 1];
     this.p[0] = x; this.p[2] = z;
     this.p[1] = surface(x, z, S1).h - S1.depth * 0.6 + this.spec.cg + 0.03;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null;
+    this.rpmW = 80; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null; this.drift = 0; this.mu = 0.5;
     for (const w of this.wheels) { w.w = 0; w.comp = w.load0 / w.k; w.dig = 0; }
     this.basis();
   }
@@ -145,7 +164,7 @@ export class Vehicle {
     const lat = v[0] * R[0] + v[2] * R[2]; if (Math.abs(lat) > 0.5) for (let o = -1.8; o <= 1.81; o += 0.12) { this.toWorld(Math.sign(lat) * 0.8, low - 0.03, o, P); press(P[0], P[2], P[1], 0.45); }
   }
   control(dt, inp) {
-    const v = this.speed;
+    const v = this.speed, s0 = this.spec;
     let th = inp.throttle, br = inp.brake;
     if (this.auto) {
       // У автоматі «назад» після зупинки вмикає задній хід
@@ -162,7 +181,7 @@ export class Vehicle {
         else if (this.rpm > lerp(3300, 6000, th * th) * sh && this.rpm > rpmAt(this.gear) * 1.35 && this.gear < 4 && v > 1.5) this.shift(1); // буксує: вища передача чіпляється краще
       }
     }
-    if (this.assist.asc && this.gear > 1) {
+    if ((this.assist.asc || s0.tc && this.drift < 0.3) && this.gear > 1) {
       let s = 0; for (const w of this.wheels) if (w.driven) s = Math.max(s, w.w * this.spec.r - Math.max(v, 0));
       this.ascCut = lerp(this.ascCut ?? 1, clamp(1 - (s - 0.9) * 0.55, 0.12, 1), 1 - Math.exp(-dt * 12));
       th *= this.ascCut;
@@ -170,9 +189,11 @@ export class Vehicle {
     this.gasWish = Math.max(inp.throttle, this.gear === 0 ? inp.brake : 0);
     this.ascOn = this.assist.asc && (this.ascCut ?? 1) < 0.8;
     if (this.spec.top) th *= clamp((this.spec.top - Math.abs(v)) * 0.5, 0, 1);
+    // Зрив: ручник відпускає електроніку й корму, газ у заносі тримає її відпущеною, а рівна їзда за секунду повертає як було
+    const beta = Math.abs(Math.atan2(this.v[0] * this.R[0] + this.v[2] * this.R[2], Math.max(1, Math.abs(v)))); this.drift = inp.handbrake > 0.3 && Math.abs(v) > 3 ? Math.min(1, this.drift + dt * 8) : Math.max(inp.throttle > 0.35 && beta > 0.16 ? Math.min(this.drift, 0.75) : 0, this.drift - dt * 0.9);
     this.throttle = th; this.brake = br; this.hand = inp.handbrake;
     this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? 2.6 : 7)));
-    this.steer = inp.steer * 0.6; // рад на колесах, максимум ~34°
+    this.steer = inp.steer * (s0.lock ?? 0.6); // рад на колесах, максимум ~34°
     this.shiftT = Math.max(0, this.shiftT - dt);
   }
   step(dt) {
@@ -196,7 +217,7 @@ export class Vehicle {
       const slopeX = (firm(at[0] + 0.2, at[2], frac) - firm(at[0] - 0.2, at[2], frac)) / 0.4;
       const slopeZ = (firm(at[0], at[2] + 0.2, frac) - firm(at[0], at[2] - 0.2, frac)) / 0.4;
       const nl = 1 / Math.hypot(slopeX, 1, slopeZ), n = [-slopeX * nl, nl, -slopeZ * nl];
-      w.depth = S1.depth; w.ice = S1.ice; w.rut = S1.rut; w.off = Math.abs(S1.u) > 3.6;
+      w.depth = S1.depth; w.ice = S1.ice; w.rut = S1.rut; w.off = Math.abs(S1.s) > 3.6;
       // Просідання: залежить від навантаження; буксуюче колесо закопується, швидке — «спливає»
       const vh = Math.hypot(this.v[0], this.v[2]);
       const spin = Math.abs(w.w * s.r - w.vlong);
@@ -213,7 +234,7 @@ export class Vehicle {
       const other = W[(w.front ? 0 : 2) + (w.x > 0 ? 1 : 0)];
       const arb = (w.front ? s.arbF : s.arbR) * (comp - Math.max(0, other.comp));
       let N = w.k * comp + clamp(compV, -3, 3) * w.c * (compV > 0 ? 0.75 : 1.15) + arb;
-      const bump = comp - (w.L0 - 0.035); if (bump > 0) N += 260000 * bump;
+      const bump = comp - (w.L0 - 0.035); if (bump > 0) N += 260000 * bump * (compV > 0 ? 1 : 0.2); // відбійник підвіски гумовий: удар приймає, а назад майже не віддає, інакше машину підкидає
       N = clamp(N, 0, 32000); w.load = N;
 
       const cp = [at[0] - U[0] * (dist), at[1] - U[1] * (dist), at[2] - U[2] * (dist)];
@@ -229,9 +250,10 @@ export class Vehicle {
       w.vlong = vx; w.vlat = vy;
       // Зчеплення: накатана колія слизька, лід — дуже, пухкий сніг дає шині «зачепитись»
       const loose = smooth(0.03, 0.16, w.depth);
-      let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.66, S1.bare ?? 0); mu = lerp(mu, s.grip ? 0.33 : 0.25, w.ice); if (s.grip) mu *= lerp(s.grip, 1.12, S1.bare ?? 0); w.bare = S1.bare ?? 0; if (!w.front) mu *= 1.13; // шиповані шини; корма тримається трохи краще за ніс
+      const bare = S1.bare ?? 0, mud = S1.mud ?? 0; let mu = lerp(0.44, 0.46, loose); mu = lerp(mu, 0.5, mud); mu = lerp(mu, lerp(0.66, 0.84, S1.dry ?? 0), bare); // суха траса тримає майже як улітку
+      mu = lerp(mu, s.grip ? 0.33 : 0.25, w.ice); if (s.grip) mu *= lerp(s.grip, 1.12, bare); if (s.loose) mu *= lerp(s.loose, 1.06, bare); if (s.calm) mu *= lerp(lerp(s.calm, 1.1, bare), 1, this.drift); w.bare = bare; w.mud = mud; w.dry = S1.dry ?? 0; if (!w.front) mu *= lerp(s.rear ?? 1.13, (s.rear ?? 1.13) * (s.esp ? 0.7 : 0.94), this.drift); this.mu += (mu - this.mu) * Math.min(1, dt * 3); // шиповані шини; корма тримається трохи краще за ніс
       mu *= (1 - 0.06 * (N / 3600 - 1)) * (1 + 0.45 * this.rock * smooth(0.02, 0.1, w.depth));
-      const kp = lerp(0.11, 0.24, loose), ap = lerp(0.13, 0.22, loose), fall = lerp(lerp(0.12, 0.02, loose), 0.24, w.ice);
+      const kp = lerp(0.11, 0.24, loose), ap = lerp(0.13, 0.22, loose) * (s.ang ?? 1), fall = lerp(lerp(0.12, 0.02, loose), 0.24, w.ice);
       const D = Math.max(Math.abs(vx), 0.6);
       const tK = (w.w * s.r - vx) / D, tA = -vy / D;
       // Довжина релаксації: сила наростає не миттєво, а за частину оберту
@@ -244,7 +266,7 @@ export class Vehicle {
       w.tyreFx = fx; w.dFx = mu * N * 1.4 / kp * s.r / D;
       // Опір снігу: шина пхає перед собою вал, тим більше, чим глибше просіла
       const sk = Math.max(0, w.sink - 0.015);
-      const plow = 4300 * Math.pow(sk, 1.25) * (1 + 0.035 * vh) * loosen;
+      const plow = 4300 * Math.pow(sk, 1.25) * (1 + 0.035 * Math.min(vh, 32)) * loosen;
       const sat = Math.min(1, Math.hypot(vx, vy) / 0.35);
       const vt = Math.hypot(vx, vy) + 1e-4;
       fx -= (plow * 0.95 + 0.014 * N) * sat * vx / vt;
@@ -256,7 +278,7 @@ export class Vehicle {
 
     this.driveline(dt);
     this.body(dt);
-    if (s.esp) this.stabilize();
+    if (s.esp) this.stabilize(); this.steadyUp();
     if (this.winch) this.pull(dt);
 
     // --- Інтегрування
@@ -278,9 +300,20 @@ export class Vehicle {
   stabilize() {
     const { R, F, U, spec: s } = this, v = this.speed; let on = 0; for (const w of this.wheels) if (w.contact) on += 0.25; if (on < 0.5 || Math.abs(v) < 2.5) return;
     const lat = this.v[0] * R[0] + this.v[2] * R[2], lim = 5.2 / Math.abs(v), want = clamp(v * Math.tan(this.steer) / (s.a + s.b), -lim, lim), yaw = this.o[1];
-    const M = clamp((want - yaw) * 15000 + Math.atan2(lat, Math.abs(v)) * Math.sign(v) * 22000, -9000, 9000) * on * s.esp * clamp((Math.abs(v) - 2.5) / 3, 0, 1);
+    const M = clamp((want - yaw) * 15000 + Math.atan2(lat, Math.abs(v)) * Math.sign(v) * 22000, -9000, 9000) * on * s.esp * (1 - this.drift) * clamp((Math.abs(v) - 2.5) / 3, 0, 1);
     const roll = -R[1], rate = this.o[0] * F[0] + this.o[1] * F[1] + this.o[2] * F[2], T = Math.abs(roll) > 0.3 ? clamp(roll * 9000 - rate * 2600, -9000, 9000) : 0; // на межі перекидання система підхоплює
     for (let i = 0; i < 3; i++) this.To[i] += U[i] * M + F[i] * T;
+  }
+  // Занос вільний до ~32°, далі водій і диференціали ловлять корму: машина йде боком, а не крутиться дзиґою. У ралійної (steady) хапка міцніша.
+  // На великій швидкості корпус гасить рискання, а на межі перекидання підхоплює крен
+  steadyUp() {
+    const { R, U, F, spec: s } = this, v = this.speed; let on = 0; for (const w of this.wheels) if (w.contact) on += 0.25; 
+    const roll = -R[1], rate = this.o[0] * F[0] + this.o[1] * F[1] + this.o[2] * F[2], sp = Math.hypot(this.v[0], this.v[2]); // межа перекидання: масу тримає земля, доки машина не стала на бік
+    if (!s.esp && sp > 4 && U[1] > 0.1 && Math.abs(roll) > 0.22) { const T = clamp((Math.abs(roll) - 0.22) * Math.sign(roll) * 42000 - rate * 6500, -20000, 20000) * s.mass / 1500 * Math.max(on, 0.35); for (let i = 0; i < 3; i++) this.To[i] += F[i] * T; }
+    if (v < 4 || on < 0.5) return;
+    const m = s.mass / 1090, b = Math.atan2(this.v[0] * R[0] + this.v[2] * R[2], v), x = Math.abs(b) - 0.55, g = clamp((v - 4) / 5, 0, 1) * on * m, k = (s.steady ?? 1.15) * g, y = this.o[1];
+    let M = s.steady ? -y * 700 * k : 0; if (x > 0) M += (Math.sign(b) * Math.min(x, 0.6) * 16000 - y * 2600) * k; if (this.hand > 0.3) M *= 0.45; M -= y * 8000 * m * on * smooth(24, 50, v) * (1 - this.drift);
+    for (let i = 0; i < 3; i++) this.To[i] += U[i] * M;
   }
   // Лебідка: трос від переднього бампера до дерева чи стовпа
   pull(dt) {
@@ -309,7 +342,7 @@ export class Vehicle {
       if (Math.abs(wd) * 9.55 > 1050 && this.shiftT <= 0) eng = 1;
       this.clutch += clamp(eng - this.clutch, -dt * 14, dt * 5);
       const want = (this.rpmW - wd) / (dt * (1 / s.engI + 1 / Id)) * 0.8;
-      load = clamp(want, -330 * this.clutch, 330 * this.clutch);
+      const hold = (s.hold ??= Math.max(330, 1.3 * Math.max(...s.torque.map((q) => q[1])))) * this.clutch; load = clamp(want, -hold, hold); // зчеплення мусить тримати свій мотор
     }
     this.load = load;
     this.rpmW = Math.max(30, this.rpmW + (Te - load) / s.engI * dt);
@@ -359,7 +392,7 @@ export class Vehicle {
       const soft = Math.min(pen, S1.depth);
       let N = area * soft * 3200 * (1 + soft * 7) * (1 - 0.65 * this.rock), drag = area * soft * (2600 + 260 * sp) * (1 - 0.75 * this.rock) * fl;
       if (v[1] < 0) N -= v[1] * area * soft * 6000;
-      if (hard > 0) { N += hard * 90000 - Math.min(0, v[1]) * 5000; drag += 0.35 * N; }
+      if (hard > 0) { N += hard * 90000 * (v[1] > 0 ? 0.35 : 1) - Math.min(0, v[1]) * 5000; drag += 0.35 * N; }
       N = Math.min(N, 40000);
       const sat = Math.min(1, sp / 0.4) * drag / sp;
       this.addForce(r, [-v[0] * sat, N - v[1] * sat * 0.3, -v[2] * sat]);
@@ -373,10 +406,18 @@ export class Vehicle {
       const r = [P[0] - this.p[0], P[1] + pen * 0.4 - this.p[1], P[2] - this.p[2]], v = this.velAt(r), { R, F } = this;
       const n = [R[0] * nx + F[0] * nz, R[1] * nx + F[1] * nz, R[2] * nx + F[2] * nz], vn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2]; if (vn <= 0) continue;
       const f = Math.min(width * pen * (3600 * Math.min(1, vn / 0.4) + 125 * vn * vn), 14000) * (1 - 0.75 * this.rock) * (0.5 + 0.5 * fl);
+      const side = r[0] * R[0] + r[2] * R[2], ease = side * 0.6 * nz * nz; r[0] -= R[0] * ease; r[2] -= R[2] * ease; // край бампера в снігу гальмує, але не вириває кермо з рук
       this.addForce(r, [-n[0] * f, -n[1] * f, -n[2] * f]); plow += f * vn;
     }
     this.belly = belly; this.plow += (plow / 60000 - this.plow) * 0.02;
-    for (const c of this.obstacles(this.p[0], this.p[2])) this.collide(c);
+    for (const c of this.obstacles(this.p[0], this.p[2])) this.collide(c); if (this.planes.length) this.fence();
+  }
+  // Довгі рівні стінки (тунель, розділювач, відбійник): площини [nx, nz, d], машина мусить лишатися там, де n·p ≥ d
+  fence() {
+    const { R, F, p, spec: s } = this, [HX, HZ] = s.half ?? [0.86, 2.2]; for (const [nx, nz, d] of this.planes) for (const a of [-1, 1]) for (const b of [-1, 1]) {
+      const r = [R[0] * HX * a + F[0] * HZ * b, 0, R[2] * HX * a + F[2] * HZ * b], pen = d - (nx * (p[0] + r[0]) + nz * (p[2] + r[2])); if (pen <= 0 || pen > 2) continue; p[0] += nx * pen * 0.35; p[2] += nz * pen * 0.35;
+      const v = this.velAt(r), vn = v[0] * nx + v[2] * nz; if (vn >= 0) continue; const rn = r[2] * nx - r[0] * nz, j = -vn * 1.12 / (1 / s.mass + rn * rn / s.inertia[1]), vt = -v[0] * nz + v[2] * nx, jt = clamp(-vt * s.mass * 0.3, -0.22 * j, 0.22 * j), jx = nx * j - nz * jt, jz = nz * j + nx * jt; this.v[0] += jx / s.mass; this.v[2] += jz / s.mass; this.o[1] += (r[2] * jx - r[0] * jz) / s.inertia[1]; if (-vn > 0.5) this.hit = Math.max(this.hit, -vn);
+    }
   }
   collide([cx, cz, cr, cvx = 0, cvz = 0, onHit, body]) { // body: у того, в кого влучили, є маса й обертання; без нього це стіна або дерево
     const B = body?.c; if (B) { cvx = B.vx ?? 0; cvz = B.vz ?? 0; } // швидкість беремо живу: за один кадр ударів може бути кілька

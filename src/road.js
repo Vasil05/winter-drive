@@ -1,82 +1,19 @@
-// Опис світу як функцій від координат. Фізика й графіка беруть висоту звідси,
-// тому колесо їде точно по тій колії, яку видно.
-// Машина їде в бік +z, вліво = +x. u — відстань упоперек дороги від осі (метри).
+// Поверхня світу: висота, пухкий сніг, колії, лід, грязюка в будь-якій точці. Фізика й графіка беруть усе звідси,
+// тому колесо їде точно по тій колії, яку видно. Де які дороги, знають base.js (головна) і net.js (решта).
 import { noise1, noise2, smooth, clamp, lerp } from './noise.js';
+import { ROAD_HALF, LANE_W, WILD_Z, wild, roadY, roadU, widen, sideU, drift, city, clean, village, iceAt } from './base.js';
+import { gather, field, ringC } from './net.js';
+export * from './base.js';
 
-export const ROAD_HALF = 3.35;
-export const START_Z = 185;
-export const VILLAGE_PERIOD = 1500;
-
-// Вісь дороги: сума синусоїд. Повороти від плавних до R≈90 м.
-const W = [[72, 0.0083, 0.4], [6.5, 0.029, 1.7], [30, 0.0046, 2.1]];
-const X0 = W.reduce((s, [a, k, p]) => s + a * Math.sin(p), 0);
-export function roadX(z) { let x = -X0; for (const [a, k, p] of W) x += a * Math.sin(k * z + p); return x; }
-export function roadDX(z) { let d = 0; for (const [a, k, p] of W) d += a * k * Math.cos(k * z + p); return d; }
-export function roadDDX(z) { let d = 0; for (const [a, k, p] of W) d -= a * k * k * Math.sin(k * z + p); return d; }
-export function curvature(z) { const d = roadDX(z); return roadDDX(z) / Math.pow(1 + d * d, 1.5); }
-const hill0 = (z) => 2.8 * Math.sin(z * 0.0113 + 2.2) + 0.6 * Math.sin(z * 0.041 + 1) - 2.8 * Math.sin(2.2) - 0.6 * Math.sin(1);
-export function roadY(z) { return hill0(z) * (1 - 0.75 * wild(z)); }
-export function roadU(x, z) { const d = roadDX(z); return (x - roadX(z)) / Math.sqrt(1 + d * d); }
-// Траса на 4 смуги: на скільки ширша кожна половина дороги (0 або 3.36 м). Узбіччя, ліс і з'їзди відсуваються разом із краєм
-export const LANE_W = 3.36;
-export function widen(z) { const d = z - wildC(z); return z < 0 ? 0 : LANE_W * smooth(-545, -480, d) * (1 - smooth(-20, 45, d)); }
-// s — відстань від осі, ніби дорога звичайна: з неї беруть вал, кювет, ліс, гору й озеро
-export function sideX(s, z) { return toWorldX(s + Math.sign(s) * widen(z), z); }
-export function sideU(x, z) { const u = roadU(x, z), a = Math.abs(u) - widen(z); return a > 0 ? Math.sign(u) * a : 0; }
-export function laneU(z, dir, lane = 1) { const T = ringTab(z); return T ? T.at(T.u, z, dir) : dir * (1.68 + lane * widen(z)); } // dir: -1 наша смуга, 1 зустрічна; lane: 0 внутрішня, 1 зовнішня
-export function toWorldX(u, z) { const d = roadDX(z); return roadX(z) + u * Math.sqrt(1 + d * d); }
-
-// 0 — ліс, 1 — дачне селище
-export function village(z) {
-  const c = Math.round((z - 420) / VILLAGE_PERIOD) * VILLAGE_PERIOD + 420;
-  return z < -200 ? 0 : 1 - smooth(110, 170, Math.abs(z - c));
-}
-// Місто 90-х: кожні 3 км, між селищами. 1 — вулиця, 0 — траса
-export const CITY_Z = 1080, CITY_PERIOD = 3000;
-export function city(z) { const c = Math.round((z - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z; return z < 0 ? 0 : 1 - smooth(255, 300, Math.abs(z - c)); }
-// Дикі місця: кожні 3 км ліворуч гора з ґрунтівкою через вершину, праворуч замерзле озеро, а дорогу перетинає річка
-export const WILD_Z = 2650, WILD_PERIOD = 3000, WILD_HALF = 330;
-export const wildC = (z) => Math.round((z - WILD_Z) / WILD_PERIOD) * WILD_PERIOD + WILD_Z;
-export function wild(z) { return z < 0 ? 0 : 1 - smooth(270, WILD_HALF, Math.abs(z - wildC(z))); }
-export function edge(z) { return wild(z) > 0.02 ? 124 : Math.abs(z - ringC(z)) < 70 && z > 0 ? 112 : 78; } // далі світ не насипано
-// Кільце на в'їзді в місто: острів, навколо нього дві смуги одностороннього руху, з боків відходять вулиці.
-// (u, t) — координати від центру: u впоперек траси, t уздовж. Їдуть проти годинникової стрілки, якщо дивитися згори
-export const RING_R = 14, RING_LANE = 1.68;
-export const ringC = (z) => Math.round((z - CITY_Z + 360) / CITY_PERIOD) * CITY_PERIOD + CITY_Z - 360;
-const ringK = new Map(), slopeAt = (c) => { let v = ringK.get(c); if (!v) { const d = roadDX(c); ringK.set(c, v = [d, Math.hypot(1, d)]); } return v; };
-export function ringUT(x, z, c = ringC(z)) { const [d, k] = slopeAt(c), u = roadU(x, z); return [u, d * u + k * (z - c)]; }
-export function ringXZ(u, t, c) { const [d, k] = slopeAt(c), z = c + (t - d * u) / k; return [toWorldX(u, z), z]; }
-export const ringNear = (z, r = 66) => z > 0 && Math.abs(z - ringC(z)) < r;
-// Відстань до осі найближчої проїзної частини, наче дорога звичайна (край на ROAD_HALF)
-function ringA(u, t) {
-  const R = Math.hypot(u, t), ar = Math.abs(R - RING_R) * ROAD_HALF / 4; if (R < RING_R) return ar;
-  const lim = 2.9 * (1 - smooth(17.5, 22, R)), am = Math.max(Math.min(Math.abs(u), Math.abs(t)), lim), h = Math.max(0, 1 - Math.abs(am - ar) / 3); return Math.max(0, Math.min(am, ar) - h * h * 0.75 * smooth(2.5, 4, Math.min(am, ar)));
-}
-export function roadGap(x, z) { if (!ringNear(z)) return Math.abs(sideU(x, z)); const [u, t] = ringUT(x, z); return ringA(u, t); }
-// Шлях наскрізь через кільце для кожного напрямку: таблиця за z. u — де їхати, more — на скільки шлях довший за пряму
-const TAB = new Map(), TN = 25, TS = 0.25, T0 = 18.1, T1 = RING_R * Math.SQRT1_2;
-function ringTab(z) {
-  if (z < 0) return null; const c = ringC(z); if (Math.abs(z - c) >= TN) return null; let T = TAB.get(c); if (T) return T;
-  const [d, k] = slopeAt(c), n = TN / TS * 2 + 1, mk = (dir) => { // dir -1: їдемо вздовж +z правим боком
-    const Z = [], U = [], L = []; let l = 0, p = null; for (let t = -40; t <= 40; t += 0.05) { const a = Math.abs(t), b = a >= T0 ? 0 : a > T1 ? T0 - a : Math.sqrt(RING_R * RING_R - t * t) - 1.68, u = dir * (1.68 + Math.max(0, b)), q = (t - d * u) / k; if (p) l += Math.hypot(t - p[0], u - p[1]); p = [t, u]; Z.push(q); U.push(u); L.push(l); }
-    const u = new Float32Array(n), m = new Float32Array(n); let j = 0; for (let i = 0; i < n; i++) { const q = -TN + i * TS; while (Z[j + 1] < q) j++; const f = (q - Z[j]) / (Z[j + 1] - Z[j]); u[i] = U[j] + (U[j + 1] - U[j]) * f; m[i] = L[j] + (L[j + 1] - L[j]) * f - q * k; }
-    const m0 = m[0]; for (let i = 0; i < n; i++) m[i] -= m0; return { u, m }; }, A = mk(-1), B = mk(1);
-  T = { u: [A.u, B.u], m: [A.m, B.m], at(tab, z, dir) { const q = clamp((z - c + TN) / TS, 0, n - 1.001), i = Math.floor(q), f = q - i, v = tab[dir > 0 ? 1 : 0]; return v[i] + (v[i + 1] - v[i]) * f; } }; TAB.set(c, T); return T;
-}
-export function laneMore(z, dir) { const T = ringTab(z); return T ? T.at(T.m, z, dir) : z > 0 && z - ringC(z) >= TN ? ringEnd(z, dir) : 0; }
-const ringEnd = (z, dir) => { if (z - ringC(z) > 200) return 0; const T = ringTab(ringC(z)), v = T.m[dir > 0 ? 1 : 0]; return v[v.length - 1]; };
-export function laneSlope(z, dir) { const h = 0.2; return (toWorldX(laneU(z + h, dir, 0), z + h) - toWorldX(laneU(z - h, dir, 0), z - h)) / (2 * h); } // нахил шляху у світі, разом із поворотом траси
-export function flatU(u, z) { const T = ringTab(z); if (!T) return u; const s = u < 0 ? -1 : 1, b = Math.abs(T.at(T.u, z, s)) - 1.68; return s * Math.max(0, Math.abs(u) - b); } // ніби кільця нема
-export function ringCap(z, dz, v, max = 6.3) { if (!ringNear(z, 120)) return v; const d = (ringC(z) - z) * dz * slopeAt(ringC(z))[1]; return d < -17 ? v : Math.min(v, Math.sqrt(max * max + 2.6 * Math.max(0, d - 20))); }
 const hump = (t) => (t > -1 && t < 1 ? (1 - t * t) * (1 - t * t) : 0);
 export const SUMMIT = [70, -20], RAMPS = [[-62, -70], [-88, 10], [-50, 60]];
 // Вісь ґрунтівки: ліворуч через гору, праворуч понад озером
 export function trailU(z, side) {
-  const d = z - wildC(z);
+  const d = z - WILD_Z;
   return side > 0 ? 70 * smooth(-262, -140, d) * (1 - smooth(55, 165, d)) : -17 * smooth(-232, -185, d) * (1 - smooth(215, 258, d));
 }
 export function trailDist(u, z) { // відстань до найближчої ґрунтівки; поза нею 99
-  if (wild(z) <= 0) return 99; const s = u >= 0 ? 1 : -1, d = z - wildC(z); if (s > 0 ? d < -262 || d > 165 : d < -232 || d > 258) return 99;
+  if (wild(z) <= 0) return 99; const s = u >= 0 ? 1 : -1, d = z - WILD_Z; if (s > 0 ? d < -262 || d > 165 : d < -232 || d > 258) return 99;
   return Math.abs(trailSide(u, z, s));
 }
 function trailSide(u, z, s) { const t = trailU(z, s), k = trailU(z + 1, s) - t; return (u - t) / Math.sqrt(1 + k * k); }
@@ -89,12 +26,12 @@ const shoreU = (z) => 27 + 9 * noise1(z / 37, 71);
 const mount = (u, d) => 26 * hump((d + 20) / 188) * hump((u - 70) / 60);
 // Чи можна тут садити дерева й ставити каміння: 0 вільно, 1 вода чи дорога
 export function wildTaken(u, z) {
-  const c = wildC(z), d = z - c, a = Math.abs(u); if (trailDist(u, z) < 4.6 || riverDist(u, d) < 8) return true;
+  const c = WILD_Z, d = z - c, a = Math.abs(u); if (trailDist(u, z) < 4.6 || riverDist(u, d) < 8) return true;
   if (u < 0) return d > -246 && d < 142 && a > shoreU(z) - 3 && a < 117; return Math.hypot(u - SUMMIT[0], d - SUMMIT[1]) < 13;
 }
 // Рельєф диких місць поверх звичайного узбіччя. o уже заповнено звичайною дорогою
 function shapeWild(x, z, u, a, k, o) {
-  const c = wildC(z), d = z - c, base = roadY(z), L = waterY(c), td = trailDist(u, z), on = 1 - smooth(2.1, 4.9, td); let h, depth, ice = 0;
+  const c = WILD_Z, d = z - c, base = roadY(z), L = waterY(c), td = trailDist(u, z), on = 1 - smooth(2.1, 4.9, td); let h, depth, ice = 0;
   const rough = (noise2(x * 0.045 + 3, z * 0.045) - 0.5) * 2.2 * smooth(9, 24, a) + (noise2(x * 0.21, z * 0.21) - 0.5) * 0.55 * smooth(8, 13, a) + (noise2(x * 0.45, z * 0.45) - 0.5) * 0.14;
   if (u > 0) {
     const m = on > 0 ? lerp(mount(u, d), mount(trailU(z, 1), d), on) : mount(u, d);
@@ -111,20 +48,6 @@ function shapeWild(x, z, u, a, k, o) {
   depth = lerp(depth, 0.075, on); o.trail = on;
   o.h = lerp(o.h, h, k); o.depth = lerp(o.depth, depth, k); o.ice = lerp(o.ice, ice, k);
 }
-// Повз ліс і села дорога різна: десь чистий асфальт, десь давно не чищено
-export function clean(z) { return z < 300 ? 0 : Math.max(smooth(0.6, 0.7, noise1(z / 150, 41)), 0.8 * smooth(1, 3, widen(z)), 0.92 * (1 - smooth(48, 90, Math.abs(z - ringC(z))))) * (1 - city(z)); }
-export function deep(z) { return z < 300 ? 0 : smooth(0.6, 0.72, noise1(z / 130, 47)) * (1 - clean(z)) * (1 - city(z)) * (1 - 0.7 * village(z)); }
-// Світлофори міста: стоп-лінії для z у межах міста, і фаза спільна для обох напрямків: 0 зелене, 1 жовте, 2 червоне
-export function stopLines(z) { const c = Math.round((z - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z, i = Math.round((c - 20) / 40); return [i * 40 + 36, (i + 4) * 40 + 36, (i - 3) * 40 + 36]; }
-// Найближча зупинка попереду (автобуси їдуть уздовж +z): павільйони розставляє city.js у кварталах n = ±2, ±7
-export function busStop(z) { for (let i = Math.floor((z - 34) / 40), k = 0; k < 3; k++, i++) { const s = i * 40 + 34, zc = i * 40 + 20, n = i - Math.round((Math.round((zc - CITY_Z) / CITY_PERIOD) * CITY_PERIOD + CITY_Z - 20) / 40); if (s > z && Math.abs(n) % 5 === 2 && city(zc) > 0.5) return s; } return null; }
-export function signal(t) { const p = t % 34; return p < 20 ? 0 : p < 23 ? 1 : p < 33 ? 2 : 1; }
-// Перемети: ділянки, де колію замело
-export function drift(z) { return z < 240 ? 0 : Math.max(smooth(0.65, 0.82, noise1(z / 23, 11)) * (1 - 0.6 * village(z)) * (1 - clean(z)), 0.85 * deep(z)) * (1 - city(z)); }
-// Чисте місце, щоб поставити машину: не в переметі й не на льоду
-export function clearSpot(z) { for (let k = 0; k < 400; k += 2) if (drift(z + k) < 0.05 && drift(z + k + 6) < 0.05 && iceAt(z + k) < 0.1) return z + k; return z; }
-export function iceAt(z) { return z < 220 ? 0 : smooth(0.68, 0.84, noise1(z / 31, 29)) * (1 - 0.75 * city(z)) * (1 - 0.9 * clean(z)); }
-
 const RUTS = [-2.42, -0.94, 0.94, 2.42];
 export function rutMask(u, z) {
   const w = (noise1(z / 9, 3) - 0.5) * 0.28;
@@ -141,7 +64,7 @@ const block = (bi, bj, make) => {
   const k = (bi + 32768) * 65536 * 16 + (bj + 524288);
   if (k === lastK && (lastB || !make)) return lastB;
   let b = blocks.get(k);
-  if (!b && make) blocks.set(k, b = { cut: new Float32Array(BN * BN), pack: new Float32Array(BN * BN), z: bj * BL });
+  if (!b && make) blocks.set(k, b = { cut: new Float32Array(BN * BN), pack: new Float32Array(BN * BN), x: bi * BL, z: bj * BL });
   lastK = k; lastB = b; return b;
 };
 const trace = { cut: 0, pack: 0 };
@@ -167,7 +90,7 @@ export function pile(x, z, d) {
   const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL), B = block(Math.floor(ci / BN), Math.floor(cj / BN), true), n = (cj - B0(cj)) * BN + ci - B0(ci);
   if (B.pack[n] < 0.3) B.cut[n] = Math.max(B.cut[n] - d, -0.22);
 }
-export function forget(z) { for (const [k, b] of blocks) if (Math.abs(b.z - z) > 400) { blocks.delete(k); lastK = NaN; lastB = undefined; } }
+export function forget(x, z) { for (const [k, b] of blocks) if (Math.hypot(b.x - x, b.z - z) > 400) { blocks.delete(k); lastK = NaN; lastB = undefined; } }
 export function clearTraces() { blocks.clear(); lastK = NaN; lastB = undefined; }
 
 const out = { h: 0, depth: 0, rut: 0, ice: 0, u: 0, drift: 0 };
@@ -178,36 +101,55 @@ export function surface(x, z, o = out) {
   if (t.cut !== 0 || t.pack !== 0) { o.h -= t.cut; o.depth = Math.max(0, o.depth - t.cut) * (1 - 0.88 * t.pack); }
   return o;
 }
+// Що за дорога в точці c: усе, від чого залежить покриття. Головна рахується за z, решта лежить у таблицях net.js
+const A = { bare: 0, dry: 0, mud: 0, ice: 0, dr: 0, bank: 0, ct: 0, vil: 0, ditch: 0 };
+function attrs(c, z) {
+  const p = c.p; if (!p) { A.dr = drift(z); A.ct = city(z); A.bare = Math.max(A.ct, clean(z)); A.dry = A.mud = 0; A.ice = iceAt(z); A.vil = village(z); A.bank = 1 - 0.55 * A.ct; A.ditch = 1 - Math.max(A.vil * 0.8, A.ct); return A; }
+  const i = c.t > 0.5 ? c.i + 1 : c.i, s = c.s; A.bare = p.bare[i]; A.dry = p.dry[i]; A.mud = p.mud[i]; A.bank = p.bank[i]; A.ct = A.vil = 0; const n = p.long ? noise1(s / 27, 11 + p.id) : 0;
+  A.dr = p.drift[i] > 0 ? p.drift[i] * smooth(0.65, 0.84, n) : 0; A.ice = p.ice[i] > 0 ? p.ice[i] * smooth(0.66, 0.84, noise1(s / 31, 29 + p.id)) : 0; A.ditch = p.yard || p.one ? 0 : 1 - 0.7 * A.mud; if (p.yard) { A.ct = city(z); A.vil = village(z); A.bare = Math.max(A.bare, 0.35 * A.ct); } if (p.tun[i]) A.bank = A.ditch = 0; return A;
+}
+const past = (c) => (c.p ? !c.p.closed && (c.s <= 0.01 || c.s >= c.p.len - 0.01) : c.over > 0);
+const NARROW = [-0.78, 0.78], narrow = (u) => { let m = 0; for (const r of NARROW) { const d = (u - r) / 0.27; if (d > -3 && d < 3) m = Math.max(m, Math.exp(-d * d)); } return m; };
 export function untouched(x, z, o) {
-  const u0 = roadU(x, z), e = widen(z), a0 = Math.abs(u0), rg = ringNear(z) ? ringUT(x, z) : null, a = rg ? ringA(rg[0], rg[1]) : e > 0 ? (a0 < ROAD_HALF + e ? Math.min(a0, Math.max(ROAD_HALF - 0.4, a0 - e)) : a0 - e) : a0, u = u0 < 0 ? -a : a;
-  const base = roadY(z);
-  const dr = drift(z), ct = city(z), cb = Math.max(ct, clean(z)), wl = a > 3 ? wild(z) : 0, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(u, z))) : 1; o.trail = 0; // gate: з'їзд на ґрунтівку, валу там немає
-  // Почищена вулиця: асфальт, місцями сіра каша й тонкий сніг біля країв
-  const bare = cb > 0 && a < 4.6 ? cb * (1 - 0.85 * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, a)) : 0; o.bare = bare;
-  const off = smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.75, a);
+  const N = gather(x, z), n = N.n; o.trail = o.rut = o.mud = o.dry = o.bare = o.ice = o.drift = 0; o.mark = 1; o.tun = 0;
+  if (!n) { const h = (noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5; o.h = field(x, z) + h + 0.12; o.depth = 0.45; o.u = o.s = o.e = 60; o.own = undefined; return o; }
+  const C = N.c, c0 = C[0], e0 = c0.e, soft = 1 / (1.2 + 0.5 * Math.max(0, e0)); let W = 0, y = 0, bare = 0, dry = 0, mud = 0, ice = 0, dr = 0, bk = 0, ct = 0, vil = 0, dt = 0, e = e0; const q0 = n > 1 && past(c0);
+  for (let k = 0; k < n; k++) {
+    const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w;
+    if (k && !q0 && !past(c)) { // кути перехресть заокруглені
+      const R = c.p?.one || c0.p?.one ? 2 : c.p?.yard || c0.p?.yard ? 3.5 : 7, h = 1 - Math.abs(c.e - e0) / R; if (h > 0) e = Math.min(e, e0 - h * h * R * 0.25); if (c.e < 0.3 && e0 < 0.3) o.mark = Math.min(o.mark, smooth(-1.2, 0.3, c.e)); }
+  }
+  W = 1 / W; y *= W; bare *= W; dry *= W; mud *= W; ice *= W; dr *= W; bk *= W; ct *= W; vil *= W; dt *= W;
+  if (c0.p && dry > 0.5 && c0.p.hw[c0.i] > 6 && !c0.p.tun[c0.i]) e = Math.min(e, Math.max(-0.35, e - 2)); // на трасі є розчищене узбіччя: зачепив край і не вилетів
+  const p = c0.p, u0 = c0.u, tun = p ? p.tun[c0.i] : 0, a = Math.max(0, e + ROAD_HALF), u = u0 < 0 ? -a : a, wd = p ? 0 : wild(z), wl = a > 3 ? wd : 0, us = wl > 0 ? sideU(x, z) : u, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(us, z))) : 1; // gate: з'їзд на ґрунтівку, валу там немає
+  o.tun = tun; const k = tun ? 0 : smooth(4, 24, e0) * (1 - wd), base = k > 0 ? lerp(y, field(x, z), k) : y;
+  // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю
+  const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
+  const off = tun ? 0 : smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.75, a);
   let rut = 0, depth, h;
-  if (a < 4.6) {
-    rut = (e > 0 ? Math.max(rutMask(u0, z) * (a0 < 3.3 ? 1 : 0), a0 > 3.3 ? rutMask(a0 - LANE_W, z) * smooth(2.4, 3.3, e) : 0) : rutMask(u, z)) * (1 - 0.85 * dr) * (1 - off);
+  if (a < 4.6 || tun) {
+    const hw = p ? p.hw[c0.i] : ROAD_HALF + widen(z), wide = hw - ROAD_HALF, a0 = Math.abs(u0), s = p ? c0.s : z;
+    rut = (p && (p.one || hw < 3.1) ? narrow(u0) : wide > 2 && !mud ? Math.max(a0 < 3.3 ? rutMask(u0, s) : 0, a0 > 3.3 ? rutMask(a0 - LANE_W, s) : 0) : rutMask(u0, s)) * (1 - 0.85 * dr) * (1 - off);
     depth = 0.075 * (1 - rut) + dr * (0.11 + 0.09 * noise2(x * 0.7, z * 0.7));
-    depth *= 1 - 0.9 * bare; h = -0.06 * rut * (1 - cb) + dr * 0.1 * noise2(x * 0.45 + 7, z * 0.45) + 0.02 * (1 - 0.85 * cb) * noise2(x * 2.3, z * 2.3) - 0.012 * u * u * 0.4;
-  } else { depth = 0.2; h = -0.1; }
+    depth *= 1 - 0.9 * Math.max(b0, dry); h = -0.06 * rut * (1 - bare) + dr * 0.1 * noise2(x * 0.45 + 7, z * 0.45) + 0.02 * (1 - 0.85 * bare) * noise2(x * 2.3, z * 2.3) - 0.005 * u * u;
+    if (mud > 0) { const lump = noise2(x * 0.55, z * 0.55), fine = noise2(x * 1.9, z * 1.9); h += mud * (-0.07 * rut + 0.13 * (lump - 0.5) + 0.05 * fine); depth = lerp(depth, 0.03 + 0.09 * lump * (1 - 0.4 * rut), mud); } // розквашена ґрунтівка: горби, колії, м'яке місиво
+  } else { depth = 0.2; h = -0.06; }
   if (off > 0) {
     // Вал від грейдера, далі кювет і поле/ліс
-    const n = noise1(z / 6 + (u > 0 ? 50 : 0), 5);
-    const bank = gate * (0.28 + 0.34 * n) * (1 - 0.55 * ct) * Math.exp(-Math.pow((a - 4.15) / 0.62, 2));
-    const vil = village(z);
-    const ditch = -0.42 * gate * (1 - Math.max(vil * 0.8, ct)) * Math.exp(-Math.pow((a - 5.9) / 1.0, 2));
+    const n1 = noise1((p ? c0.s : z) / 6 + (u0 > 0 ? 50 : 0), 5 + (p ? p.id : 0));
+    const bank = gate * bk * (0.28 + 0.34 * n1) * Math.exp(-Math.pow((a - 4.15) / 0.62, 2));
+    const ditch = -0.42 * gate * dt * Math.exp(-Math.pow((a - 5.9) / 1.0, 2));
     const far = smooth(5.5, 11, a) * (1 - 0.96 * ct);
-    const hills = far * ((noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5 * smooth(9, 50, a) * (1 - 0.8 * vil));
+    const hills = far > 0 ? far * ((noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5 * smooth(9, 50, a) * (1 - 0.8 * vil)) : 0;
     const lumps = (noise2(x * 0.9, z * 0.9) - 0.5) * 0.16 + (noise2(x * 2.7, z * 2.7) - 0.5) * 0.05 * (1 - 0.4 * ct);
     h = h * (1 - off) + off * (bank + ditch + hills + lumps + 0.12);
     // Тверда земля лежить під валом рівно, тож увесь вал пухкий: у нього можна врізатись і просісти
-    depth = depth * (1 - off) + off * ((0.36 + 0.14 * n) * (1 - 0.6 * ct) * (0.25 + 0.75 * gate) + bank + lumps);
+    depth = depth * (1 - off) + off * ((0.36 + 0.14 * n1) * (1 - 0.6 * ct) * (0.25 + 0.75 * gate) * (p && p.yard ? 0.75 : 1) + bank + lumps);
   }
-  if (rg) { const R = Math.hypot(rg[0], rg[1]); if (R < 9) h += 0.55 * (1 - smooth(3, 9, R)); }
-  o.h = base + h; o.depth = clamp(depth, 0, 1.15); o.rut = rut; o.u = u0; o.s = u; o.drift = dr;
-  o.ice = iceAt(z) * (0.35 + 0.65 * rut) * (1 - dr) * (1 - off);
-  if (wl > 0 && a > 4.6) shapeWild(x, z, u, a, wl * smooth(5.2, 9, a), o);
+  const C0 = ringC(), rr = Math.abs(z - C0[1]) < 24 ? Math.hypot(x - C0[0], z - C0[1]) : 99; if (rr < 23) h += 1.5 * (1 - smooth(5, 23, rr)); // пагорб на острові кільця
+  o.h = base + h; o.depth = clamp(depth, 0, 1.15); o.rut = rut; o.u = u0; o.s = u; o.drift = dr; o.e = e; o.own = p; o.at = p ? c0.s : z;
+  o.ice = ice * (0.35 + 0.65 * rut) * (1 - dr) * (1 - off);
+  if (wl > 0 && a > 4.6) shapeWild(x, z, us, Math.abs(us), wl * smooth(5.2, 9, Math.abs(us)), o);
   o.depth = clamp(o.depth, 0, 1.15); return o;
 }
 export function height(x, z) { return surface(x, z, out).h; }

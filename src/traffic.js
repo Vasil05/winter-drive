@@ -1,117 +1,95 @@
-// Потік машин в обох напрямках. Кожна тримає смугу й дистанцію до того, хто попереду (хай це інша машина, ти чи червоне світло),
-// пригальмовує, коли ти їдеш на неї, тулиться до узбіччя, об'їжджає тих, хто став. Від удару її розвертає, потім вона рушає далі.
+// Потік машин. Кожна має план шляху (route.js) і їде ним, як справжня: водій дивиться вперед, крутить кермо зі скінченною швидкістю,
+// задня вісь котиться слідом, кузов кренить і клює. Тримає дистанцію, пропускає на кільці й перехрестях, обганяє другою смугою,
+// об'їжджає тих, хто став. Від удару її розвертає (crash.js), потім вона сама повертається у свою смугу.
 import * as THREE from 'three';
-import { surface, roadU, roadDX, toWorldX, curvature, press, city, clean, deep, village, widen, laneU, stopLines, signal, busStop, laneSlope, laneMore, flatU, ringCap, ringC, ringNear, ringUT, ringXZ, RING_R } from './road.js';
+import { surface, press, city, widen, busStop, signal } from './road.js';
+import { gather, ARMS, byName, RALLY, ringC, at, walls } from './net.js';
+import { Route, lanePt, locate, mod } from './route.js';
 import { clamp, lerp } from './noise.js';
 import { FLEET, PAINTS } from './fleet.js';
 import { solids, glide, sway, settle, collide } from './crash.js';
 
-const S = {}, FAR = 285, BACK = -175;
+const S = {}, RING = byName['Кільце'], WL = [null, null, false], FAR = 290;
 const pick = () => { const sum = FLEET.reduce((a, f) => a + f.share, 0); let r = Math.random() * sum; for (let i = 0; i < FLEET.length; i++) if ((r -= FLEET[i].share) <= 0) return i; return 0; };
-// Прискорення «за тим, хто попереду»: gap — вільна відстань, dv — швидкість зближення
-const follow = (v, v0, gap, dv) => { const want = 2.6 + Math.max(0, v * 1.35 + v * dv / 4.4); return 1.9 * (1 - (v / Math.max(v0, 0.5)) ** 4 - (gap < 200 ? (want / Math.max(gap, 0.4)) ** 2 : 0)); };
-
-// Кільце. Кут росте за рухом: 90° південний в'їзд, 180° правий бік, 270° північ (місто), 360° лівий бік
-const RAD = Math.PI / 180, mod = (a) => ((a % 360) + 360) % 360, polar = (x, z) => { const [u, t] = ringUT(x, z); return [mod(-Math.atan2(t, u) / RAD), Math.hypot(u, t)]; };
-const EXIT = { 1: 270, '-1': 90 }, LINE = 21; // хто їде трасою, виїжджає навпроти; LINE — де чекають перед кільцем
-// Шлях через кільце з в'їзду A на виїзд B: точки через ~0,7 м
-function ringPath(A, B, c, lin, lout) {
-  if (B <= A + 45) B += 360; const P = [], at = (a, r) => P.push([r * Math.cos(a * RAD), -r * Math.sin(a * RAD)]), lane = (a, l, s) => { const r = 18.1 + l; at(a + s * Math.atan2(1.68, r) / RAD, Math.hypot(1.68, r)); };
-  const seg = (f, n) => { for (let i = 0; i < n; i++) f(i / n); }, diag = (a, s, q) => { const p = [1.68, 18.1], e = RING_R * Math.SQRT1_2, x = p[0] + (e - p[0]) * q, y = p[1] + (e - p[1]) * q; at(a + s * Math.atan2(x, y) / RAD, Math.hypot(x, y)); };
-  if (lin) seg((q) => lane(A, lin * (1 - q), 1), Math.ceil(lin / 0.7)); seg((q) => diag(A, 1, q), 16); const n = Math.max(1, Math.round((B - A - 90) * RAD * RING_R / 0.7)); seg((q) => at(A + 45 + (B - A - 90) * q, RING_R), n); seg((q) => diag(B, -1, 1 - q), 16); seg((q) => lane(B, lout * q, -1), Math.ceil(lout / 0.7) + 1);
-  const W = P.map(([u, t]) => ringXZ(u, t, c)), S = [0]; for (let i = 1; i < W.length; i++) S.push(S[i - 1] + Math.hypot(W[i][0] - W[i - 1][0], W[i][1] - W[i - 1][1]));
-  return { W, S, len: S[S.length - 1], A, B, line: lin ? lin + 18.1 - LINE : -1, out: S[S.length - 1] - lout };
-}
-const along = (P, s, o) => { s = clamp(s, 0, P.len - 0.01); let a = 0, b = P.S.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (P.S[m] <= s) a = m; else b = m; } const f = (s - P.S[a]) / (P.S[b] - P.S[a] || 1); o[0] = P.W[a][0] + (P.W[b][0] - P.W[a][0]) * f; o[1] = P.W[a][1] + (P.W[b][1] - P.W[a][1]) * f; return o; };
-const q0 = [0, 0], q1 = [0, 0];
+const follow = (v, v0, gap, dv) => { const want = 2.8 + Math.max(0, v * 1.3 + v * dv / 4.4); return 1.9 * (1 - (v / Math.max(v0, 0.5)) ** 4 - (gap < 200 ? (want / Math.max(gap, 0.4)) ** 2 : 0)); }; // прискорення «за тим, хто попереду»
+const RING_IN = (q) => ARMS[q].si;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class Traffic {
   constructor(scene, amount = 1) {
     this.cars = []; this.moved = []; this.amount = amount; this.wait = 0; this.t = 0; this.last = null; this.enabled = true;
     const L = this.light = new THREE.SpotLight(new THREE.Color(1, 0.62, 0.26), 0, 70, 0.62, 0.7, 1.8); L.position.set(0, 0.68, 2.2); L.target.position.set(0.35, 0.05, 12); this.lg = new THREE.Group(); this.lg.add(L, L.target); scene.add(this.lg); // одна справжня фара на весь потік, у найближчої машини: кількість ламп у сцені має бути сталою
   }
-  want(z) { return Math.round((3 + 10 * Math.max(city(z), city(z + 120), city(z - 80)) + 5 * clamp(widen(z + 60) / 3, 0, 1)) * this.amount); }
-  make(z, dz, v) {
-    const lane = Math.random() < 0.65 ? 1 : 0, c = { z, dz, lane, kind: pick(), color: PAINTS[Math.floor(Math.random() * PAINTS.length)], snow: 0.15 + Math.random() * 0.5, dirt: 0.35 + Math.random() * 0.6, tempo: (0.86 + Math.random() * 0.24) * (lane ? 1 : 1.12), u: laneU(z, -dz, lane), v, p: [0, 0, 0], vx: 0, vz: 0, yaw: 0, yo: 0, w: 0, wait0: 0, horn: 0, flash: 0, still: 0, mad: 0, brake: 0, lit: true };
-    this.place(c, 0); return c;
+  want(l) { if (!l) return 3; if (l.road === RALLY.p) return 3; const z = l.s, wide = l.road ? l.road.hw[Math.min(l.road.n - 1, Math.round(l.s / l.road.ds))] > 5 : widen(z + 60) > 2; return Math.round((l.road ? (wide ? 11 : 4) : 4 + 11 * Math.max(city(z), city(z + 120), city(z - 80)) + (wide ? 4 : 0)) * this.amount); }
+  make(road, s, dir, v) {
+    const kind = road === RALLY.p ? [1, 5, 4][Math.floor(Math.random() * 3)] : pick(), F = FLEET[kind], lane = F.bus || Math.random() < 0.62 ? 1 : 0, route = new Route(road, s, dir, { bus: F.bus, turnP: 0.22 }), a = route.P[0], [x, z] = lanePt(a, lane), yaw = Math.atan2(-a.lz, a.lx);
+    const c = { kind, route, lane, lf: lane, o: 0, color: PAINTS[Math.floor(Math.random() * PAINTS.length)], snow: 0.15 + Math.random() * 0.5, dirt: road === RALLY.p ? 1 : 0.35 + Math.random() * 0.6, tempo: (0.88 + Math.random() * 0.2) * (lane ? 1 : 1.12), v: Math.min(v ?? 99, route.limit(1)), p: [x, 0, z], yaw, st: 0, vx: 0, vz: 0, w: 0, horn: 0, flash: 0, still: 0, mad: 0, brake: 0, bp: 0, br: 0, wait0: 0, lit: true, cool: 0 };
+    route.advance(x, z); this.place(c, 0); return c;
   }
-  clear(z, r) { this.cars = this.cars.filter((c) => Math.abs(c.z - z) > r); }
-  roomAt(z, dz, need) { return !this.cars.some((c) => c.dz === dz && Math.abs(c.z - z) < need); }
-  populate(z) { this.cars = []; const n = this.want(z); for (let k = 0; k < n * 4 && this.cars.length < n; k++) { const dz = Math.random() < 0.5 ? 1 : -1, q = z - 120 + Math.random() * 370; if (q < 60 || Math.abs(q - z) < 32 || ringNear(q, 32) || !this.roomAt(q, dz, 24)) continue; this.cars.push(this.make(q, dz, this.cruise(q, dz, 1))); } }
-  cruise(z, dz, tempo) { let v = lerp(16 + 3 * clean(z) - 4 * deep(z), 21, clamp(widen(z) / 3, 0, 1)); v = lerp(v, 13, village(z)); v = lerp(v, 12, city(z)); v = ringCap(z, dz, v * tempo); for (let k = 0; k < 60; k += 12) v = Math.min(v, Math.sqrt(1.9 / (Math.abs(curvature(z + k * dz)) + 1e-4) + 2.4 * k)); return v; }
-  // Найближча перешкода в моїй смузі. Повертає { gap, v, who }
-  ahead(me, u, z, dz, veh, skip) {
-    const rz = ringNear(z, 130), more = rz ? laneMore(z, -dz) : 0, far = (q) => (rz ? Math.abs(laneMore(q, -dz) - more) : 0); u = flatU(u, z);
-    const k = Math.hypot(1, roadDX(z)), L = me ? FLEET[me.kind].len / 2 : 2.25, best = { gap: 1e3, v: 0, who: null }, see = (gap, v, who) => { if (gap > -2.5 && gap < best.gap) { best.gap = Math.max(gap, 0.1); best.v = v; best.who = who; } };
-    const zip = me && widen(z) > 0.2 && widen(z + dz * 55) < 2; // дві смуги сходяться в одну: пропускаємо того, хто попереду, хоч він і в сусідній
-    for (const c of this.moved.length ? [...this.cars, ...this.moved] : this.cars) { if (c === me || c === skip) continue; const d = (c.z - z) * dz, z2 = zip && c.dz === dz; if (d <= 0 || d > 90 || (!z2 && Math.abs((rz ? flatU(c.u, c.z) : c.u) - u) > 1.95)) continue; const g = d * k + far(c.z) - 0.2 - L - FLEET[c.kind].len / 2; see(z2 ? Math.max(-2.4, g) : g, c.free ? 0 : c.v * c.dz * dz, c); }
-    if (veh && skip !== veh) { const d = (veh.p[2] - z) * dz; if (d > 0 && d < 95) {
-      const pu = rz ? flatU(this.pu, veh.p[2]) : this.pu, soon = pu + this.pl * clamp(d / 18, 0.4, 1.4), near = Math.abs(pu - u) < 2.05 || (Math.abs(soon - u) < 1.75 && Math.abs(pu) < 9); // дивиться й на те, куди тебе зараз винесе
-      if (near) see(d * k + far(veh.p[2]) - 2.75 - L, this.pv * dz, veh); } }
-    const ph = signal(this.t); if (ph) for (const l of stopLines(z)) if (city(l) > 0.5) { const d = (l - 4 * dz - z) * dz * k - L + 0.75; if (d > -1 && d < 80 && d > (me ? me.v * me.v : 144) / (ph === 1 ? 5 : 9)) see(d, 0, 'light'); }
-    // Перед кільцем пропускаємо тих, хто вже на ньому
-    if (rz) { const [, t] = ringUT(toWorldX(u, z), z), d = -t * dz - LINE; if (d > -1.5 && d < 45 && this.busy(dz > 0 ? 90 : 270, me, veh) && !(me && me.wait0 > 9)) { see(Math.max(0.3, d - L + 0.5), 0, 'light'); if (me) me.yield = true; } }
-    return best;
+  clear(x, z, r) { this.cars = this.cars.filter((c) => Math.hypot(c.p[0] - x, c.p[2] - z) > r); }
+  room(x, z, need) { return !this.cars.some((c) => Math.hypot(c.p[0] - x, c.p[2] - z) < need); }
+  // Де може з'явитися машина: йдемо дорогами від гравця й беремо точку на потрібній відстані
+  spot(l, d0, d1) { const r = new Route(l.road, l.s, Math.random() < 0.6 ? l.dir : l.road?.closed ? 1 : -l.dir, { turnP: 0.4 }), D = d0 + Math.random() * (d1 - d0); let d = 0; r.grow(Math.ceil(D / 3) + 8); for (let i = 1; i < r.P.length; i++) { const a = r.P[i - 1], b = r.P[i]; d += Math.hypot(b.x - a.x, b.z - a.z); if (d >= D && !b.turn && !b.road?.slip && b.road !== RING) return b; } return null; }
+  add(veh, l, d0, d1) { const b = this.spot(l, d0, d1); if (!b) return; const same = Math.random() < 0.5, one = b.road?.closed, dir = one ? 1 : same ? b.dir : -b.dir; if (b.road && !one && (b.s < 25 || b.s > b.road.len - 25)) return; const c = this.make(b.road, b.s, dir); if (this.room(c.p[0], c.p[2], 20) && Math.hypot(c.p[0] - veh.p[0], c.p[2] - veh.p[2]) > d0 * 0.75) this.cars.push(c); }
+  populate(veh) { this.cars = []; const l = locate(veh.p[0], veh.p[2], veh.yaw ?? 0, true); if (!l || l.road && !(l.road.long || l.road.one || l.road === RALLY.p)) return; const n = this.want(l); for (let k = 0; k < n * 4 && this.cars.length < n; k++) this.add(veh, l, 32, 250); }
+  // Хто попереду на моєму шляху: { gap, v, who }
+  leader(c, veh, off = c.o, lane = c.lf, reach = 90) {
+    const P = c.route.P, F = FLEET[c.kind], L = F.len / 2, W = F.half ?? 0.86, best = { gap: 1e3, v: 0, who: null }, zip = P[0].w > 2 && (P[16]?.w ?? 0) < 1.5, fx = Math.sin(c.yaw), fz = Math.cos(c.yaw);
+    const see = (x, z, vx, vz, len, half, who, yaw) => {
+      const dx = x - c.p[0], dz = z - c.p[2], d2 = dx * dx + dz * dz; if (d2 > reach * reach || dx * fx + dz * fz < -1) return; let l = 0, bi = -1, bd = 1e9; for (let i = 0; i < P.length - 1 && l < reach; i++) { const q = P[i], e = (q.x - x) ** 2 + (q.z - z) ** 2; if (e < bd) { bd = e; bi = i; } } if (bi < 0 || bd > 160) return;
+      const q = P[bi], n = P[bi + 1], hx = -q.lz, hz = q.lx, o = off - q.b - lane * q.w, lat = (x - q.x) * q.lx + (z - q.z) * q.lz - o, along = vx * hx + vz * hz, side = vx * q.lx + vz * q.lz, turn = Math.abs(Math.sin(yaw - Math.atan2(hx, hz))), w = W + half * (1 - turn) + len / 2 * turn + 0.12; void n;
+      let hit = Math.abs(lat) < w; if (!hit && Math.abs(lat) < 6 && side * lat < -0.5) hit = Math.abs(lat + side * clamp(Math.sqrt(d2) / 14, 0.3, 1.2)) < w * 0.9; if (!hit && zip && along > 1 && Math.abs(lat) < 4.6) hit = dx * fx + dz * fz > 2; if (!hit) return;
+      for (let i = 0; i < bi; i++) l += Math.hypot(P[i + 1].x - P[i].x, P[i + 1].z - P[i].z); l += (x - q.x) * hx + (z - q.z) * hz - ((c.p[0] - P[0].x) * -P[0].lz + (c.p[2] - P[0].z) * P[0].lx); const g = l - L - (len / 2 * (1 - turn) + half * turn); if (l > 0.5 && g < best.gap) { best.gap = Math.max(g, 0.1); best.v = along; best.who = who; } };
+    for (const o of this.cars) if (o !== c && o !== c.pass) see(o.p[0], o.p[2], o.free ? 0 : o.vx, o.free ? 0 : o.vz, FLEET[o.kind].len, FLEET[o.kind].half ?? 0.86, o, o.yaw); for (const o of this.moved) if (o !== c.pass) see(o.p[0], o.p[2], 0, 0, FLEET[o.kind].len, 0.86, o, o.yaw);
+    if (veh && c.pass !== veh) see(veh.p[0], veh.p[2], veh.v[0], veh.v[2], (veh.spec.half?.[1] ?? 2.25) * 2, veh.spec.half?.[0] ?? 0.86, veh, veh.yaw); return best;
   }
-  // Чи їде хтось кільцем туди, де я маю в'їхати
-  busy(a, me, veh) {
-    const hit = (x, z, out) => { if (!ringNear(z, 24)) return false; const [f, r] = polar(x, z); if (Math.abs(r - RING_R) > 5) return false; let d = mod(a - f); if (d > 180) d -= 360; return d > -16 && d < 112 && (out === null || (mod(out - a) !== 0 && mod(out - f) > d)); };
-    for (const c of this.cars) if (c !== me && hit(c.p[0], c.p[2], c.free ? null : c.path ? c.path.B : EXIT[c.dz])) return true;
-    return !!veh && hit(veh.p[0], veh.p[2], null);
-  }
-  // Машини, що звертають на кільці або приїхали бічною вулицею
-  thinkRing(c, dt, veh) {
-    const P = c.path, L = FLEET[c.kind].len / 2; let gap = 1e3, v1 = 0; const s0 = P.out - 10, v0 = c.s < s0 ? Math.min(11, Math.sqrt(40 + 2.6 * Math.max(0, P.line - c.s))) : Math.min(11, 6.3 + (c.s - s0) * 0.25);
-    for (let d = L + 1; d < 26 && gap > 900; d += 1.5) { along(P, c.s + d, q0); for (const o of this.cars) if (o !== c && Math.hypot(o.p[0] - q0[0], o.p[2] - q0[1]) < 2.2 + (FLEET[o.kind].bus ? 1.4 : 0)) { gap = Math.max(0.1, d - L - FLEET[o.kind].len / 2 + 1); v1 = o.free ? 0 : o.v * 0.8; } if (Math.hypot(veh.p[0] - q0[0], veh.p[2] - q0[1]) < 2.4) { gap = Math.max(0.1, d - L - 1.4); v1 = Math.max(0, this.pv * 0.5); if (c.v < 0.3 && c.wait0 > 3 && c.wait0 < 3.6) c.horn = 0.6; } }
-    const dl = P.line - c.s - L; if (P.line > 0 && dl > -1.5 && dl < 40 && c.wait0 < 9 && this.busy(P.A, c, veh) && dl < gap) { gap = Math.max(0.3, dl + 0.5); v1 = 0; }
-    c.wait0 = c.v < 0.4 ? c.wait0 + dt : c.s > P.line ? 0 : Math.max(0, c.wait0 - dt * 0.2); const acc = clamp(follow(c.v, v0, gap, c.v - v1), -5.5, 1.9); c.v = Math.max(0, c.v + acc * dt); if (c.v < 0.12 && acc < 0.1) c.v = 0;
-    c.brake = lerp(c.brake, acc < -0.55 || c.v < 0.3 ? 1 : 0, 1 - Math.exp(-dt * 12)); c.horn = Math.max(0, c.horn - dt); c.s += c.v * dt; c.yo *= Math.exp(-c.v * dt * 0.28); c.turn = 0;
-    if (c.s > P.out + 1.5 && (P.B % 180 === 90)) { c.path = null; c.dz = mod(P.B) === 270 ? 1 : -1; c.z = c.p[2]; c.u = roadU(c.p[0], c.p[2]); c.lane = 1; } // виїхав на трасу: далі як усі
-  }
-  ringSpawn(z, dt) {
-    if (!ringNear(z, 230)) return; const c0 = ringC(z), n = this.cars.filter((c) => c.path).length; if (n >= Math.round(5 * this.amount) || (this.rw = (this.rw ?? 0) - dt) > 0) return; this.rw = 2.2 + Math.random() * 4;
-    const A = Math.random() < 0.5 ? 180 : 360, B = [90, 180, 270, 360][Math.floor(Math.random() * 4)], P = ringPath(A, B === A && Math.random() < 0.6 ? A + 180 : B, c0, 78, 80); along(P, 0, q0); if (this.cars.some((c) => Math.hypot(c.p[0] - q0[0], c.p[2] - q0[1]) < 16)) return;
-    const c = this.make(q0[1], 1, 9); while (FLEET[c.kind].bus) c.kind = pick(); c.path = P; c.s = 0; this.place(c, 0); this.cars.push(c);
-  }
-  // Безпечна швидкість для машини гравця, коли вона їде сама
-  limit(veh) { const u = roadU(veh.p[0], veh.p[2]); this.sense(veh); const a = this.ahead(null, u, veh.p[2], 1, null, null); return a.gap > 200 ? 99 : Math.sqrt(Math.max(0, a.v) ** 2 + 3 * Math.max(0, a.gap - 5)); }
-  sense(veh) { const z = veh.p[2], d = roadDX(z), k = Math.hypot(1, d); this.pu = roadU(veh.p[0], z); this.pv = (veh.v[2] + veh.v[0] * d) / k; this.pl = (veh.v[0] - veh.v[2] * d) / k; }
+  // Чи їде хтось кільцем туди, де я маю в'їхати (місце a на колі)
+  ringBusy(a, me, veh) { const [cx, cz] = ringC(), hit = (x, z, out) => { const r = Math.hypot(x - cx, z - cz); if (Math.abs(r - 32) > 6.5) return false; const N = gather(x, z, false); let s = null; for (let k = 0; k < N.n; k++) if (N.c[k].p === RING) s = N.c[k].s; if (s === null) return false; const d = mod(a - s, RING.len); return d < 44 && !(out !== undefined && mod(out - s, RING.len) < d - 6) || d > RING.len - 7; };
+    for (const c of this.cars) if (c !== me && hit(c.p[0], c.p[2], c.route.P[0].out)) return true; return !!veh && hit(veh.p[0], veh.p[2]); }
+  // Чи наближається хтось до точки перехрестя: виїжджати не можна
+  crossBusy(q, me, veh) { const hit = (x, z, vx, vz) => { const dx = q[0] - x, dz = q[1] - z, d = Math.hypot(dx, dz), v = Math.hypot(vx, vz); return d < 9 ? v > 0.5 : d < 75 && (dx * vx + dz * vz) / d > 0.86 * v && v > 2 && d / v < 4.6; };
+    for (const c of this.cars) if (c !== me && Math.cos(c.yaw - me.yaw) < 0.8 && hit(c.p[0], c.p[2], c.vx, c.vz)) return true; return !!veh && Math.cos(veh.yaw - me.yaw) < 0.8 && hit(veh.p[0], veh.p[2], veh.v[0], veh.v[2]); }
   think(c, dt, veh) {
-    if (c.path) return this.thinkRing(c, dt, veh); c.yield = false;
-    // Дехто з траси звертає на кільці
-    if (ringNear(c.z, 30) && !c.pass) { const R = ringC(c.z), [, t] = ringUT(c.p[0], c.p[2], R); if (-t * c.dz < 19.6 && -t * c.dz > 17.5 && c.asked !== R) { c.asked = R; if (Math.random() < 0.3 && !FLEET[c.kind].bus) { const A = c.dz > 0 ? 90 : 270; c.path = ringPath(A, A + (Math.random() < 0.6 ? 90 : 270), R, 2.5, 80); c.s = Math.max(0, 20.6 + t * c.dz); c.wait0 = 0; return this.thinkRing(c, dt, veh); } } }
-    const lane = laneU(c.z, -c.dz, c.lane), side = -c.dz; let a = this.ahead(c, c.u, c.z, c.dz, veh, c.pass), v0 = this.cruise(c.z, c.dz, c.tempo), to = lane;
-    // На широкій трасі повільного обганяють сусідньою смугою
-    if (widen(c.z) > 3 && widen(c.z + c.dz * 90) > 3 && !c.pass && a.gap < 34 && a.who !== 'light' && a.v < v0 - 2) { const l = 1 - c.lane, u = laneU(c.z, -c.dz, l), rear = this.cars.some((o) => o !== c && (Math.abs(o.u - u) < 1.9 || (o.dz === c.dz && o.lane === l)) && Math.abs(o.z - c.z) < 12 + Math.max(0, (o.v - c.v) * 3)) || (Math.abs(this.pu - u) < 2 && Math.abs(veh.p[2] - c.z) < 16); if (!rear && this.ahead(c, u, c.z, c.dz, veh).gap > a.gap + 15) c.lane = l; }
-    // Хтось стоїть у смузі: зачекати, посигналити, а коли зустрічна вільна, обережно об'їхати
-    const queue = a.who !== veh && !a.who?.free && !(a.who?.wait < 7) || ringNear(c.z, 45) || (signal(this.t) && stopLines(c.z).some((l) => city(l) > 0.5 && (l - c.z) * c.dz > 0 && (l - c.z) * c.dz < 45)), block = a.gap < 9 && Math.abs(a.v) < 0.6 && c.v < 0.8 && a.who !== 'light' && !queue; // стоять у черзі на світлофор чи кільце: не об'їжджати c.mad = block ? c.mad + dt : Math.max(0, c.mad - dt * 2);
-    if (block && a.who === veh && c.mad > 1.6 && c.mad < 2.3) c.horn = 0.7;
-    if (c.pass?.pass) c.pass = null; // той, кого об'їжджаю, сам пішов на об'їзд
-    if (!c.pass && c.mad > 3.6 && !a.who?.pass) { const u = lane - side * 3.3, zq = c.z, clearWay = !this.cars.some((o) => o !== c && o.pass && Math.abs(o.z - zq) < 60) && !this.cars.some((o) => o !== c && o !== a.who && Math.abs(o.u - u) < 2 && (o.z - zq) * c.dz > -8 && (o.z - zq) * c.dz < 75) && (a.who === veh || !(Math.abs(this.pu - u) < 2.2 && (veh.p[2] - zq) * c.dz > -10 && (veh.p[2] - zq) * c.dz < 80)); if (clearWay) { c.pass = a.who; c.mad = 0; } }
-    if (c.pass) { const q = c.pass === veh ? veh.p[2] : c.pass.z; to = lane - side * 3.3; v0 = Math.min(v0, 6.5); if ((c.z - q) * c.dz > 7 || Math.abs(q - c.z) > 40) c.pass = null; else if (Math.abs(c.u - to) > 1.3) v0 = 2.2; }
-    // Гравець пре назустріч моєю смугою: гальмувати, сигналити й тулитися до узбіччя
-    const dp = (veh.p[2] - c.z) * c.dz, meet = this.pv * c.dz < -2 && dp > 0 && dp < 85 && a.who === veh; if (meet) { c.horn = 0.5; to = lane + side * 1.25; v0 = Math.min(v0, dp < 40 ? 0 : 5); }
-    else if (dp < 0 && dp > -22 && this.pv * c.dz > c.v + 2 && Math.abs(this.pu - c.u) < 2) to = lane + side * 0.75; // хтось квапиться ззаду: дати дорогу
-    // Автобус зупиняється біля павільйону, висаджує людей і рушає
-    if (FLEET[c.kind].bus && c.dz > 0) { const st = busStop(c.z - 1); if (st && st !== c.done) { const d = st - c.z; if (d < 60) { v0 = Math.min(v0, Math.sqrt(Math.max(0, 2.4 * (d - 0.4)))); to = lane + side * 0.9; } if (d < 1.2 && c.v < 0.4) { v0 = 0; c.wait = (c.wait ?? 7) - dt; if (c.wait < 0) { c.done = st; c.wait = 7; } } } }
-    c.wait0 = c.yield && c.v < 0.4 ? c.wait0 + dt : c.yield ? c.wait0 : 0;
-    let acc = follow(c.v, v0, a.gap, c.v - a.v); const grip = lerp(4.6, 6.5, Math.max(city(c.z), clean(c.z))); acc = clamp(acc, -grip, 1.9); if (v0 <= 0.01) acc = -grip;
-    c.v = Math.max(0, c.v + acc * dt); if (c.v < 0.12 && acc < 0.1) c.v = 0; c.brake = lerp(c.brake, acc < -0.55 || c.v < 0.3 ? 1 : 0, 1 - Math.exp(-dt * 12)); c.horn = Math.max(0, c.horn - dt);
-    const du = clamp(to - c.u, -1, 1) * Math.min(1.5, c.v * (c.pass ? 0.8 : 0.3)) * dt; const old = laneU(c.z, -c.dz, 0); c.u += du; c.z += c.dz * c.v * dt / Math.hypot(1, ringNear(c.z, 26) ? laneSlope(c.z, -c.dz) : roadDX(c.z)); if (ringNear(c.z, 27)) c.u += laneU(c.z, -c.dz, 0) - old; c.yo *= Math.exp(-c.v * dt * 0.28); c.turn = lerp(c.turn ?? 0, c.v > 0.3 ? du / (c.v * dt) : 0, 1 - Math.exp(-dt * 5));
+    const R = c.route, F = FLEET[c.kind], P = R.P, L = F.len / 2; R.advance(c.p[0], c.p[2]); const here = P[0], a = this.leader(c, veh); let v0 = R.limit(c.tempo), gap = a.gap, gv = a.v, hold = false, off = 0;
+    // світлофор, кільце, головна дорога: де зупинитися
+    let d = -R.f * 3; const ph = signal(this.t); for (let i = 1; i < Math.min(26, P.length); i++) { d += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); const q = P[i], g = d - L - 0.6; if (g < -2) continue; let stop = false; if (q.light && ph && g > c.v * c.v / (ph === 1 ? 5 : 9)) stop = true; if (q.yield !== undefined && g < 34 && c.wait0 < 9 && this.ringBusy(RING_IN(q.yield), c, veh)) stop = true; if (q.stop && g < 32 && c.wait0 < 9 && this.crossBusy(q.stop, c, veh)) stop = true; if (stop) { hold = true; if (g < gap) { gap = Math.max(0.25, g); gv = 0; } break; } if (q.yield !== undefined || q.stop) break; }
+    c.wait0 = hold && c.v < 0.4 ? c.wait0 + dt : hold ? c.wait0 : Math.max(0, c.wait0 - dt * 0.5);
+    // На широкій дорозі повільного обганяють сусідньою смугою, потім вертаються
+    c.cool -= dt; const far = P[18]; if (here.w > 3 && far?.w > 3 && !here.turn && c.cool < 0 && !c.pass) { const l = 1 - c.lane, slow = a.gap < 14 + c.v * 1.6 && a.who && !hold && a.v < v0 - 1.5, back = c.lane === 0 && !slow && c.tempo < 1.08; if (slow || back) { if (this.sideFree(c, l, veh) && this.leader(c, veh, 0, l).gap > (slow ? a.gap + 12 : 45)) { c.lane = l; c.cool = 4; } } }
+    c.lf += clamp(c.lane - c.lf, -0.42 * dt, 0.42 * dt) * clamp(c.v / 5, 0, 1);
+    // Хтось стоїть: зачекати, посигналити, а коли зустрічна вільна, обережно об'їхати
+    const who = a.who, block = a.gap < 9 && Math.abs(a.v) < 0.6 && c.v < 0.8 && who && !hold && (who === veh || who.free || who.lane === undefined || who.wait !== undefined && who.v < 0.1); c.mad = block ? c.mad + dt : Math.max(0, c.mad - dt * 2); if (block && who === veh && c.mad > 1.6 && c.mad < 2.3) c.horn = 0.7;
+    if (!c.pass && c.mad > 3.4 && !here.road?.one) { const o = here.w > 2 && c.lane === 1 ? here.w : 3.3; if (this.leader(c, veh, o, c.lf, 60).gap > 34 && !this.cars.some((q) => q !== c && q.pass && Math.hypot(q.p[0] - c.p[0], q.p[2] - c.p[2]) < 40)) { c.pass = who; c.po = o; c.mad = 0; } }
+    if (c.pass) { off = c.po; v0 = Math.min(v0, 6.5); const q = c.pass.p, k = (c.p[0] - q[0]) * Math.sin(c.yaw) + (c.p[2] - q[2]) * Math.cos(c.yaw); if (k > L + 3.5 || Math.hypot(c.p[0] - q[0], c.p[2] - q[2]) > 40) c.pass = null; else if (Math.abs(c.o - off) > 1.4) v0 = Math.min(v0, 2.4); }
+    // Гравець пре назустріч: гальмувати, сигналити й тулитися до узбіччя; квапиться ззаду: дати дорогу
+    const px = veh.p[0] - c.p[0], pz = veh.p[2] - c.p[2], front = px * Math.sin(c.yaw) + pz * Math.cos(c.yaw), pv = veh.v[0] * Math.sin(c.yaw) + veh.v[2] * Math.cos(c.yaw), lat = px * Math.cos(c.yaw) - pz * Math.sin(c.yaw); if (who === veh && pv < -2 && front > 0 && front < 85) { c.horn = 0.5; off = -1.25; v0 = Math.min(v0, front < 40 ? 0 : 5); } else if (front < 0 && front > -22 && pv > c.v + 2 && Math.abs(lat) < 2 && here.w < 2 && !here.road?.one) off = -0.7;
+    if (F.bus && !here.road && here.dir > 0) { const st = busStop(here.s - 1); if (st && st !== c.done) { const q = st - here.s; if (q < 60) { v0 = Math.min(v0, Math.sqrt(Math.max(0, 2.4 * (q - 0.4)))); off = -0.9; } if (q < 1.2 && c.v < 0.4) { v0 = 0; c.stand = (c.stand ?? 7) - dt; if (c.stand < 0) { c.done = st; c.stand = 7; } } } } // автобус висаджує людей
+    c.o += clamp(off - c.o, -1.5 * dt, 1.5 * dt) * clamp(c.v / 3, 0, 1);
+    let acc = clamp(follow(c.v, v0, gap, c.v - gv), here.v > 25 ? -6.5 : -5, 1.9); if (v0 <= 0.01) acc = -5; if (F.bus) acc = Math.min(acc, 1.1); c.a = lerp(c.a ?? 0, acc, 1 - Math.exp(-dt * 7)); const v1 = c.v; c.v = Math.max(0, c.v + c.a * dt); if (c.v < 0.12 && acc < 0.1) { c.v = 0; c.a = Math.max(0, c.a); }
+    c.brake = lerp(c.brake, acc < -0.55 || c.v < 0.3 ? 1 : 0, 1 - Math.exp(-dt * 12)); c.horn = Math.max(0, c.horn - dt);
+    this.drive(c, dt, (c.v - v1) / (dt || 1));
   }
+  // Кермо: дивимося на точку шляху попереду, руки крутять зі скінченною швидкістю, котиться все від задньої осі
+  drive(c, dt, a) {
+    const ax = FLEET[c.kind].ax ?? 1.32, base = ax * 2, s = Math.sin(c.yaw), k = Math.cos(c.yaw), rx = c.p[0] - s * ax, rz = c.p[2] - k * ax, la = 2.6 + base * 0.55 + c.v * 0.62, [tx, tz] = c.route.ahead(la - ax * 0.4, c.lf, c.o), err = wrap(Math.atan2(tx - rx, tz - rz) - c.yaw), D = Math.hypot(tx - rx, tz - rz);
+    const want = Math.abs(err) > 1.9 ? Math.sign(err) * 0.62 : clamp(Math.atan(2 * base * Math.sin(err) / Math.max(2.5, D)), -0.62, 0.62), rate = lerp(1.5, 0.55, clamp(c.v / 25, 0, 1)); c.st += clamp((want - c.st) * 7, -rate, rate) * dt;
+    const w = c.v * Math.tan(c.st) / base; c.w = w; c.yaw += w * dt; const s1 = Math.sin(c.yaw), k1 = Math.cos(c.yaw), ox = c.p[0], oz = c.p[2]; c.p[0] = rx + s1 * c.v * dt + s1 * ax; c.p[2] = rz + k1 * c.v * dt + k1 * ax; if (dt) { c.vx = (c.p[0] - ox) / dt; c.vz = (c.p[2] - oz) / dt; }
+    c.bp += (clamp(-a * 0.0052, -0.014, 0.024) - c.bp) * (1 - Math.exp(-dt * 6)); c.br += (clamp(w * c.v * 0.0075, -0.035, 0.035) - c.br) * (1 - Math.exp(-dt * 4)); // клює носом і кренить у повороті
+    if (Math.abs(err) > 2.2 && Math.abs(c.st) > 0.55) c.v = Math.min(c.v, 3);
+  }
+  sideFree(c, lane, veh) { const q = c.route.P[0], o = (lane - c.lf) * -q.w, s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = c.p[0] + q.lx * o, z = c.p[2] + q.lz * o, bad = (p, v) => { const dx = p[0] - x, dz = p[2] - z, f = dx * s + dz * k, l = Math.abs(dx * k - dz * s); return l < 1.9 && f > -10 - Math.max(0, (v - c.v) * 3) && f < 9; }; return !this.cars.some((d) => d !== c && bad(d.p, d.v)) && !bad(veh.p, Math.hypot(veh.v[0], veh.v[2])); }
+  // Безпечна швидкість для машини гравця, коли вона їде сама
+  limit(veh) { if (!veh.route) return 99; const c = { kind: 0, route: veh.route, o: 0, lf: 1, p: veh.p, yaw: veh.yaw, v: veh.speed }; const a = this.leader(c, null); let g = a.gap, v = Math.max(0, a.v), d = 0; const P = veh.route.P, ph = signal(this.t); for (let i = 1; i < Math.min(24, P.length); i++) { d += 3; const q = P[i], e = d - 3.5; if (e < 0) continue; if ((q.light && ph && e > veh.speed ** 2 / 9) || (q.yield !== undefined && e < 30 && (this.pw ?? 0) < 9 && this.ringBusy(RING_IN(q.yield), c)) || (q.stop && e < 30 && (this.pw ?? 0) < 9 && this.crossBusy(q.stop, c))) { if (e < g) { g = e + 4; v = 0; } break; } } this.pw = v === 0 && g < 9 && veh.speed < 0.5 ? (this.pw ?? 0) + 1 / 120 : Math.max(0, (this.pw ?? 0) - 1 / 240); return g > 200 ? 99 : Math.sqrt(v ** 2 + 3 * Math.max(0, g - 5)); }
   slide(c, dt, veh) { // після удару: ковзає, крутиться, а як оговтається, рушає далі
-    const sp = glide(c, dt);
-    c.z = c.p[2]; c.u = roadU(c.p[0], c.p[2]); c.brake = 1; c.horn = Math.max(0, c.horn - dt);
-    c.still = sp < 0.3 && Math.abs(c.w) < 0.1 ? c.still + dt : 0; if (c.still > 1.2 + c.hard * 3 && Math.abs(flatU(c.u, c.z)) < 6 + widen(c.z) && Math.hypot(veh.p[0] - c.p[0], veh.p[2] - c.p[2]) > 5.5) { c.free = false; c.v = 0; c.still = 0; if (c.path) { c.path = null; c.dz = c.u < 0 ? 1 : -1; c.lane = 1; } const y = Math.atan(roadDX(c.z)) + (c.dz < 0 ? Math.PI : 0); c.yo = Math.atan2(Math.sin(c.yaw - y), Math.cos(c.yaw - y)); }
+    const sp = glide(c, dt); this.fence(c); c.brake = 1; c.horn = Math.max(0, c.horn - dt);
+    c.still = sp < 0.3 && Math.abs(c.w) < 0.1 ? c.still + dt : 0; if (c.still > 1.2 + c.hard * 3 && Math.hypot(veh.p[0] - c.p[0], veh.p[2] - c.p[2]) > 5.5) { const l = locate(c.p[0], c.p[2], c.yaw); if (!l || l.e > 3.5) return; c.free = false; c.v = 0; c.still = 0; c.st = 0; c.pass = null; c.route = new Route(l.road, l.s, l.dir, { bus: FLEET[c.kind].bus, turnP: 0.22 }); c.route.advance(c.p[0], c.p[2]); c.o = 0; }
   }
-  // Напрям кузова: хорда шляху між осями, тож довгий автобус на кільці не змітає сусідню смугу
-  way(c) { if (!ringNear(c.z, 32)) return Math.atan(roadDX(c.z)); const e = (FLEET[c.kind].ax ?? 1.3) / Math.hypot(1, laneSlope(c.z, -c.dz)), X = (z) => toWorldX(laneU(z, -c.dz, 0), z); return Math.atan2(X(c.z + e) - X(c.z - e), 2 * e); }
+  fence(c) { const N = gather(c.p[0], c.p[2], false), q = N.n ? N.c[0] : null; if (!q?.p.rail) return; walls(q.p, q.s, WL); const h = 1, lim = (u, n) => { if (n <= 0) return; const A = at(q.p, q.s, u); c.p[0] = A.x; c.p[2] = A.z; const vn = c.vx * A.nx + c.vz * A.nz; c.vx -= vn * 1.25 * A.nx; c.vz -= vn * 1.25 * A.nz; }; if (WL[0] !== null) lim(WL[0] + h, WL[0] + h - q.u); if (WL[1] !== null) lim(WL[1] - h, q.u - WL[1] + h); }
   place(c, dt, close = true) {
-    const p = c.p; if (!c.free && c.path) { along(c.path, c.s, q0); const a = along(c.path, c.s + 1.6, q1), yx = a[0], yz = a[1]; along(c.path, c.s - 1.6, q1); if (dt) { c.vx = (q0[0] - p[0]) / dt; c.vz = (q0[1] - p[2]) / dt; } p[0] = q0[0]; p[2] = c.z = q0[1]; c.u = roadU(p[0], p[2]); c.yaw = Math.atan2(yx - q1[0], yz - q1[1]) + c.yo; c.dz = yz >= q1[1] ? 1 : -1; } else if (!c.free) { const x = toWorldX(c.u, c.z), y = this.way(c) + (c.dz < 0 ? Math.PI : 0); if (dt) { c.vx = (x - p[0]) / dt; c.vz = (c.z - p[2]) / dt; } p[0] = x; p[2] = c.z; c.yaw = y + c.yo + c.dz * (c.turn ?? 0) * 0.9; }
-    const cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), k = dt ? 1 - Math.exp(-dt * 14) : 1; if (!close) { surface(p[0], p[2], S); p[1] = lerp(p[1], S.h - S.depth * 0.7, k); return; }
+    const p = c.p, cs = Math.cos(c.yaw), sn = Math.sin(c.yaw), k = dt ? 1 - Math.exp(-dt * 14) : 1; if (!close) { surface(p[0], p[2], S); p[1] = lerp(p[1], S.h - S.depth * 0.7, k); const q = c.route?.P; if (q?.[1] && !c.free) { const d = Math.hypot(q[1].x - q[0].x, q[1].z - q[0].z) || 1; c.pit = lerp(c.pit ?? 0, -Math.atan2(q[1].y - q[0].y, d), k); } return; }
     const ax = FLEET[c.kind].ax ?? 1.3, h = (x, z) => { surface(p[0] + x * cs + z * sn, p[2] - x * sn + z * cs, S); return S.h - S.depth * 0.7; }, a = h(0.7, ax), b = h(-0.7, ax), d = h(0.7, -ax), e = h(-0.7, -ax); p[1] = lerp(p[1], (a + b + d + e) / 4, k);
-    c.pit = lerp(c.pit ?? 0, Math.atan2(d + e - a - b, 4 * ax) + (c.brake > 0.5 && c.v > 1 ? 0.014 : 0), k); c.rol = lerp(c.rol ?? 0, Math.atan2(a + d - b - e, 2.8), k);
-    if (dt) for (const [x, z] of [[0.72, ax], [-0.72, ax], [0.72, -ax], [-0.72, -ax]]) { const X = p[0] + x * cs + z * sn, Z = p[2] - x * sn + z * cs; surface(X, Z, S); if (S.depth > 0.05) { press(X, Z, S.h - S.depth * 0.6, 1); c.trod = true; } }
+    c.pit = lerp(c.pit ?? 0, Math.atan2(d + e - a - b, 4 * ax), k); c.rol = lerp(c.rol ?? 0, Math.atan2(a + d - b - e, 2.8), k);
+    if (dt && c.v > 0.3) for (const [x, z] of [[0.72, ax], [-0.72, ax], [0.72, -ax], [-0.72, -ax]]) { const X = p[0] + x * cs + z * sn, Z = p[2] - x * sn + z * cs; surface(X, Z, S); if (S.depth > 0.05) { press(X, Z, S.h - S.depth * 0.6, 1); c.trod = true; } }
   }
   // Машини поруч, у які гравець може влучити: потік і припарковані
   circles(x, z) {
@@ -119,11 +97,11 @@ export class Traffic {
   }
   parked(x, z, r = 11) { const out = []; if (this.world) for (const q of this.world.chunks.values()) for (const o of q.parked ?? []) if (Math.abs(o.p[2] - z) < r && Math.abs(o.p[0] - x) < r) out.push(o); return out; }
   // Машини, які хтось зрушив: ковзають, б'ються об сусідні, стовпи й стіни
-  wrecks(dt, z) {
-    const go = this.cars.filter((c) => c.free); for (const o of this.parked(0, z, 1e9)) if (o.free && Math.abs(o.p[2] - z) < 150) { go.push(o); if (!this.moved.includes(o)) this.moved.push(o); }
-    this.moved = this.moved.filter((o) => { if (Math.abs(o.p[2] - z) > 150) return false; o.z = o.p[2]; o.u = roadU(o.p[0], o.p[2]); return true; });
+  wrecks(dt, x, z) {
+    const near = (o) => Math.hypot(o.p[0] - x, o.p[2] - z) < 150, go = this.cars.filter((c) => c.free); for (const o of this.parked(x, z, 150)) if (o.free && near(o)) { go.push(o); if (!this.moved.includes(o)) this.moved.push(o); }
+    this.moved = this.moved.filter(near);
     for (const c of go) {
-      const sp = Math.hypot(c.vx, c.vz) + Math.abs(c.w) * 1.5; sway(c, dt); if (c.lane === undefined) { if (sp > 0.02) { glide(c, dt); settle(c, dt); } c.v = 0; c.dz = 1; }
+      const sp = Math.hypot(c.vx, c.vz) + Math.abs(c.w) * 1.5; sway(c, dt); if (c.lane === undefined) { if (sp > 0.02) { glide(c, dt); settle(c, dt); } c.v = 0; }
       if (sp < 0.15) continue; for (const o of this.cars) if (o !== c && Math.hypot(o.p[0] - c.p[0], o.p[2] - c.p[2]) < 8) this.bang(collide(c, o), c); for (const o of this.parked(c.p[0], c.p[2], 8)) if (o !== c) this.bang(collide(c, o), c);
       for (const o of this.world?.near(c.p[0], c.p[2]) ?? []) if (Math.hypot(o[0] - c.p[0], o[1] - c.p[2]) < 5) this.bang(collide(c, o), c);
     }
@@ -131,26 +109,24 @@ export class Traffic {
   bang(v, c) { if (v > 1) this.crash = Math.max(this.crash ?? 0, v / (1 + 0.04 * this.dist(c))); }
   dist(c) { return Math.hypot(c.p[0] - this.px, c.p[2] - this.pz); }
   update(dt, veh, high, sound, t) {
-    this.t = t; const z = veh.p[2]; this.sense(veh); if (this.last === null || Math.abs(z - this.last) > 40) this.populate(z); this.last = z;
-    if ((this.wait -= dt) < 0) { this.wait = 0.35; const n = this.want(z); if (this.cars.filter((c) => !c.path).length < n) { const dz = Math.random() < 0.55 ? -1 : 1, back = dz > 0 && Math.random() < (this.pv < 11 ? 0.6 : 0.2), q = z + (back ? -150 - Math.random() * 20 : 185 + Math.random() * 75); if (q > 40 && !ringNear(q, 30) && this.roomAt(q, dz, 16)) this.cars.push(this.make(q, dz, this.cruise(q, dz, 1))); } }
-    this.ringSpawn(z, dt);
-    this.px = veh.p[0]; this.pz = z; this.wrecks(dt, z); if (this.crash) { sound?.crash?.(this.crash); this.crash = 0; }
+    this.t = t; const x = veh.p[0], z = veh.p[2]; veh.yaw = Math.atan2(veh.F[0], veh.F[2]); if (this.last === null || Math.hypot(x - this.last[0], z - this.last[1]) > 40) this.populate(veh); this.last = [x, z];
+    if ((this.wait -= dt) < 0) { this.wait = 0.3; const l = locate(x, z, veh.yaw, true); if (l && (!l.road || l.road.long || l.road.one || l.road === RALLY.p) && this.cars.length < this.want(l)) this.add(veh, l, 175, 255); }
+    this.px = x; this.pz = z; this.wrecks(dt, x, z); if (this.crash) { sound?.crash?.(this.crash); this.crash = 0; }
     let near = null, nd = 1e9, lamp = null, ld = 95;
     for (const c of this.cars) {
       if (c.free) this.slide(c, dt, veh); else this.think(c, dt, veh);
-      const dx = c.p[0] - veh.p[0], dz = c.p[2] - z, d = Math.hypot(dx, dz); const y0 = c.yaw; this.place(c, dt, d < 70); if (!c.free && c.v > 0.05) { // колеса котяться без проковзування й повертаються за дорогою
-        const F = FLEET[c.kind], dy = Math.atan2(Math.sin(c.yaw - y0), Math.cos(c.yaw - y0)); c.roll = ((c.roll ?? 0) + c.v * dt / (F.r ?? 0.32)) % 6.2832; c.st = lerp(c.st ?? 0, clamp(Math.atan(2 * (F.ax ?? 1.3) * dy / (c.v * dt + 1e-4)) * 1.15, -0.6, 0.6), 1 - Math.exp(-dt * 9)); }
-      if (high && c.dz < 0 && dz > 20 && dz < 150 && !c.met) { c.met = true; c.flash = 1.1; } c.flash = Math.max(0, c.flash - dt);
-      if (d < nd) { nd = d; near = c; } const f = (-Math.sin(c.yaw) * dx - Math.cos(c.yaw) * dz) / (d + 1e-3); if (f > 0.3 && d < ld) { ld = d; lamp = c; }
+      const dx = c.p[0] - x, dz = c.p[2] - z, d = Math.hypot(dx, dz); this.place(c, dt, d < 70); if (!c.free) c.roll = ((c.roll ?? 0) + c.v * dt / (FLEET[c.kind].r ?? 0.32)) % 6.2832;
+      const f = (-Math.sin(c.yaw) * dx - Math.cos(c.yaw) * dz) / (d + 1e-3), my = (Math.sin(veh.yaw) * dx + Math.cos(veh.yaw) * dz) / (d + 1e-3); if (high && f > 0.9 && my > 0.8 && d > 20 && d < 150 && !c.met) { c.met = true; c.flash = 1.1; } c.flash = Math.max(0, c.flash - dt);
+      if (d < nd) { nd = d; near = c; } if (f > 0.3 && d < ld) { ld = d; lamp = c; }
     }
-    this.cars = this.cars.filter((c) => { const d = c.z - z; return d > BACK && d < FAR && !(c.path && c.s > c.path.len - 1); });
+    this.cars = this.cars.filter((c) => { const d = Math.hypot(c.p[0] - x, c.p[2] - z); return d < FAR && !(c.free && c.still > 14 && d > 60); });
     // Справжнє світло плавно згасає в однієї машини й розгоряється в іншої
     if (this.lit !== lamp) { this.li = (this.li ?? 0) - dt * 4; if (this.li <= 0) { this.lit = lamp; this.li = 0; } } else this.li = Math.min(1, (this.li ?? 0) + dt * 3); if (this.lit) { this.lg.position.fromArray(this.lit.p); this.lg.rotation.set(this.lit.pit ?? 0, this.lit.yaw, this.lit.rol ?? 0, 'YXZ'); } this.light.intensity = this.lit ? 480 * this.li * clamp(ld / 14, 0.25, 1) * (this.lit.flash > 0 ? 1.8 : 1) : 0;
-    if (near) { const dx = near.p[0] - veh.p[0], dz = near.p[2] - z, right = -(dx * veh.R[0] + dz * veh.R[2]) / (nd + 1), closing = -(dx * (near.vx - veh.v[0]) + dz * (near.vz - veh.v[2])) / (nd + 1); sound?.traffic(nd, right, clamp(closing, -60, 60), this.cars.some((c) => c.horn > 0 && Math.abs(c.z - z) < 70)); } else sound?.traffic(999, 0, 0, false);
+    if (near) { const dx = near.p[0] - x, dz = near.p[2] - z, right = -(dx * veh.R[0] + dz * veh.R[2]) / (nd + 1), closing = -(dx * (near.vx - veh.v[0]) + dz * (near.vz - veh.v[2])) / (nd + 1); sound?.traffic(nd, right, clamp(closing, -60, 60), this.cars.some((c) => c.horn > 0 && this.dist(c) < 70)); } else sound?.traffic(999, 0, 0, false);
   }
   draw(fleet, glows, cam, t) {
     for (const c of this.cars) {
-      const hz = c.free && c.still > 0.4 && t % 0.9 < 0.45, F = FLEET[c.kind]; c.brakeL = 0.5 + 3 * c.brake; fleet.add({ roll: c.roll, st: c.st, kind: c.kind, p: c.p, yaw: c.yaw, pit: (c.pit ?? 0) + (c.sp ?? 0), rol: (c.rol ?? 0) + (c.sr ?? 0), color: c.color, snow: c.snow, dirt: c.dirt, brake: c.brakeL, lit: true });
+      const hz = c.free && c.still > 0.4 && t % 0.9 < 0.45, F = FLEET[c.kind]; c.brakeL = 0.5 + 3 * c.brake; fleet.add({ roll: c.roll, st: c.st, kind: c.kind, p: c.p, yaw: c.yaw, pit: (c.pit ?? 0) + (c.sp ?? 0) + (c.bp ?? 0), rol: (c.rol ?? 0) + (c.sr ?? 0) + (c.br ?? 0), color: c.color, snow: c.snow, dirt: c.dirt, brake: c.brakeL, lit: true });
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = cam.x - c.p[0], dz = cam.z - c.p[2], d = Math.hypot(dx, dz) + 1e-3, f = (dx * s + dz * k) / d, fl = c.flash > 0 && (c.flash * 3.2) % 1 > 0.45 ? 2.4 : 1, front = f > 0, [lx, ly, lz] = front ? F.lamp : F.rear, pit = c.pit ?? 0;
       for (const q of [lx, -lx]) { const x = c.p[0] + q * k + lz * s, y = c.p[1] + ly - lz * Math.sin(pit), z = c.p[2] - q * s + lz * k;
         if (front) { const I = fl * Math.pow(f, 5); glows.add(x, y, z, 0.4 + 4.6 * I, 0.25 + 2.9 * I, 0.11 + 1.3 * I, 0.5 + 1.5 * I * Math.min(1, d / 25)); if (hz) glows.add(x, y, z, 5, 1.8, 0.1, 0.8); }

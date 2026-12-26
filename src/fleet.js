@@ -9,10 +9,14 @@ export const FLEET = [
   { url: 'cars/audi-s4-b5.lite.glb', len: 4.5, lamp: [0.57, 0.62, 2.05], rear: [0.6, 0.78, -2.2], share: 1 },
   { url: 'cars/bokaroo.lite.glb', len: 4.6, lamp: [0.67, 0.98, 2.0], rear: [0.65, 0.98, -2.2], share: 0.45, half: 0.94, mass: 1950 },
   { url: 'cars/defender.lite.glb', len: 4.1, lamp: [0.545, 0.88, 1.75], rear: [0.76, 1.08, -1.9], share: 0.3, half: 0.92, mass: 1900 },
+  { url: 'cars/bmw-m5-e34.lite.glb', len: 4.7, lamp: [0.58, 0.6, 2.1], rear: [0.7, 0.75, -2.35], share: 0.9 },
+  { url: 'cars/audi-rs2.lite.glb', len: 4.5, lamp: [0.55, 0.64, 2.1], rear: [0.66, 0.7, -2.1], share: 0.6 },
+  { url: 'cars/audi-a8-d2.lite.glb', len: 5, lamp: [0.58, 0.63, 2.3], rear: [0.62, 0.74, -2.35], share: 0.5, half: 0.93, mass: 1750 },
+  { url: 'cars/porsche-911-rs.lite.glb', len: 4.25, lamp: [0.6, 0.62, 1.8], rear: [0.55, 0.58, -2.0], share: 0.18, mass: 1300 },
   { url: 'cars/baz-etalon.lite.glb', len: 8.2, lamp: [0.83, 0.87, 4.1], rear: [1.0, 1.02, -4.15], share: 0.35, half: 1.14, mass: 7800, ax: 2.4, bus: true }, // їздить і стає на зупинках, на узбіччі не паркується
 ];
 export const PAINTS = [0x5b0f0d, 0x8b8a84, 0x14284a, 0x26361f, 0x0b0c0f, 0x9a8f74, 0x3a3f47, 0x6d5a1e, 0x4a1420].map((c) => new THREE.Color(c));
-export const PARK = [0, 1, 0, 1, 2, 0, 1, 3]; // хто стоїть попід будинками й наскільки часто
+export const PARK = [0, 1, 4, 1, 2, 5, 0, 6, 4, 3]; // хто стоїть попід будинками й наскільки часто
 const MAX = [26, 60];
 
 // map — текстура з готовим виглядом (автобус): у її прозорості позначено шибки

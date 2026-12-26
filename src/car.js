@@ -22,7 +22,25 @@ export const MODELS = {
   bokaroo: { url: 'cars/bokaroo.glb', fit: fitJeep, drop: /$^/, eye: [0.385, 1.5, -0.24], pitch: -0.10, glow: [0.35, 0.8, 1.0], turnFrom: -125,
     lamps: [0.67, 1.01, 2.12], tail: [0, 0.6, -2.9], glass: { y0: 1.36, y1: 1.77, w0: 0.71, w1: 0.66 }, wipers: [[-0.6, 0.4], [0.02, 0.4]],
     speed: curve([[0, 0], [140, 250]]), tach: curve([[0, 0], [6, 240]]) },
+  e34: { url: 'cars/bmw-m5-e34.glb', drop: /$^/, eye: [0.36, 1.07, -0.16], pitch: -0.10, glow: [1.0, 0.42, 0.10], paint: 0x7d0a0c,
+    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], glass: { y0: 0.80, y1: 1.15, w0: 0.68, w1: 0.545 }, wipers: [[-0.52, 0.58], [0.10, 0.54]],
+    speed: curve([[0, 0], [280, 270]]), tach: curve([[0, 0], [8, 240]]) },
+  rs2: { url: 'cars/audi-rs2.glb', drop: /$^/, eye: [0.31, 1.045, -0.15], pitch: -0.10, glow: [1.0, 0.10, 0.05], paint: 0x0a2f86,
+    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], glass: { y0: 0.80, y1: 1.12, w0: 0.62, w1: 0.50 }, wipers: [[-0.50, 0.54], [0.10, 0.50]],
+    speed: curve([[0, 0], [300, 270]]), tach: curve([[0, 0], [8, 240]]) },
+  s1: { url: 'cars/audi-quattro-s1.glb', drop: /$^/, eye: [0.30, 0.95, -0.30], pitch: -0.09, glow: [1.0, 0.35, 0.08], paint: 0xffffff,
+    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], glass: { y0: 0.73, y1: 1.0, w0: 0.65, w1: 0.55 }, wipers: [[-0.48, 0.5], [0.08, 0.46]],
+    speed: curve([[0, 0], [260, 260]]), tach: curve([[0, 0], [9, 250]]) },
+  a8: { url: 'cars/audi-a8-d2.glb', cabin: [0.79, 1.1, 1.0, -1.6], fit: fitJeep, drop: /$^/, eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
+    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], glass: { y0: 0.90, y1: 1.27, w0: 0.72, w1: 0.58 }, wipers: [[-0.55, 0.6], [0.10, 0.56]],
+    speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
+  p911: { url: 'cars/porsche-911-rs.glb', fit: fitJeep, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
+    lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], glass: { y0: 0.89, y1: 1.23, w0: 0.62, w1: 0.50 }, wipers: [[-0.48, 0.5], [0.08, 0.48]],
+    speed: curve([[0, 0], [300, 240]]), tach: curve([[0, 0], [8, 240]]) },
 };
+// Кольори кузова з 90-х. null — як у моделі
+export const COLORS = [['Заводський', null], ['Білий', 0xe9e9e4], ['Срібний', 0x8d9299], ['Графіт', 0x23262b], ['Чорний', 0x07080a], ['Червоний', 0x9c0d0f], ['Вишневий', 0x3d060c], ['Помаранчевий', 0xb8430a], ['Жовтий', 0xc9a106], ['Зелений', 0x0d3a20], ['Мʼятний', 0x4f9d86], ['Блакитний', 0x3d7fae], ['Синій', 0x0b2a82], ['Фіолетовий', 0x35155c], ['Бежевий', 0x9a8a68], ['Рожевий', 0xb8557c]];
+const hexColor = (h) => new THREE.Color(h);
 const loader = new GLTFLoader(), cache = {};
 // Деякі хостинги не віддають .glb: тоді беремо ту саму модель текстом (base64) з .glb.json
 async function fetchModel(url) {
@@ -87,12 +105,12 @@ export class Car {
     this.mirrorCam = new THREE.PerspectiveCamera(52, 2, 0.3, 250);
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
     this.glassU = { uT: { value: 0 }, uPh: { value: 0 }, uIdle: { value: 0 }, uFirst: { value: 0 }, uPer: { value: 1.5 }, uLit: { value: new THREE.Color() }, uSnow: { value: 1 }, uSp: { value: 0 }, uLen: { value: 1 }, uW: { value: new THREE.Vector4() }, uG: { value: new THREE.Vector4() }, uHit: { value: new THREE.Vector2(0, 1e3) } };
-    this.soilU = { uSoil: { value: new THREE.Vector2(0.3, 0.16) } };
+    this.soilU = { uSoil: { value: new THREE.Vector2(0.3, 0.16) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
     const C = MODELS[key], file = await load(C.url), gltf = C.fit ? C.fit(key, file) : file; if (this.model) this.model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }), this.mount.remove(this.model);
-    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.mats = {}; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
+    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.soilU.uCab.value.set(...(C.cabin ?? [0, 0, 0, 0])); this.mats = {}; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
     gltf.scene.updateMatrixWorld(true);
     const stat = {}, wheel = [0, 1, 2, 3].map(() => ({ spin: {}, fix: {} })), dyn = { steer: {}, speed: {}, tach: {} }, tyre = [], put = (o, m, g) => (o[m.name] ??= { m, l: [] }).l.push(g);
     let glassF = null; const mirrors = [];
@@ -113,8 +131,9 @@ export class Car {
     wheel.forEach((w, i) => { add(this.wheels[i].spin, w.spin, this.hubs[i]); add(this.wheels[i], w.fix, this.hubs[i]); });
     // Кермо обертається навколо власної осі
     const pivot = (set, main, hub) => { const G = new THREE.Group(), spin = new THREE.Group(), g = main.clone(), c = hub ?? center(g), ax = thinAxis(main); G.position.copy(c); G.quaternion.setFromUnitVectors(V3(0, 0, 1), ax); const inv = G.quaternion.clone().invert(); for (const k in set) for (const q of set[k].l) { q.translate(-c.x, -c.y, -c.z); q.applyQuaternion(inv); } add(spin, set); G.add(spin); M.add(G); return spin; };
-    const rim = mergeGeometries(dyn.steer.bump_leather.l); this.steerG = pivot(dyn.steer, rim);
-    const dial = (set) => { const hub = mergeGeometries(Object.values(set).filter((s) => s.m.name !== 'gauge_needle').flatMap((s) => s.l)); return pivot(set, hub, center(hub)); };
+    const st = Object.values(dyn.steer), rim = mergeGeometries((dyn.steer.bump_leather ?? dyn.steer.bump_leather3 ?? st[0]).l.map((g) => (g.index ? g : g))); this.steerG = pivot(dyn.steer, rim);
+    const dial = (set) => { const cap = Object.values(set).filter((s) => s.m.name !== 'gauge_needle').flatMap((s) => s.l), hub = mergeGeometries(cap.length ? cap : Object.values(set).flatMap((s) => s.l)); if (cap.length) return pivot(set, hub, center(hub));
+      const P = hub.attributes.position, m = V3(), q = V3(), c = center(hub), e = c.clone(); for (let i = 0; i < P.count; i++) m.addScaledVector(q.fromBufferAttribute(P, i), 1 / P.count); const d = m.clone().sub(c).normalize(); let far = -1; for (let i = 0; i < P.count; i++) far = Math.max(far, q.fromBufferAttribute(P, i).sub(c).dot(d)); return pivot(set, hub, e.addScaledVector(d, far * 0.8)); }; // у стрілки без ковпачка вісь там, де густіше вершин
     this.nSpeed = dial(dyn.speed); this.nTach = dial(dyn.tach); this.vS = this.vT = 0;
     // Дзеркала
     const eye = this.eye.fromArray(C.eye); this.mirrors = mirrors.map(([n, g]) => { const c = center(g), side = /Left/.test(n) ? 1 : /Right/.test(n) ? -1 : 0, want = V3(side * 0.16, side ? -0.03 : -0.02, -1).normalize(), N = eye.clone().sub(c).normalize().add(want).normalize(); const m = new THREE.ShaderMaterial({ uniforms: { ...this.mU, uN: { value: N }, uRot: { value: new THREE.Matrix3() } },
@@ -137,6 +156,7 @@ export class Car {
     if (n.startsWith('gauge_emissive')) glow(0.75); if (n === 'gauge_needle') { m.emissive.setRGB(1, 0.16, 0.03); m.emissiveIntensity = 0.55; }
     if (n === 'digital_gauge') { m.emissive.setRGB(0.5, 0.03, 0.01); m.emissiveIntensity = 0.12; }
     if (n === 'badge' || n === 'emblem') m.emissiveIntensity = 0;
+    if (n === 'lens_clear') { m.color.setRGB(0.6, 0.62, 0.65); m.transparent = true; m.depthWrite = false; m.opacity = 0.16; m.roughness = 0.05; }
     if (n === 'head_light') { m.emissive.setRGB(1, 0.72, 0.36); m.emissiveMap = null; m.emissiveIntensity = 9; this.mHead = m; }
     if (n === 'tail_light_lod0') { m.emissive.setRGB(1, 0.03, 0.01); m.emissiveIntensity = 2; this.mTail = m; }
     if (n === 'detail_glass_red' || n === 'lights_glass' || n === 'lens_red') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
@@ -147,7 +167,7 @@ export class Car {
   // Налиплий сніг і сіра каша: формули в grime.js. На колесах лише бруд, бо сніг із них злітає
   soil(m, wheel) {
     const U = this.soilU; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, U); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvMp = position; vMn = normal;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform vec2 uSoil; vec2 gr;' + GRIME_GLSL).replace('#include <color_fragment>', `#include <color_fragment>\n gr = ${wheel ? 'vec2(0.0, uSoil.y * (0.35 + 0.5 * gn(vMp * 14.0)))' : 'grime(vMp, normalize(vMn), uSoil.x, uSoil.y)'}; diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMp, vMn; uniform vec2 uSoil; uniform vec4 uCab; vec2 gr;' + GRIME_GLSL).replace('#include <color_fragment>', `#include <color_fragment>\n gr = ${wheel ? 'vec2(0.0, uSoil.y * (0.35 + 0.5 * gn(vMp * 14.0)))' : 'grime(vMp, normalize(vMn), uSoil.x, uSoil.y)'}; if (abs(vMp.x) < uCab.x && vMp.y < uCab.y && vMp.z < uCab.z && vMp.z > uCab.w) gr *= 0.0; diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.92, max(gr.x, gr.y));').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n metalnessFactor *= 1.0 - max(gr.x, gr.y);').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance *= 1.0 - 0.6 * max(gr.x, gr.y);'); };
     m.customProgramCacheKey = () => 'soil' + wheel;
   }
@@ -177,6 +197,8 @@ export class Car {
       for (const [r0, r1, w, h0, h1] of [[0.13, 0.99, 0.007, 0.002, 0.016], [0.0, 0.62, 0.010, 0.018, 0.028]]) for (let k = 0; k <= b.seg; k++) { const r = (r0 + (r1 - r0) * k / b.seg) * b.len; this.surf(b.gx + c * r, s * r, P); for (const [x, h] of [[-w, h0], [w, h0], [w * 0.5, h1], [-w * 0.5, h1]]) a.setXYZ(i++, P.x + T.x * x + N.x * h, P.y + T.y * x + N.y * h, P.z + N.z * h); }
       a.needsUpdate = true; b.q.geometry.computeVertexNormals(); }
   }
+  // Перефарбувати кузов: hex або null, тобто як у моделі
+  paint(hex) { const c = this.cfg?.paint; for (const n of ['body', 'body_2']) { const m = this.mats?.[n]; if (!m) continue; m.userData.own ??= m.color.clone(); const h = hex ?? c; if (h == null) m.color.copy(m.userData.own); else m.color.copy(hexColor(h)); } }
   setInside(b) { this.isIn = b; if (this.glass) this.glass.visible = b; }
   shine(out) { for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? 5.5 : 1); } } // зовні кузов ловить більше нічного неба, щоб силует читався
   renderMirror(renderer, scene) { // вид назад один раз, його бачать усі три дзеркала

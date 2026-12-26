@@ -5,7 +5,9 @@
 <link rel="icon" href="data:,">
 <title>Перемети</title>
 <meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, грає власна музика. Є вид із салону, від третьої особи й вільна камера. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#05070b"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Перемети"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="app.webmanifest"><link rel="apple-touch-icon" href="textures/icon-180.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap" media="print" onload="this.media='all'">
 <style>html { background: #0a0e14; } html:not(.styled) body { visibility: hidden; }
 /* Заставка лежить тут, а не в style.css: її видно раніше за все інше. Рухається лише transform, тож сніг падає рівно й тоді, коли браузер зайнятий грою */
@@ -74,7 +76,7 @@
   <div class="run"><button id="go" disabled>Їхати</button><p id="load" role="status">Заводимо…</p><p id="line" aria-live="polite"></p></div>
   <p class="by">Зробив Пелех Василь</p>
  </section>
- <nav id="tabs" aria-label="Меню"><button aria-controls="pSet" aria-expanded="false">Налаштування</button><button aria-controls="pMusic" aria-expanded="false">Музика</button><button aria-controls="pKeys" aria-expanded="false">Клавіші</button></nav>
+ <nav id="tabs" aria-label="Меню"><button aria-controls="pSet" aria-expanded="false">Налаштування</button><button aria-controls="pMusic" aria-expanded="false">Музика</button><button aria-controls="pKeys" aria-expanded="false" class="desk">Клавіші</button><button id="tFull" aria-controls="pFull" aria-expanded="false" aria-label="На весь екран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button></nav>
  <section id="pSet" class="panel" aria-label="Налаштування" hidden></section>
  <section id="pMusic" class="panel" aria-label="Музика" hidden>
   <h2>Музика</h2>
@@ -83,7 +85,12 @@
   <div id="kVol"></div>
   <div id="tracks"></div>
   <label class="add"><input id="rFile" type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac,.wav" multiple><span>Додати свою музику</span></label>
-  <p class="hint">Файли можна просто перетягнути на гру. Музика лишається у твоєму браузері.</p>
+  <p class="hint desk">Файли можна просто перетягнути на гру. Музика лишається у твоєму браузері.</p>
+ </section>
+ <section id="pFull" class="panel" aria-label="На весь екран" hidden>
+  <h2>На весь екран</h2>
+  <p>iPhone відкриває гру на весь екран лише з іконки. Це робиться один раз:</p>
+  <ol><li>Натисни «Поділитися» в Safari (квадрат зі стрілкою вгору). Якщо його не видно, спершу «•••».</li><li>Вибери «На Початковий екран» і підтвердь.</li><li>Відкрий гру з нової іконки й поверни телефон боком.</li></ol>
  </section>
  <section id="pKeys" class="panel" aria-label="Клавіші" hidden><h2>Клавіші</h2><dl>
     <div><dt>W A S D</dt><dd>газ, гальмо, кермо (або стрілки)</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div>
@@ -107,6 +114,12 @@
 <button id="mapBox" data-act="Digit3" aria-label="Мапа: поруч, здалеку, сховати" title="Мапа, клавіша 3" hidden><canvas id="map"></canvas></button>
 <div id="dropHint">Кидай сюди, і заграє</div>
 <div id="toast" role="status"></div>
-<div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="Digit3">Мапа</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
+<div id="touch">
+ <button id="tPause" data-act="Digit1" aria-label="Пауза"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13"/></svg></button>
+ <button id="tDrift" data-act="Digit4" aria-label="Режим дрифту" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l1 4v4H8v-4zM9 11.5v1M15 11.5v1M8 15c0 2-3 2-3 5.5M16 15c0 2-3 2-3 5.5"/></svg></button>
+ <div class="pad" id="pSteer"><button id="tLeft" aria-label="Вліво"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tRight" aria-label="Вправо"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
+ <div class="pad" id="pHand"><button id="tHand" aria-label="Ручник"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 9v3.4M12 15v.01M5 5.5a9.2 9.2 0 0 0 0 13M19 5.5a9.2 9.2 0 0 1 0 13"/></svg></button></div>
+ <div class="pad" id="pPed"><button id="tBrk" aria-label="Гальмо"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><button id="tGas" aria-label="Газ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button></div>
+</div>
 </body>
 </html>

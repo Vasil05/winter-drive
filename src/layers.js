@@ -11,8 +11,9 @@ export const flat = (a, layers) => { const d = new Uint8Array(4 * layers); for (
 // Версія сайту з адреси самого модуля (?v=…, див. index.html): моделі, картинки й звуки беремо тієї самої
 export const VER = new URL(import.meta.url).search;
 // Важкий файл: адреса з відбитком умісту, тож після оновлення сайту наново вантажиться лише змінене. Поки progress.on, прийняті байти рухають відсотки заставки
-export const progress = { on: true, all: 0, got: 0, tell() {} };
+export const progress = { on: true, small: false, all: 0, got: 0, tell() {} };
 export async function get(url) {
+  if (progress.small) { const m = url.replace('textures/', 'textures/m/'); if (m !== url && ASSETS[m]) url = m; }
   const A = ASSETS[url], seen = progress.on && A; let left = seen ? A[0] : 0; progress.all += left;
   const take = (n) => { n = Math.min(n, left); left -= n; progress.got += n; if (n) progress.tell(); };
   const pull = async (cache) => { const r = await fetch(url + (A ? '?h=' + A[1] : VER), { cache }); if (!r.ok) throw new Error(url + ' ' + r.status); if (!seen || !r.body) return r.blob(); const rd = r.body.getReader(), parts = []; for (;;) { const { done, value } = await rd.read(); if (done) return new Blob(parts); parts.push(value); take(value.length); } };

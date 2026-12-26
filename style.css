@@ -32,16 +32,27 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 .nofs .fs { display: none !important; }
 #touch { display: none; }
 
+#tFull, .app #tFull { display: none; }
+
+/* Телефон: лише значки. Ліворуч кермо, праворуч ручник, гальмо й газ, у кутку пауза. env() тримає їх подалі від вирізу екрана */
 @media (pointer: coarse) {
-  .playing #touch { display: block; } #hud { bottom: auto; top: 66px; right: 18px; } .hints { display: none; } #speed { font-size: 56px; } .tach { width: 42px; height: 42px; } #toast { top: 30%; }
-  #mapBox, #mapBox.far { bottom: auto; top: 62px; left: 10px; width: 124px; height: 124px; }
-  #touch button { font: 500 14px/1 var(--hud); color: inherit; background: #0a0e1459; box-shadow: inset 0 0 0 1px #f4f7fb33; border-radius: 12px; } #touch button:active { transform: none; background: #f4f7fb33; }
-  #tSteer { position: fixed; left: 14px; bottom: 26px; width: 44vw; max-width: 330px; height: 84px; border-radius: 42px; background: #0a0e1459; box-shadow: inset 0 0 0 1px #f4f7fb33; touch-action: none; }
-  #tKnob { position: absolute; left: 50%; top: 14px; width: 56px; height: 56px; margin-left: -28px; border-radius: 50%; background: #f4f7fbd9; }
-  .ped { position: fixed; right: 14px; bottom: 26px; display: flex; gap: 10px; } .ped button { width: 86px; height: 100px; touch-action: none; user-select: none; }
-  .top { position: fixed; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; gap: 6px; } #touch .top button { flex: 1; padding: 8px 4px; font-size: 13px; }
+  :root { --l: max(14px, env(safe-area-inset-left)); --r: max(14px, env(safe-area-inset-right)); --t: max(12px, env(safe-area-inset-top)); --b: max(18px, env(safe-area-inset-bottom)); --key: clamp(68px, 19.5vmin, 92px); }
+  html, body { overscroll-behavior: none; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+  .desk, .hints, #menu kbd { display: none !important; } body:not(.app) #tFull { display: grid; place-items: center; } #menu #tFull { flex: none !important; padding: 0 !important; width: 44px; } #tFull svg { width: 20px !important; height: 20px !important; stroke-width: 1.6 !important; }
+  .playing #touch { display: block; }
+  #touch button { display: grid; place-items: center; padding: 0; color: #f4f7fb80; background: none; border-radius: 50%; box-shadow: inset 0 0 0 1px #f4f7fb24; pointer-events: none; transition: color .15s; } #touch button.on, #tPause:active { color: #f4f7fbe6; background: #f4f7fb14; box-shadow: inset 0 0 0 1px #f4f7fb59; transform: none; }
+  #touch svg { width: 42%; height: 42%; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 3px #0008); }
+  .pad { position: fixed; bottom: calc(var(--b) - 12px); display: flex; gap: 14px; padding: 12px; touch-action: none; } .pad button { width: var(--key); height: var(--key); }
+  #pSteer { left: calc(var(--l) - 12px); } #pPed { right: calc(var(--r) - 12px); }
+  #pHand { right: calc(var(--r) + var(--key) + 2px); bottom: calc(var(--b) + var(--key)); } #pHand button { width: calc(var(--key) * .8); height: calc(var(--key) * .8); margin: 0 calc(var(--key) * .1); }
+  #touch :is(#tPause, #tDrift) { position: fixed; top: var(--t); right: var(--r); width: 46px; height: 46px; pointer-events: auto; } #touch #tDrift { top: calc(var(--t) + 56px); } #touch #tDrift[aria-pressed=true] { color: var(--lamp); box-shadow: inset 0 0 0 1px currentColor; } :is(#tPause, #tDrift) svg { width: 24px; height: 24px; }
+  #hud { bottom: auto; top: var(--t); right: calc(var(--r) + 62px); } .dash { gap: 10px; } #speed { font-size: 46px; } .tach { width: 46px; height: 46px; } #gear { font-size: 18px; } #toast { top: 26%; font-size: 17px; }
+  #mapBox, #mapBox.far { bottom: auto; top: var(--t); left: var(--l); width: 116px; height: 116px; }
+  .start { padding-left: max(20px, env(safe-area-inset-left)) !important; padding-right: max(20px, env(safe-area-inset-right)) !important; } #tabs { right: max(16px, env(safe-area-inset-right)) !important; } .by { left: 0; }
+  .panel { padding-right: max(16px, env(safe-area-inset-right)) !important; }
+  #pFull ol { margin: 16px 0 0; padding-left: 20px; } #pFull li { padding: 6px 0 6px 4px; }
 }
-@media (pointer: coarse) and (max-width: 620px) { .top { display: grid; grid-template-columns: repeat(4, 1fr); } #hud { top: 124px; } #mapBox, #mapBox.far { top: 116px; } }
+@media (pointer: coarse) and (max-width: 760px) and (max-aspect-ratio: 1/1) { .run { margin-top: 28px !important; } .start { padding-top: max(14px, env(safe-area-inset-top)) !important; padding-bottom: max(20px, env(safe-area-inset-bottom)) !important; } #tabs { top: max(10px, env(safe-area-inset-top)) !important; } .panel { padding-top: calc(max(10px, env(safe-area-inset-top)) + 60px) !important; } }
 /* Титри на початку й назви місць */
 #titles { position: fixed; inset: 0; pointer-events: none; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 0 5vw; color: #f3efe4; opacity: 0; z-index: 2; font-family: "Sofia Sans Extra Condensed", "Arial Narrow", Arial, sans-serif; text-transform: uppercase; text-shadow: 0 2px 18px #000, 0 0 3px #000; }
 #titles::before, #titles::after { content: ""; position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height 1s ease; } #titles::before { top: 0; } #titles::after { bottom: 0; }
@@ -88,9 +99,15 @@ p, h1, h2, h3, dl, dd { margin: 0; }
 #pKeys dl { margin: 12px 0 18px; } #pKeys dl div { display: flex; gap: 14px; padding: 7px 0; border-bottom: 1px solid var(--line); } #pKeys dt { flex: none; width: 82px; font-weight: 600; } #pKeys dd { color: #ffffffd9; } #pKeys p { margin-top: 12px; color: #ffffffd9; }
 
 @media (max-width: 1080px) and (min-width: 761px) { #cSpec dd { font-size: 19px; } #menu #cTint { gap: 8px; } #menu .swatch { width: 15px; height: 15px; } .by { display: none; } }
-@media (max-width: 760px) {
+@media (max-width: 760px) and (max-aspect-ratio: 1/1) {
   .start { display: flex; flex-direction: column; padding: 14px 16px; } #menu h1 { font-size: 20px; margin-bottom: auto; padding-top: 52px; } .by { display: none; }
   #tabs { top: 10px; left: 8px; right: 8px; } #menu #tabs button { flex: 1; padding: 10px 6px; } #menu .pick h2 { font-size: 30px; min-width: 0; } .pick { width: 100%; justify-content: space-between; } #cNote { margin-bottom: 14px; }
   #menu #cSpec, #menu #cTint { align-self: stretch; justify-content: space-between; } #menu #cTint { margin: 16px 0 4px; } #menu .swatch { width: 24px; height: 24px; } #cSpec dd { font-size: 20px; } .run { margin-top: 12px; }
   .panel { padding: 70px 16px 24px; } #menu .line:has(.choice) { flex-wrap: wrap; gap: 6px; padding: 10px 0; }
+}
+/* Телефон боком: усе меню влазить в один екран */
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .start { padding-top: 14px; padding-bottom: max(12px, env(safe-area-inset-bottom)); grid-template-columns: 1fr 190px 1fr; column-gap: 20px; } #menu h1 { font-size: 20px; justify-self: start; } #menu .pick h2 { font-size: 30px; } #cNote { font-size: 13px; margin: 0 0 26px; } .by { display: none; }
+  #tabs { top: 12px; } #menu #tabs button { padding: 0 14px; height: 40px; } #menu #cSpec { gap: 14px; align-items: flex-end; } #cSpec dd { font-size: 18px; } #cSpec small { font-size: 11px; } #cSpec dt { font-size: 10px; line-height: 1.2; white-space: normal; min-height: 24px; max-width: 64px; }
+  #menu #cTint { gap: 12px 9px; } #menu .swatch { width: 16px; height: 16px; } #menu #go { height: 46px; } .way { margin-top: 8px; } #kRoute { flex-wrap: nowrap; gap: 0; } .panel { padding-top: 66px; }
 }

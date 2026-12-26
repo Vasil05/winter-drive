@@ -33,14 +33,15 @@ const QUALITY = {
   medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 6, behind: 2, rows: 3, tex: 512, mirror: 512, live: 128, cars: 0.85 },
   high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 8, behind: 2, rows: 4, tex: 512, mirror: 768, live: 256, cars: 1 },
 };
-const coarse = matchMedia('(pointer: coarse)').matches;
+const coarse = matchMedia('(pointer: coarse)').matches, app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone; // телефон; відкрито з іконки на Початковому екрані
 const qName = store.get('q', coarse ? 'low' : 'medium'), Q = QUALITY[qName] ?? QUALITY.medium;
+progress.small = Q.tex <= 256; // проста графіка бере половинні картинки з textures/m
 const HIDE = ['p911']; // машини, яких немає у виборі: Porsche схований через салон; щоб повернути, прибери його з цього списку
 let carName = store.get('car', 'bmw'); if (!CARS[carName] || HIDE.includes(carName)) carName = 'bmw';
 
 const next = () => new Promise((r) => setTimeout(r, 20));
 const splash = window.__splash ?? (() => {}); // заставка живе в index.html: число — відсотки, рядок — помилка
-progress.tell = () => splash(4 + 66 * progress.got / Math.max(progress.all, 12e6)); // решта відсотків: світ і матеріали
+progress.tell = () => splash(4 + 66 * progress.got / Math.max(progress.all, progress.small ? 7e6 : 12e6)); // решта відсотків: світ і матеріали
 
 async function boot() {
   const canvas = $('view'); let renderer;
@@ -64,7 +65,7 @@ async function boot() {
   const useCar = async (k) => { await car.load(k, CARS[k]); car.paint(COLORS[tint(k)]?.[1] ?? null); head.place(MODELS[k].lamps); dress(); sound?.engine(k).catch(() => {}); };
 
   const S = { playing: false, tour: true, cam: 0, bright: false, odo: 0, t: 0, yaw: 0, pitch: 0, look: 0, dist: 6.4, route: 0, newRoute: true, sway: new THREE.Vector3(), steer: 0, thr: 0, brk: 0, hud: 0, sky: 1, skyAuto: true, skyT: 150, air: { snow: 1, wind: 1, fog: 1 }, horn: false, treads: 0 }; let sound = null;
-  const keys = new Set(), touch = { horn: false, steer: 0, thr: 0, brk: 0, on: false };
+  const keys = new Set(), touch = { steer: 0, thr: 0, brk: 0, hand: 0 };
   const toast = (s) => { $('toast').textContent = s; $('toast').classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').classList.remove('on'), 2600); };
   const CAMS = ['Салон', 'Капот', 'Від третьої особи', 'Над трасою', 'Вільна'], SHORT = ['Салон', 'Капот', 'Ззаду', 'Згори', 'Вільна'], CYCLE = [0, 2, 4, 1, 3], FREE = 4; // порядок, у якому їх перемикає C
   const free = { p: new THREE.Vector3(), v: new THREE.Vector3(), yaw: 0, pitch: 0, speed: 9 };
@@ -89,10 +90,10 @@ async function boot() {
   // Характер машини з меню: числа лежать у tune.js, вибір гравця запам'ятовує браузер
   const TUNED = { ...TUNE }, setTune = (k, v) => { TUNE[k] = v; store.set('dial.' + k, v); };
   for (const k in TUNE) { const v = parseFloat(store.get('dial.' + k, '')); if (Number.isFinite(v)) TUNE[k] = v; }
-  veh.assist.esp = store.get('esp', '1') !== '0'; const espLamp = () => { const on = veh.assist.esp; $('bEsp').setAttribute('aria-pressed', on); $('bEsp').lastChild.data = on ? 'Стаб.' : 'Дрифт'; }; espLamp();
+  veh.assist.esp = store.get('esp', '1') !== '0'; const espLamp = () => { const on = veh.assist.esp; $('bEsp').setAttribute('aria-pressed', on); $('tDrift').setAttribute('aria-pressed', !on); $('bEsp').lastChild.data = on ? 'Стаб.' : 'Дрифт'; }; espLamp();
   const louder = (d) => { radio.volume(clamp(Math.round(radio.vol * 20 + d) / 20, 0, 1)); store.set('vol', radio.vol); toast(`Музика: ${Math.round(radio.vol * 100)} %`); };
   const actions = {
-    KeyC: () => { setCam(CYCLE[(CYCLE.indexOf(S.cam) + 1) % 5]); store.set('cam', S.cam); toast(S.cam !== FREE ? 'Камера: ' + CAMS[S.cam].toLowerCase() : touch.on || coarse ? 'Вільна камера: газ і гальмо рухають, палець дивиться' : 'Вільна камера: WASD летіти, E Q вгору-вниз. Машина на стрілках'); }, Digit2: full, KeyR: toRoad, KeyF: () => { head.toggleHigh(); car.highOn = head.isHigh; toast(head.isHigh ? 'Дальнє світло' : 'Ближнє світло'); }, KeyJ: () => { head.toggleFog(); toast(head.fog ? 'Протитуманки увімкнено' : 'Протитуманки вимкнено'); }, KeyX: () => level(1), KeyZ: () => level(-1), KeyK: () => setSky((S.sky + 1) % 3, true),
+    KeyC: () => { setCam(CYCLE[(CYCLE.indexOf(S.cam) + 1) % 5]); store.set('cam', S.cam); toast(S.cam !== FREE ? 'Камера: ' + CAMS[S.cam].toLowerCase() : coarse ? 'Вільна камера: газ і гальмо рухають, палець дивиться' : 'Вільна камера: WASD летіти, E Q вгору-вниз. Машина на стрілках'); }, Digit2: full, KeyR: toRoad, KeyF: () => { head.toggleHigh(); car.highOn = head.isHigh; toast(head.isHigh ? 'Дальнє світло' : 'Ближнє світло'); }, KeyJ: () => { head.toggleFog(); toast(head.fog ? 'Протитуманки увімкнено' : 'Протитуманки вимкнено'); }, KeyX: () => level(1), KeyZ: () => level(-1), KeyK: () => setSky((S.sky + 1) % 3, true),
     KeyI: () => { car.domeOn = !car.domeOn; toast(car.domeOn ? 'Світло в салоні' : 'Світло в салоні вимкнено'); }, KeyB: () => { wake(); S.theme?.stop(); radio.toggle(); }, Period: () => { wake(); radio.next(1); }, Comma: () => { wake(); radio.next(-1); },
     KeyH: () => { head.on = !head.on; toast(head.on ? 'Фари увімкнено' : 'Фари вимкнено'); },
     KeyV: () => { car.wiper = (car.wiper + 1) % 3; toast(['Двірники вимкнено', 'Двірники', 'Двірники швидко'][car.wiper]); }, KeyL: () => { S.bright = !S.bright; toast(S.bright ? 'Світліша ніч: видно всю трасу' : 'Звичайна ніч'); },
@@ -106,15 +107,23 @@ async function boot() {
   const DRIVE = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'], ALIAS = { Numpad1: 'Digit1', Numpad2: 'Digit2', Numpad3: 'Digit3', Numpad4: 'Digit4', Numpad5: 'Digit5' };
   addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; const act = ALIAS[e.code] ?? e.code; if (S.playing && DRIVE.includes(e.code)) { e.preventDefault(); if (S.tour && !(S.cam === FREE && e.code.startsWith('Key'))) { S.tour = false; toast('Кермо твоє'); } } if (!e.repeat && actions[act] && (S.playing || act.startsWith('Digit'))) actions[act](); keys.add(e.code); });
   addEventListener('keyup', (e) => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
-  let drag = null; canvas.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; }); addEventListener('pointermove', (e) => { if (!drag) return; const mx = e.clientX - drag[0], my = e.clientY - drag[1]; S.lookT = 0; if (S.cam === FREE) { free.yaw -= mx * 0.004; free.pitch = clamp(free.pitch - my * 0.004, -1.5, 1.5); } else if (S.cam === 2) { S.yaw = (S.yaw - mx * 0.006) % (Math.PI * 2); S.pitch = clamp(S.pitch - my * 0.004, -1.15, 0.3); } else { S.yaw = clamp(S.yaw - mx * 0.004, -2.6, 2.6); S.pitch = clamp(S.pitch - my * 0.003, -0.6, 0.7); } drag = [e.clientX, e.clientY]; }); addEventListener('pointerup', () => { drag = null; }); addEventListener('pointercancel', () => { drag = null; });
+  let drag = null; canvas.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY, e.pointerId]; }); addEventListener('pointermove', (e) => { if (drag?.[2] !== e.pointerId) return; const mx = e.clientX - drag[0], my = e.clientY - drag[1]; S.lookT = 0; if (S.cam === FREE) { free.yaw -= mx * 0.004; free.pitch = clamp(free.pitch - my * 0.004, -1.5, 1.5); } else if (S.cam === 2) { S.yaw = (S.yaw - mx * 0.006) % (Math.PI * 2); S.pitch = clamp(S.pitch - my * 0.004, -1.15, 0.3); } else { S.yaw = clamp(S.yaw - mx * 0.004, -2.6, 2.6); S.pitch = clamp(S.pitch - my * 0.003, -0.6, 0.7); } drag = [e.clientX, e.clientY, e.pointerId]; }); for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => { if (drag?.[2] === e.pointerId) drag = null; });
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); const k = Math.exp(clamp(e.deltaY, -60, 60) * 0.004); if (S.cam === FREE) free.speed = clamp(free.speed / k, 2, 40); else if (S.cam === 2) S.dist = clamp(S.dist * k, 3.6, 16); }, { passive: false });
-  const hold = (el, f) => { el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); touch.on = true; S.tour = false; f(1, e); }); el.addEventListener('pointermove', (e) => el.hasPointerCapture(e.pointerId) && f(1, e)); for (const n of ['pointerup', 'pointercancel']) el.addEventListener(n, (e) => f(0, e)); };
-  hold($('tGas'), (v) => { touch.thr = v; }); for (const n of ['pointerdown', 'pointerup', 'pointercancel']) $('tHorn').addEventListener(n, () => { touch.horn = n === 'pointerdown'; });
-  hold($('tBrk'), (v) => { touch.brk = v; }); hold($('tSteer'), (v, e) => { const b = $('tSteer').getBoundingClientRect(); touch.steer = v ? clamp(-((e.clientX - b.left) / b.width * 2 - 1) * 1.25, -1, 1) : 0; $('tKnob').style.left = 50 - touch.steer * 40 + '%'; });
+  // Кнопки на телефоні: палець тисне найближчу кнопку своєї групи, тож між «вліво» і «вправо» або «газ» і «гальмо» можна перекотитися, не відриваючи його
+  const PADS = { tLeft: ['steer', 1], tRight: ['steer', -1], tGas: ['thr', 1], tBrk: ['brk', 1], tHand: ['hand', 1] }, fingers = new Map();
+  const press1 = () => { touch.steer = touch.thr = touch.brk = touch.hand = 0; const on = new Set(fingers.values()); for (const id in PADS) { const b = $(id), hit = on.has(b); b.classList.toggle('on', hit); if (hit) touch[PADS[id][0]] += PADS[id][1]; } }, lift1 = () => { fingers.clear(); press1(); };
+  for (const g of document.querySelectorAll('#touch .pad')) {
+    const near = (e) => { let best, d = Infinity; for (const b of g.children) { const r = b.getBoundingClientRect(), n = Math.hypot(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2); if (n < d) { d = n; best = b; } } if (fingers.get(e.pointerId) !== best) { fingers.set(e.pointerId, best); press1(); } };
+    g.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); g.addEventListener('contextmenu', (e) => e.preventDefault());
+    g.addEventListener('pointerdown', (e) => { e.preventDefault(); g.setPointerCapture(e.pointerId); if (S.tour) { S.tour = false; toast('Кермо твоє'); } near(e); });
+    g.addEventListener('pointermove', (e) => { if (fingers.has(e.pointerId)) near(e); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) g.addEventListener(n, (e) => { if (fingers.delete(e.pointerId)) press1(); });
+  }
+  if (coarse) document.addEventListener('gesturestart', (e) => e.preventDefault()); // без щипкового масштабу в Safari
   document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { actions[b.dataset.act]?.(); b.blur(); }));
 
   const TOUR = 6; map.set(clamp(+store.get('map', 1) || 0, 0, 2));
-  function menu(open) { S.playing = !open; document.body.classList.toggle('playing', !open); if (open) shut(); else chaseInit = false; dress(); lift(); keys.clear(); touch.thr = touch.brk = touch.steer = 0; document.activeElement?.blur?.(); if (open) { S.route = S.tour ? TOUR : S.route === TOUR ? 0 : S.route; S.newRoute = false; syncDeck(); } }
+  function menu(open) { S.playing = !open; document.body.classList.toggle('playing', !open); if (open) shut(); else chaseInit = false; dress(); lift(); keys.clear(); lift1(); document.activeElement?.blur?.(); if (open) { S.route = S.tour ? TOUR : S.route === TOUR ? 0 : S.route; S.newRoute = false; syncDeck(); } }
   const wake = () => { try { if (!sound) { sound = new Sound(); sound.car = carName; radio.wire(sound); } sound.resume(); } catch (e) { console.warn(e); sound = null; } };
   // --- радіо
   const drawRadio = () => {
@@ -126,7 +135,7 @@ async function boot() {
   let over = 0; const files = (e) => [...(e.dataTransfer?.types ?? [])].includes('Files');
   addEventListener('dragenter', (e) => { if (files(e)) { over++; document.body.classList.add('drop'); } }); addEventListener('dragleave', (e) => { if (files(e) && --over <= 0) { over = 0; document.body.classList.remove('drop'); } }); addEventListener('dragover', (e) => { if (files(e)) e.preventDefault(); });
   addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); over = 0; document.body.classList.remove('drop'); wake(); radio.add(e.dataTransfer.files); });
-  const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
+  const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : coarse ? 'Машина їде сама. Торкнись стрілки, щоб узяти кермо' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
   const intro = (route) => { // вітальні титри: раз на запуск сторінки
     S.intro = true; S.seen = placeAt(veh.p[2]); const where = [['Рівненська область. Село Мости.'], ['Рівненська область. Місто Рівне.'], ['Рівненська область. Траса на Рівне.'], ['Перевал. Далі тільки вниз.'], ['Нічна траса. Чотири смуги.'], ['Ралійна траса. Грязюка.'], ['Рівненська область. Село Мости.']][route] ?? ['Рівненська область.'];
     if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.out); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
@@ -136,7 +145,8 @@ async function boot() {
   const byMain = () => Math.abs(roadU(veh.p[0], veh.p[2])) < 110 && veh.p[2] > Z0 && veh.p[2] < Z1, placeAt = (z) => (!byMain() ? '' : city(z) > 0.6 ? 'Рівне' : village(z) > 0.5 ? villageAt(z)[1] : '');
   const HW = byName['Траса'], GO = [() => { putOn(null, START_Z); }, () => { putOn(null, 772); }, () => { putOn(null, WILD_Z - 415); }, () => { putOn(HW, places.pass - 70); }, () => { putOn(HW, places.high - 30); }, () => { putOn(RALLY.p, RALLY.start - 14); }, () => {}], HINT = [null, 'За кільцем Соборна. У двори ведуть ворота з вивіскою', 'Попереду з\'їзди: ліворуч гора, праворуч озеро', 'Довгий спуск із серпантином. Гальмуй до повороту', 'Асфальт сухий, попереду тунель', 'Коло на час: старт під аркою'];
   const hold1 = (t) => { $('go').disabled = true; $('load').textContent = t; document.body.classList.remove('ready'); }, free1 = () => { $('go').disabled = false; document.body.classList.add('ready'); };
-  $('go').onclick = async () => { if (!S.late) { hold1('Ще мить…'); await late; free1(); } const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
+  $('go').onclick = async () => { if (coarse && !app && screen.can && !screen.on) screen.wide(); // повний екран браузер дозволяє лише одразу після дотику
+    if (!S.late) { hold1('Ще мить…'); await late; free1(); } const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
 
   // --- головне меню: усе, що вмикається клавішами, є й тут
   const setCar = async (k) => {
@@ -145,7 +155,8 @@ async function boot() {
     S.loading = false; free1(); S.carPick = null; syncDeck();
   };
   const setTint = (i) => { store.set('paint.' + (S.carPick ?? carName), i); if (!S.carPick || S.carPick === carName) car.paint(COLORS[i][1]); };
-  const line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? 'Пауза. Клавіша 1 повертає в гру' : ''; }, 2600); };
+  const PAUSE = coarse ? 'Пауза' : 'Пауза. Клавіша 1 повертає в гру';
+  const line = (t) => { $('line').textContent = t; clearTimeout(line.t); line.t = setTimeout(() => { $('line').textContent = S.started ? PAUSE : ''; }, 2600); };
   const later = (k, ms, f) => { clearTimeout(later[k]); later[k] = setTimeout(f, ms); };
   const PICK = [['bmw', 'BMW M5 E28'], ['e34', 'BMW M5 E34'], ['g81', 'BMW M3 Touring'], ['audi', 'Audi S4'], ['rs2', 'Audi RS2'], ['s1', 'Quattro S1'], ['a8', 'Audi A8'], ['p911', 'Porsche 911']].filter(([k]) => !HIDE.includes(k)), CARN = PICK.map((c) => c[0]), QN = ['low', 'medium', 'high']; let qPick = QN.indexOf(QUALITY[qName] ? qName : 'medium');
   // Розгін і найвища швидкість тут ті, які машина справді показує в грі: node tools/test-real.mjs <машина>
@@ -175,13 +186,13 @@ async function boot() {
       { name: 'Нахил фар', min: -4, max: 5, text: (v) => (v > 0 ? '+' + v : v < 0 ? '−' + -v : '0'), get: () => head.level, set: (v) => head.setLevel(v) },
       { name: 'Протитуманки', key: 'J', get: () => head.fog, toggle: press('KeyJ') },
       { name: 'Двірники', options: ['Вимк.', 'Звичайно', 'Швидко'], get: () => car.wiper, set: (v) => { car.wiper = v; } },
-      { name: 'Світло в салоні', key: 'I', get: () => car.domeOn, toggle: press('KeyI') }, { name: 'Помити машину', key: '5', act: press('Digit5') }]],
+      { name: 'Світло в салоні', key: 'I', get: () => car.domeOn, toggle: press('KeyI') }, { name: 'Помити машину', key: '5', act: press('Digit5') }, ...(coarse ? [{ name: 'Повернути машину на дорогу', act: () => { toRoad(); if (S.started) { wake(); menu(false); } } }] : [])]],
     ['Звук', [{ name: 'Без звуку', key: 'N', get: () => !!sound?.muted, toggle: () => { wake(); sound?.mute(); } }]],
   ]) { const h = document.createElement('h3'); h.textContent = title; $('pSet').append(h); for (const o of list) deck.push(row($('pSet'), o)); }
   // Шторки праворуч: відкрита лише одна, Esc або друге натискання закриває
-  const tabs = [...$('tabs').children]; function shut(but) { for (const b of tabs) { const on = b === but; b.setAttribute('aria-expanded', on); $(b.getAttribute('aria-controls')).hidden = !on; } lift(); } for (const b of tabs) b.onclick = () => shut(b.getAttribute('aria-expanded') === 'true' ? null : b); addEventListener('keydown', (e) => { if (e.code === 'Escape' && !S.playing) shut(); });
-  function syncDeck() { deck.forEach((k) => k.sync()); card(); const g = S.started && !S.newRoute ? 'Далі' : 'Їхати'; if ($('go').textContent !== g) $('go').textContent = g; if (S.started && !S.playing && !$('line').textContent) line('Пауза. Клавіша 1 повертає в гру'); }
-  document.body.dataset.car = carName; document.body.classList.toggle('nofs', !screen.can); for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => syncDeck());
+  const tabs = [...$('tabs').children]; function shut(but) { for (const b of tabs) { const on = b === but; b.setAttribute('aria-expanded', on); $(b.getAttribute('aria-controls')).hidden = !on; } lift(); } for (const b of tabs) b.onclick = () => (b.id === 'tFull' && screen.can ? (screen.on ? screen.toggle() : screen.wide()) : shut(b.getAttribute('aria-expanded') === 'true' ? null : b)); addEventListener('keydown', (e) => { if (e.code === 'Escape' && !S.playing) shut(); });
+  function syncDeck() { deck.forEach((k) => k.sync()); card(); const g = S.started && !S.newRoute ? 'Далі' : 'Їхати'; if ($('go').textContent !== g) $('go').textContent = g; if (S.started && !S.playing && !$('line').textContent) line(PAUSE); }
+  document.body.dataset.car = carName; document.body.classList.toggle('nofs', !screen.can); document.body.classList.toggle('app', app); if (coarse) document.addEventListener('visibilitychange', () => { if (document.hidden && S.playing) menu(true); }); for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => syncDeck());
 
   function input(dt) {
     const sp = Math.hypot(veh.v[0], veh.v[2]), pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected && p.axes.length > 1);
@@ -190,12 +201,12 @@ async function boot() {
     if (pad && (Math.abs(pad.axes[0]) > 0.08 || pad.buttons[7]?.value > 0.03 || pad.buttons[6]?.value > 0.03)) S.pad = true; if (keys.size) S.pad = false;
     if (S.pad && pad) { const a = pad.axes[0], x = -Math.sign(a) * clamp((Math.abs(a) - 0.06) / 0.94, 0, 1); S.steer = hands(veh, S.steer, x, dt); return { throttle: pad.buttons[7]?.value ?? 0, brake: pad.buttons[6]?.value ?? 0, handbrake: pad.buttons[0]?.pressed ? 1 : 0, steer: S.steer, raw: x, analog: true }; }
     // Клавіатура: руки крутять кермо з людською швидкістю; відпущене кермо саме стає за рухом машини (кастер)
-    S.horn = keys.has('KeyY') || touch.horn; const want = k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') + (fly ? 0 : touch.steer);
+    S.horn = keys.has('KeyY'); const want = k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') + (fly ? 0 : touch.steer);
     S.steer = hands(veh, S.steer, want, dt);
     const full = k('ShiftLeft', 'ShiftRight'), gas = k('KeyW', 'ArrowUp') || (fly ? 0 : touch.thr), br = k('KeyS', 'ArrowDown') || (fly ? 0 : touch.brk), tk = full ? 0 : tuck(veh, veh.held), top = gas ? (full ? 1 : foot(veh) * (1 - tk)) : 0; // W — газ «ногою», Shift — педаль у підлогу без жалю
     const quick = 1 + 6 * veh.rally.on; S.thr += clamp(top - S.thr, -20 * dt, (full ? 3 : 1.6) * quick * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 1) : 0.3 * tk) - S.brk, -8 * dt, 2.6 * quick * dt); // на ходу педалі слухаються одразу
     // Задній хід у автоматі теж плавний
-    return { throttle: S.thr, brake: S.brk, handbrake: k('Space'), steer: S.steer, raw: want, analog: !!touch.steer };
+    return { throttle: S.thr, brake: S.brk, handbrake: k('Space') || touch.hand, steer: S.steer, raw: want };
   }
 
   const eye = new THREE.Vector3(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3(), inv = new THREE.Matrix4(), q1 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ'), chase = new THREE.Vector3(); let chaseInit = false;
@@ -239,8 +250,8 @@ async function boot() {
     cam.position.copy(p); cam.quaternion.setFromEuler(e1.set(free.pitch, free.yaw, 0)); cam.fov = cam.aspect < 0.8 ? 70 : 58; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
   function resize() { const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
-  function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
-  await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize);
+  function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761 && w <= h) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
+  await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize); addEventListener('orientationchange', () => { for (const t of [150, 600]) setTimeout(resize, t); }); // iPhone повідомляє новий розмір із запізненням
 
   let acc = 0; const H = 1 / 120, O = {};
   // Стінки дороги поруч: тунель, розділювач, відбійники. Для фізики це рівні площини
@@ -255,7 +266,7 @@ async function boot() {
     // Засіли в заметі: підказуємо й показуємо, наскільки вже розгойдали
     if (S.playing && !S.tour) {
       const sp = Math.hypot(veh.v[0], veh.v[2]); S.bog = veh.bogged && sp < 0.7 && veh.gasWish > 0.1 ? (S.bog ?? 0) + dt : Math.max(0, (S.bog ?? 0) - dt * 0.5);
-      if (S.bog > 2 && !S.told) { S.told = true; if (!veh.swings) toast(S.cam === FREE ? 'Засіли! Розгойдуй: стрілка вниз, потім угору, кілька разів' : 'Засіли! Розгойдуй: S, потім W, і так кілька разів'); }
+      if (S.bog > 2 && !S.told) { S.told = true; if (!veh.swings) toast(coarse ? 'Засіли! Розгойдуй: гальмо, потім газ, кілька разів' : S.cam === FREE ? 'Засіли! Розгойдуй: стрілка вниз, потім угору, кілька разів' : 'Засіли! Розгойдуй: S, потім W, і так кілька разів'); }
       if (veh.swings !== S.sw) { S.sw = veh.swings; if (S.sw && veh.rock > 0.2) { const n = Math.min(5, Math.ceil(veh.rock * 4.2)); S.rocked = true; toast('Розгойдуємо ' + '■'.repeat(n) + '□'.repeat(5 - n)); } }
       if (sp > 3) { if (S.rocked && S.told) toast('Виїхали!'); S.told = S.rocked = false; }
     }

@@ -36,4 +36,5 @@ const root = document.documentElement;
 export const screen = {
   can: !!(document.fullscreenEnabled || document.webkitFullscreenEnabled), get on() { return !!(document.fullscreenElement || document.webkitFullscreenElement); },
   async toggle() { if (this.on) await (document.exitFullscreen ?? document.webkitExitFullscreen).call(document); else await (root.requestFullscreen ?? root.webkitRequestFullscreen).call(root, { navigationUI: 'hide' }); },
+  wide() { return this.toggle().then(() => window.screen.orientation?.lock?.('landscape')).catch(() => {}); }, // телефон: на весь екран і боком; де браузер не вміє, гра лишається як є
 };

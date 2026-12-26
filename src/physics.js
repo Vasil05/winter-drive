@@ -217,7 +217,7 @@ export class Vehicle {
       w.dig = clamp(w.dig + (digRate - 0.5 * vh * (w.dig)) * dt, 0, 0.12);
       w.sink = Math.min(w.depth, w.depth - crust(w.depth, frac) + w.dig);
       const ground = S1.h - w.sink;
-      const dist = (at[1] - ground) * n[1] / Math.max(0.3, U[1] * n[1] + (U[0] * n[0] + U[2] * n[2]) * 1);
+      w.gy = ground; const dist = (at[1] - ground) * n[1] / Math.max(0.3, U[1] * n[1] + (U[0] * n[0] + U[2] * n[2]) * 1);
       let comp = w.L0 - (dist - s.r);
       const compV = (comp - w.comp) / dt; w.comp = comp;
       w.hub = clamp(dist - s.r, -0.02, w.L0);
@@ -268,7 +268,8 @@ export class Vehicle {
       w.cx = cp[0]; w.cy = ground; w.cz = cp[2];
     }
 
-    if (on) { const h = s.cg; this.addForce([-U[0] * h, -U[1] * h, -U[2] * h], [0, 1, 2].map((i) => (F[i] * rl.F + R[i] * rl.L) * on)); for (let i = 0; i < 3; i++) this.To[i] += U[i] * rl.M * on; }
+    if (on) { // Бічна сила хилить кузов, але не більше, ніж треба, щоб колеса лишались на землі: далі плече коротшає
+      const tip = Math.abs(rl.L * on) * s.cg / (s.mass * G * s.track / 2) + 1e-6, h = s.cg * (tip < 0.45 ? 1 : (0.45 + 0.47 * (1 - Math.exp((0.45 - tip) / 0.47))) / tip); this.addForce([-U[0] * h, -U[1] * h, -U[2] * h], [0, 1, 2].map((i) => (F[i] * rl.F + R[i] * rl.L) * on)); for (let i = 0; i < 3; i++) this.To[i] += U[i] * rl.M * on; }
     this.driveline(dt);
     this.body(dt);
     this.steadyUp();
@@ -288,11 +289,19 @@ export class Vehicle {
     const ql = 1 / Math.hypot(...q); for (let i = 0; i < 4; i++) q[i] *= ql;
   }
 
-  // Межа перекидання: масу тримає земля, доки машина не стала на бік
+  // Машина не перевертається: хилитись може градусів на п'ять від дороги під нею, а далі її м'яко, але впевнено ставить на колеса.
+  // Так само ніс: після стрибка чи валу вона не стає сторчма. У повітрі вирівнює повільніше, щоб сіла на всі чотири
   steadyUp() {
-    const { R, U, F, spec: s } = this; let on = 0; for (const w of this.wheels) if (w.contact) on += 0.25; if (on < 0.5) return;
-    const roll = -R[1], rate = this.o[0] * F[0] + this.o[1] * F[1] + this.o[2] * F[2], sp = Math.hypot(this.v[0], this.v[2]);
-    if (sp > 4 && U[1] > 0.1 && Math.abs(roll) > 0.22) { const T = clamp((Math.abs(roll) - 0.22) * Math.sign(roll) * 42000 - rate * 6500, -20000, 20000) * s.mass / 1500 * on; for (let i = 0; i < 3; i++) this.To[i] += F[i] * T; }
+    const { R, U, F, wheels: W, spec: s } = this, m = s.mass / 1500; let on = 0; for (const w of W) if (w.contact) on += 0.25;
+    const right = (axis, lean, free, k, c, max, air) => { // lean — на скільки нахилена відносно землі, axis — навколо чого вертати
+      const over = Math.max(0, Math.abs(lean) - free) * Math.sign(lean), rate = dot(this.o, axis);
+      const T = m * (on ? (over ? clamp(over * k, -max, max) - rate * c * Math.min(1, Math.abs(over) * 25) : 0) : clamp(lean * air, -air, air) - rate * Math.sqrt(air) * 45);
+      if (T) for (let i = 0; i < 3; i++) this.To[i] += axis[i] * T;
+    };
+    const side = Math.atan(clamp((W[0].gy + W[2].gy - W[1].gy - W[3].gy) / 2 / s.track, -0.6, 0.6)), up = Math.atan(clamp((W[0].gy + W[1].gy - W[2].gy - W[3].gy) / 2 / (s.a + s.b), -0.6, 0.6));
+    const off = (a, g) => (a > Math.max(0, g) ? a - Math.max(0, g) : a < Math.min(0, g) ? a - Math.min(0, g) : 0); // між горизонтом і схилом усе гаразд: на вал машина піднімається сама
+    right(F, off(Math.atan2(-R[1], U[1]), -side), 0.09, 190000, 9000, 45000, 5000);
+    right(R, off(Math.atan2(F[1], Math.hypot(F[0], F[2])), up), 0.17, 260000, 20000, 60000, 9000);
   }
   driveline(dt) {
     const s = this.spec, W = this.wheels, Iw = 1.15, awd = s.drive === 'awd';

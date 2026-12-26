@@ -13,7 +13,7 @@ const { Vehicle: FlatVehicle } = await import('../src/physics.js?flat');
 
 const DT = 1 / 120, DEG = 180 / Math.PI, clamp = (v, a, b) => Math.max(a, Math.min(b, v)); let bad = 0;
 const check = (name, ok, text) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${text}`); };
-const beta = (v) => Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], v.speed) * DEG, course = (v) => Math.atan2(v.v[0], v.v[2]), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), speed = (v) => Math.hypot(v.v[0], v.v[2]) * 3.6;
+const beta = (v) => Math.atan2(v.v[0] * v.R[0] + v.v[2] * v.R[2], v.speed) * DEG, course = (v) => Math.atan2(v.v[0], v.v[2]), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), tilt = (v) => Math.acos(clamp(v.U[1], -1, 1)) * DEG, speed = (v) => Math.hypot(v.v[0], v.v[2]) * 3.6;
 function car(Type, key, x, z, yaw, kmh, esp) { clearTraces(); const v = new Type(CARS[key]); v.obstacles = () => []; v.assist.esp = esp; v.place(x, z, yaw); for (let i = 0; i < 3; i++) v.v[i] = v.F[i] * kmh / 3.6; for (const w of v.wheels) w.w = kmh / 3.6 / v.spec.r; v.gear = kmh > 70 ? 4 : 3; return v; }
 // Гравець: want — куди тисне, hand — ручник, brake — гальмо, off — кинув газ
 function player(v) { let st = 0, gas = 0.6; return (want, hand = 0, brake = 0, off = 0) => { st = hands(v, st, want, DT); gas += clamp((brake || off ? 0 : foot(v) * (1 - tuck(v, v.held))) - gas, -20 * DT, 11 * DT); v.update(DT, { throttle: gas, brake, handbrake: hand, steer: st, raw: want }); }; }
@@ -33,6 +33,10 @@ for (const key of (process.argv[2] ?? Object.keys(CARS).join()).split(',')) {
   }
   // Без стабілізації задній привід іде боком від самого газу й керма, але не дзиґою
   for (const kmh of [50, 90]) { const v = car(FlatVehicle, key, 0, 0, 0, kmh, false), go = player(v); let top = 0; for (let i = 0; i < 3 / DT; i++) { go(1); top = Math.max(top, Math.abs(beta(v))); } check(`${key}, без стабілізації, газ і поворот на ${kmh}`, top < 75 && (CARS[key].drive === 'awd' || top > 14), `боком до ${top.toFixed(0)}°`); }
+  // Кермо туди-сюди: кузов хилиться, але колеса не відриваються і машина не лягає на бік
+  for (const esp of [true, false]) { let top = 0; for (const kmh of [60, 120, 160]) for (const T of [0.6, 1.2, 2, 2.6, 3.4]) { const v = car(FlatVehicle, key, 0, 0, 0, kmh, esp), go = player(v); for (let i = 0; i < 9 / DT; i++) { go(i * DT / T % 2 < 1 ? 1 : -1); top = Math.max(top, tilt(v)); } } check(`${key}, кермо туди-сюди${esp ? '' : ' без стабілізації'}`, top < 9, `нахил до ${top.toFixed(1)}°`); }
+  // Виліт із дороги через вал: підкидає, хилить, але лишається на колесах
+  { let top = 0; for (const Z of [900, 2400]) for (const kmh of [90, 140]) for (const side of [1, -1]) { const v = car(Vehicle, key, toWorldX(-1.7, Z), Z, Math.atan(roadDX(Z)), kmh, true), go = player(v); for (let i = 0; i < 5 / DT; i++) { const t = i * DT; go(t < 0.5 ? side : t > 2 ? Math.sign(Math.sin(t * 4)) : 0); top = Math.max(top, tilt(v)); } } check(`${key}, виліт із дороги`, top < 45, `нахил до ${top.toFixed(0)}°`); }
   // Ціле кільце боком: ручник на в'їзді, далі газ, а кермом людина кілька разів на секунду підправляє дугу. Швидкість підбирає з трьох спроб
   const lap = (esp, top) => {
     const ring = byName['Кільце'], [cx, cz] = ringC(), p = at(ring, 20, 0), q = at(ring, 24, 0), v = car(Vehicle, key, p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z), 54, esp), go = player(v), dir = Math.sign((p.z - cz) * (q.x - p.x) - (p.x - cx) * (q.z - p.z)) || 1;

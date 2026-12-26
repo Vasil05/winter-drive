@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <link rel="icon" href="data:,">
 <title>Перемети</title>
-<meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, у магнітолі грає власна музика. Меню зроблене як автомагнітола з крутилками; є вид із салону, від третьої особи й вільна камера. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
+<meta name="claude:search" content="Перемети: браузерна 3D-гра про нічну їзду засніженою лісовою трасою. Гравець кермує від першої особи, ловить заноси, проїжджає дачні селища. Замети пробиваються й гальмують, грає власна музика. Є вид із салону, від третьої особи й вільна камера. Темна сцена, жовті фари, хуртовина і двірники. Winter night driving simulator.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Handjet:wght@400;600&family=Sofia+Sans+Extra+Condensed:wght@500;800&family=Sofia+Sans:wght@400;600&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -14,29 +14,30 @@
 <canvas id="view" aria-label="Вид із машини"></canvas>
 <div id="titles" aria-live="polite"></div>
 <main id="menu">
- <div class="deck">
-  <div class="face">
-   <div id="kVol" class="big"></div>
-   <div class="lcd">
-     <h1>Перемети</h1>
-     <p id="load" role="status">Заводимо…</p>
-     <p id="line" aria-live="polite">Ніч, сніг, лісова траса. Гальмуй заздалегідь.</p>
-     <div class="low"><span id="song"></span><canvas class="bars" width="94" height="36" aria-hidden="true"></canvas></div>
-   </div>
-   <div id="kRoute" class="big"></div>
+ <section class="start">
+  <h1>Перемети</h1>
+  <div class="car">
+   <div class="pick"><button id="cPrev" aria-label="Попередня машина"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="cName" aria-live="polite"></h2><button id="cNext" aria-label="Наступна машина"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button></div>
+   <p id="cNote"></p>
+   <dl id="cSpec"></dl>
+   <div id="cTint"></div>
   </div>
-  <div class="slot">
-   <label class="tape" title="Додати музику"><input id="rFile" type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac,.wav" multiple>
-    <svg viewBox="0 0 260 74" aria-hidden="true"><path class="shell" d="M6 74V10q0-6 6-6h236q6 0 6 6v64z"/><path class="paper" d="M18 12h224v50H18z"/><path class="stripe" d="M18 46h224v7H18zM18 56h224v3H18z"/><rect class="win" x="76" y="22" width="108" height="28" rx="14"/><g class="reel" style="transform-origin:96px 36px"><circle cx="96" cy="36" r="10"/><path d="M96 26v6M96 40v6M86 36h6M100 36h6"/></g><g class="reel" style="transform-origin:164px 36px"><circle cx="164" cy="36" r="10"/><path d="M164 26v6M164 40v6M154 36h6M168 36h6"/></g></svg>
-    <span>Додай свою музику</span></label>
-   <div class="keys" role="group" aria-label="Магнітола"><button id="rPrev" aria-label="Попередня пісня"><svg viewBox="0 0 24 24"><path d="M12 5v14L3 12zM21 5v14l-9-7z"/></svg></button><button id="rPlay" aria-label="Увімкнути музику"><svg viewBox="0 0 24 24"><path class="p1" d="M7 4l13 8-13 8z"/><path class="p2" d="M6 6h12v12H6z"/></svg></button><button id="rNext" aria-label="Наступна пісня"><svg viewBox="0 0 24 24"><path d="M12 5v14l9-7zM3 5v14l9-7z"/></svg></button></div>
-   <button id="go" disabled>Їхати</button>
-  </div>
-  <div id="tracks"></div>
-  <div class="row" id="knobs"></div>
-  <div class="push" id="push"></div>
+  <div class="way"><h3>Маршрут</h3><div id="kRoute"></div></div>
+  <div class="run"><button id="go" disabled>Їхати</button><p id="load" role="status">Заводимо…</p><p id="line" aria-live="polite"></p></div>
   <p class="by">Зробив Пелех Василь</p>
-  <section id="pKeys" class="paper-in" hidden><dl>
+ </section>
+ <nav id="tabs" aria-label="Меню"><button aria-controls="pSet" aria-expanded="false">Налаштування</button><button aria-controls="pMusic" aria-expanded="false">Музика</button><button aria-controls="pKeys" aria-expanded="false">Клавіші</button></nav>
+ <section id="pSet" class="panel" aria-label="Налаштування" hidden></section>
+ <section id="pMusic" class="panel" aria-label="Музика" hidden>
+  <h2>Музика</h2>
+  <p id="song"></p>
+  <div class="keys" role="group" aria-label="Програвач"><button id="rPrev" aria-label="Попередня пісня"><svg viewBox="0 0 24 24"><path d="M18 6v12l-9-6zM6 6h2v12H6z"/></svg></button><button id="rPlay" aria-label="Увімкнути музику"><svg viewBox="0 0 24 24"><path class="p1" d="M8 5l11 7-11 7z"/><path class="p2" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button><button id="rNext" aria-label="Наступна пісня"><svg viewBox="0 0 24 24"><path d="M6 6v12l9-6zM16 6h2v12h-2z"/></svg></button></div>
+  <div id="kVol"></div>
+  <div id="tracks"></div>
+  <label class="add"><input id="rFile" type="file" accept="audio/*,.mp3,.m4a,.ogg,.opus,.flac,.wav" multiple><span>Додати свою музику</span></label>
+  <p class="hint">Файли можна просто перетягнути на гру. Музика лишається у твоєму браузері.</p>
+ </section>
+ <section id="pKeys" class="panel" aria-label="Клавіші" hidden><h2>Клавіші</h2><dl>
     <div><dt>W A S D</dt><dd>газ, гальмо, кермо (або стрілки)</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div>
     <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>3</dt><dd>мапа: поруч, здалеку, сховати</dd></div><div><dt>4</dt><dd>стабілізація; без неї машина йде боком</dd></div><div><dt>5</dt><dd>очистити машину від снігу й бруду</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
     <div><dt>F</dt><dd>ближнє / дальнє</dd></div><div><dt>Z X</dt><dd>фари нижче / вище</dd></div><div><dt>J</dt><dd>протитуманки</dd></div><div><dt>H</dt><dd>вимкнути фари</dd></div><div><dt>V</dt><dd>двірники</dd></div><div><dt>I</dt><dd>світло в салоні</dd></div>
@@ -45,15 +46,14 @@
    </dl>
    <p><b>Застряг у заметі?</b> Розгойдуй: S, потім W, і так кілька разів. З кожним ходом сніг утрамбовується, і машина виїжджає.</p>
    <p><b>Дрифт:</b> перед поворотом поверни кермо, коротко смикни ручник і відпусти. Газ тримай. Тримаєш клавішу в поворот, і машина йде боком; короткий дотик у бік заносу ловить її, а щоб вийти, натисни туди довше. Без стабілізації (4) машину зриває й сам газ, ловити її треба самому.</p>
-   <p><b>Бездоріжжя:</b> обери «Горами» на крутилці маршруту. З широкої траси ліворуч з'їзд на Лису гору, праворуч до озера. На підйомі розганяйся заздалегідь, інакше сядеш.</p>
+   <p><b>Бездоріжжя:</b> обери маршрут «Горами». З широкої траси ліворуч з'їзд на Лису гору, праворуч до озера. На підйомі розганяйся заздалегідь, інакше сядеш.</p>
    <p><b>Дороги</b> замкнені в коло: з кільця перед Рівним можна поїхати на трасу з тунелем, об'їзну з ралійним колом або в місто, а з траси через перевал і серпантин знову до Мостів.</p>
    <p><b>Вільна камера:</b> W A S D летіти, E вгору, Q вниз, Shift швидше, миша дивитися. Машиною тоді кермують стрілки.</p>
-   <p>Геймпад теж працює. Музика лишається у твоєму браузері; файли можна просто перетягнути на гру.</p></section>
- </div>
+   <p>Геймпад теж працює.</p></section>
 </main>
 <div id="hud"><div id="kVol2" class="mini"></div><div class="lcd"><div class="sp"><span id="speed">0</span><small>км/год</small></div><div class="st"><span id="gear">D</span><span id="now"></span></div></div><button data-act="Digit1"><b>1</b>Меню</button><button data-act="Digit2" class="fs"><b>2</b>Екран</button><button data-act="Digit4" id="bEsp" aria-pressed="true"><b>4</b>Стаб.</button><button data-act="Digit5"><b>5</b>Чисто</button></div>
 <div id="mapBox" hidden><div class="lcd"><canvas id="map" aria-label="Мапа місцевості"></canvas></div><button data-act="Digit3"><b>3</b>Мапа</button></div>
-<div id="dropHint">Кидай сюди, заграє в магнітолі</div>
+<div id="dropHint">Кидай сюди, і заграє</div>
 <div id="toast" role="status"></div>
 <div id="touch"><div id="tSteer"><i id="tKnob"></i></div><div class="ped"><button id="tBrk">Гальмо</button><button id="tGas">Газ</button></div><div class="top"><button data-act="Digit1">Меню</button><button data-act="KeyC">Камера</button><button data-act="Digit3">Мапа</button><button data-act="KeyF">Дальнє</button><button data-act="KeyB">Радіо</button><button id="tHorn">Сигнал</button><button data-act="KeyR">На дорогу</button></div></div>
 <script type="module" src="src/main.js"></script>

@@ -1,43 +1,35 @@
-// Панель магнітоли: крутилки й дисплей. Крутилку можна тягнути, крутити коліщатком, клацати або рухати стрілками.
+// Меню: рядки налаштувань. Кожен рядок показує поточне значення й сам пише нове: вибір зі списку, повзунок, перемикач або кнопка.
 import { clamp } from './noise.js';
-const SWEEP = 270, SVGNS = 'http://www.w3.org/2000/svg';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
-export class Knob {
-  // o: { name, get, set, options: [назви] } або { name, get, set, min, max, step, text }
-  constructor(el, o, onTurn) {
-    this.el = el; this.o = o; this.list = o.options; this.min = o.min ?? 0; this.max = this.list ? this.list.length - 1 : o.max; this.step = o.step ?? 1; this.n = Math.round((this.max - this.min) / this.step);
-    // Дві-три позиції стоять ближче одна до одної, як на справжньому перемикачі
-    this.sweep = this.list ? Math.min(SWEEP, 60 * this.n) : SWEEP; el.classList.add('knob');
-    const cap = document.createElement('span'), dial = this.dial = document.createElement('div'), val = this.val = document.createElement('output'); cap.className = 'cap'; cap.textContent = o.name; val.className = 'val';
-    dial.className = 'dial'; dial.tabIndex = o.mini ? -1 : 0; dial.setAttribute('role', 'slider'); dial.setAttribute('aria-label', o.name); dial.setAttribute('aria-valuemin', this.min); dial.setAttribute('aria-valuemax', this.max);
-    const marks = document.createElementNS(SVGNS, 'svg'); marks.setAttribute('viewBox', '-50 -50 100 100'); marks.setAttribute('aria-hidden', 'true'); this.ticks = []; const m = this.list || this.n <= 12 ? this.n : 10;
-    for (let i = 0; i <= m; i++) { const a = (-this.sweep / 2 + this.sweep * i / m) * Math.PI / 180, l = document.createElementNS(SVGNS, 'line'), s = Math.sin(a), c = -Math.cos(a); for (const [k, v] of [['x1', s * 42], ['y1', c * 42], ['x2', s * 48], ['y2', c * 48]]) l.setAttribute(k, v.toFixed(2)); marks.append(l); this.ticks.push(l); }
-    const cap2 = document.createElement('i'); cap2.className = 'grip'; cap2.append(document.createElement('b')); this.grip = cap2; dial.append(marks, cap2); el.append(cap, dial, val);
-    const turn = (v) => { v = clamp(Math.round((v - this.min) / this.step) * this.step + this.min, this.min, this.max); if (Math.abs(v - o.get()) < 1e-6) return; o.set(v); this.sync(); onTurn?.(o.name, this.text(v)); };
-    let d = null; const per = this.list || this.n <= 12 ? 24 : 170 / this.n;
-    dial.addEventListener('pointerdown', (e) => { e.preventDefault(); if (!o.mini) dial.focus({ preventScroll: true }); dial.setPointerCapture(e.pointerId); d = { x: e.clientX, y: e.clientY, v: o.get(), far: false }; });
-    dial.addEventListener('pointermove', (e) => { if (!d) return; const q = e.clientX - d.x + d.y - e.clientY; if (Math.abs(q) > 6) d.far = true; if (d.far) turn(d.v + Math.trunc(q / per) * this.step); });
-    dial.addEventListener('pointerup', () => { if (d && !d.far && this.list) { const v = o.get(); turn(v >= this.max ? this.min : v + 1); } d = null; }); dial.addEventListener('pointercancel', () => { d = null; });
-    let roll = 0; dial.addEventListener('wheel', (e) => { e.preventDefault(); roll += e.deltaY; const need = this.list ? 40 : 12; if (Math.abs(roll) < need) return; turn(o.get() - Math.sign(roll) * this.step); roll = 0; }, { passive: false });
-    dial.addEventListener('keydown', (e) => { const k = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.code]; if (e.code === 'Home') turn(this.min); else if (e.code === 'End') turn(this.max); else if (k) turn(o.get() + k * this.step); else return; e.preventDefault(); });
+// Вибір одного з кількох: кнопки в ряд. o: { name, options: [назви], get, set, colors?: [колір або null] }
+export class Choice {
+  constructor(box, o, onPick) {
+    this.o = o; box.classList.add('choice'); box.setAttribute('role', 'radiogroup'); box.setAttribute('aria-label', o.name);
+    const pick = (i) => { if (i !== o.get()) { o.set(i); onPick?.(o.name, o.options[i]); } this.sync(); };
+    this.items = o.options.map((t, i) => { const b = el('button', o.colors ? 'swatch' : 'chip', o.colors ? null : t); b.setAttribute('role', 'radio'); if (o.colors) { b.title = t; b.setAttribute('aria-label', t); if (o.colors[i]) b.style.setProperty('--c', o.colors[i]); else b.classList.add('stock'); } b.onclick = () => pick(i); box.append(b); return b; });
+    box.addEventListener('keydown', (e) => { const k = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.code]; if (!k) return; e.preventDefault(); const n = this.items.length, i = (o.get() + k + n) % n; pick(i); this.items[i].focus(); });
     this.sync();
   }
-  text(v) { return this.list ? this.list[v] : this.o.text ? this.o.text(v) : String(v); }
-  sync() { // дешево: чіпає сторінку лише коли значення змінилося
-    const v = this.o.get(); if (v === this.last) return; this.last = v; const f = (v - this.min) / (this.max - this.min); this.grip.style.transform = `rotate(${(-this.sweep / 2 + this.sweep * f).toFixed(1)}deg)`;
-    const on = f * (this.ticks.length - 1); this.ticks.forEach((t, i) => t.classList.toggle('on', this.list ? i === Math.round(on) : i <= on + 0.01)); const s = this.text(v); this.val.textContent = s; this.dial.setAttribute('aria-valuenow', v); this.dial.setAttribute('aria-valuetext', s);
-  }
+  sync() { const v = this.o.get(); if (v === this.last) return; this.last = v; this.items.forEach((b, i) => { b.setAttribute('aria-checked', i === v); b.tabIndex = i === v ? 0 : -1; }); }
 }
 
-// Стовпчики рівнів на дисплеї: справжній спектр пісні, яка грає
-export class Bars {
-  constructor(canvas) { this.c = canvas; this.x = canvas.getContext('2d'); this.h = new Float32Array(12); this.idle = false; }
-  draw(an, color) {
-    const { c, x, h } = this; let sum = 0; if (an) { this.d ??= new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(this.d); }
-    for (let i = 0; i < 12; i++) { const v = an ? this.d[Math.floor(1 + Math.pow(i / 11, 1.7) * 22)] / 255 : 0; h[i] = Math.max(v, h[i] - 0.16); sum += h[i]; }
-    if (sum < 0.02 && this.idle === color) return; this.idle = sum < 0.02 ? color : false; // тиша: не перемальовуємо
-    x.clearRect(0, 0, c.width, c.height); x.fillStyle = color; for (let i = 0; i < 12; i++) for (let k = 0; k < 7; k++) { x.globalAlpha = k < h[i] * 7.5 ? 1 : 0.13; x.fillRect(i * 8, c.height - 4 - k * 5, 6, 3); }
+// Повзунок. o: { name, min, max, step, text, get, set }
+export class Slide {
+  constructor(box, o, onPick) {
+    this.o = o; const i = this.i = el('input'), t = this.t = el('output'); i.type = 'range'; i.min = o.min; i.max = o.max; i.step = o.step ?? 1; i.setAttribute('aria-label', o.name); box.classList.add('slide'); box.append(i, t);
+    i.oninput = () => { o.set(+i.value); this.sync(); onPick?.(o.name, t.textContent); }; this.sync();
   }
+  sync() { const { o, i, t } = this, v = o.get(); if (v === this.last) return; this.last = v; const s = o.text ? o.text(v) : String(v); i.value = v; i.style.setProperty('--f', clamp((v - o.min) / (o.max - o.min), 0, 1)); i.setAttribute('aria-valuetext', s); t.textContent = s; }
+}
+
+// Рядок у списку налаштувань: назва ліворуч, керування праворуч
+export function row(box, o, onPick) {
+  if (o.toggle || o.act) {
+    const b = el('button', 'line ' + (o.toggle ? 'toggle' : 'act')), sync = () => { if (o.toggle) b.setAttribute('aria-checked', !!o.get()); };
+    b.append(el('span', null, o.name)); if (o.key) b.append(el('kbd', null, o.key)); if (o.toggle) { b.setAttribute('role', 'switch'); b.append(el('i')); } b.onclick = () => { (o.toggle ?? o.act)(); sync(); }; box.append(b); sync(); return { sync };
+  }
+  const r = el('div', 'line'), c = el('div'); r.append(el('span', null, o.name), c); box.append(r); return new (o.options ? Choice : Slide)(c, o, onPick);
 }
 
 const root = document.documentElement;

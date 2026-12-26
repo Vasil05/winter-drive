@@ -172,7 +172,7 @@ export class Vehicle {
         const sh = this.spec.shiftUp ?? 1, up = lerp(2300, 6100, Math.pow(th, 1.5)) * sh, down = lerp(1150, 2900, th * th) * sh;
         // Перемикаємось за швидкістю кузова: буксування не змушує коробку стрибати
         const rpmAt = (g) => Math.abs(v) / this.spec.r * this.spec.gears[g] * this.spec.final * 9.55;
-        if (rpmAt(this.gear) > up && this.gear < this.spec.gears.length - 1) this.shift(1);
+        if ((rpmAt(this.gear) > up || this.spec.quick && this.limiter) && this.gear < this.spec.gears.length - 1) this.shift(1);
         else if (this.gear > 2 && rpmAt(this.gear) < down && rpmAt(this.gear - 1) < up * 0.86 && this.rpm < 4200 * sh) this.shift(-1);
         else if (this.rpm > lerp(3300, 6000, th * th) * sh && this.rpm > rpmAt(this.gear) * 1.35 && this.gear < 4 && v > 1.5) this.shift(1); // буксує: вища передача чіпляється краще
       }

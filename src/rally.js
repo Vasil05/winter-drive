@@ -4,6 +4,7 @@
 // тому машина тримає дорогу міцніше, а поводиться так само.
 import { smooth, clamp, lerp } from './noise.js';
 import { TUNE } from './tune.js';
+import { bend } from './road.js';
 const { abs, max, min, sign, tanh, sqrt, atan2, sin, cos, tan, hypot, exp } = Math;
 const MASS = 1445, A = 1.35, B = 1.411, WB = A + B, SPIN = 2480, LOCK = 0.555;
 const SEAT = [[0.735, A], [-0.735, A], [0.7475, -B], [-0.7475, -B]]; // де стоять колеса моделі: ліворуч +, уперед +
@@ -14,7 +15,7 @@ export class Rally {
   reset() {
     this.on = this.gas = this.brake = this.hand = this.delta = this.turn = this.beta = this.ax = this.az = 0; // on: 0 — повзе, як на старих шинах, 1 — їде за цією моделлю
     this.trim = this.catchHold = this.catchTime = this.side = this.press = this.back = this.coast = 0; this.armed = true; this.pullTime = this.pull = 0;
-    this.lift = this.exitTime = this.exitSide = this.exitDrive = this.exitGrip = this.exitWish = 0; this.F = this.L = this.M = this.tow = this.esp = this.guard = this.watch = this.flow = this.shock = 0;
+    this.lift = this.exitTime = this.exitSide = this.exitDrive = this.exitGrip = this.exitWish = 0; this.F = this.L = this.M = this.tow = this.esp = this.guard = this.watch = this.flow = this.shock = this.arc = this.wide = 0; this.way ??= {};
   }
   // Хід машини в одиницях моделі
   read(veh) {
@@ -42,6 +43,24 @@ export class Rally {
     const to = (0.64 * this.exitWish + 0.36 * bend) * smooth(0.14, 0.8, th) * smooth(15, 21, this.u) * smooth(0, 0.59, this.exitTime) * (1 - smooth(0.09, 0.24, abs(b)));
     this.exitDrive = near(this.exitDrive, to, to > this.exitDrive ? 24 : 17, dt); this.exitTime = max(0, this.exitTime - dt);
     this.exitGrip = near(this.exitGrip, this.exitDrive, this.exitDrive > this.exitGrip ? 40 : 5 - 2 * smooth(0.065, 0.19, abs(b)), dt);
+  }
+  // Кільце й серпантин боком: на такій дузі їхати по колу довше, ніж триває звичайний занос. Поки гравець тисне в поворот і на газ, машина тримає дугу,
+  // швидкість і кут; відпустив, крутнув назовні чи виїхав з дуги — усе одразу звичайне
+  curve(veh, raw, th, hb, dt0) {
+    const o = this.way, side = -sign(this.beta), slip = abs(this.beta), sp = hypot(veh.v[0], veh.v[2]); let to = 0;
+    if (!this.rev && hb < 0.3 && sp > 4 && slip > 0.06 && (this.side || !veh.assist.esp || this.arc > 0.05) && bend(veh.p[0], veh.p[2], veh.v[0], veh.v[2], side, o)) {
+      const hold = raw * side; to = smooth(1 / 75, 1 / 50, abs(o.k)) * smooth(0.07, 0.2, slip) * smooth(4.5, 7.5, sp) * (1 - smooth(0.1, 0.4, this.brake)) * lerp(0.8, 1, smooth(0.1, 0.5, th)) * (hold > 0.1 ? 1 : hold > -0.1 ? 0.8 : 0) * (1 - smooth(0.9, 1.3, slip));
+      this.wide = near(this.wide, clamp(-hold, -1, 1), 3, dt0);
+    }
+    this.arc = near(this.arc, to, to > this.arc ? 7 : 5, dt0); if (this.arc > 0.3) { this.side ||= sign(this.beta); this.catchTime = max(this.catchTime, 0.9); this.press = this.back = 0; }
+  }
+  // Сила вздовж і впоперек ходу та обертання, яких шинам бракує, щоб пройти дугу боком
+  steer(veh, F, L, M) {
+    const o = this.way, { G, q, beta, y, u, v, sp, arc } = this, side = sign(o.k), k = abs(o.k), V = sp * q, X = u / sp, Y = v / sp, ahead = F * X + L * Y, across = L * X - F * Y, m = MASS;
+    const line = clamp((side * (o.loop ? 0.4 - 0.9 * this.wide : 0) + (o.loop ? 0 : -0.7) - o.u) * 0.085, -0.3, 0.3), course = Math.atan2(veh.v[0], veh.v[2]), err = o.yaw + line - course, turn = Math.atan2(sin(err), cos(err));
+    const best = sqrt(7.2 / k), a = clamp(V * V * o.k + turn * V * 2.4, -12, 12) / G, b = clamp((best - V) * 1.3, -4, 3.4) / G * (V > best ? 1 : this.gas);
+    const dA = clamp(a * m - across, -7 * m, 7 * m) * arc, dB = clamp(b * m - ahead, -4 * m, 6 * m) * arc, want = -side * (0.50 - 0.10 * this.wide);
+    return [dB * X - dA * Y, dB * Y + dA * X, SPIN * arc * (clamp(11 * (beta - want), -5, 5) - 5 * (y - sp * o.k)) - M * 0.75 * arc];
   }
   // Газ посеред заносу після короткого скидання: колеса чіпляються і тягнуть машину туди, куди дивиться ніс
   dig(th, br, hand, dt) {
@@ -86,7 +105,7 @@ export class Rally {
     this.keep = this.side ? 0.29 * smooth(0.26, 0.56, slip) * smooth(0.025, 0.49, -dir * y) * (1 - smooth(0.12, 0.75, this.hand)) : 0;
     this.out = this.side ? max(smooth(0.29, 0.54, this.press), 1 - smooth(0.052, 0.15, slip), 1 - smooth(0, 0.46, this.catchTime)) * (1 - smooth(0.14, 0.66, this.hand)) : smooth(0, 0.75, this.back);
     this.bite = (meet > 0 ? rec * meet * need * (1 + 0.44 * catching * grow * (1 - 0.65 * this.gas)) : 0.48 * after * meet) * (1 - 0.79 * drift);
-    this.leave(th, raw, dt); this.dig(th, br, hb, dt);
+    this.leave(th, raw, dt); this.dig(th, br, hb, dt); if (byHand) this.curve(veh, raw, th, hb, dt0); else this.arc = 0;
     // Стабілізація не дає машині зірватися самій. Ручник її вимикає, доки занос не скінчиться
     this.flow = near(this.flow, byHand && this.side && raw * this.side < -0.3 ? 1 - smooth(0.42, 0.62, slip) : 0, 6, dt0); // тримає клавішу в поворот: корма лишається вільною, і дуга боком не обривається
     this.idle = byHand && !raw && !hb; this.watch = byHand && !rev ? 1 - this.hand : 0; this.guard = near(this.guard, +veh.assist.esp, 8, dt0);
@@ -124,6 +143,7 @@ export class Rally {
     if (esp > 0.01) { const lim = ease * hold / MASS / max(sp, 3), ref = clamp(u * tan(d) / WB, -lim, lim), extra = y - clamp(y, min(0, ref), max(0, ref)); M += SPIN * esp * smooth(3, 8, sp) * (clamp(-extra * 5, -5, 5) + 14 * (beta - clamp(beta, -0.06, 0.06))) * (this.rev ? 0 : 1); }
     // У заносі вона лише страхує: далі ~40° корму не пускає, а коли клавіші відпущено, поволі вирівнює. Вимкнена — боронить тільки від дзиґи, далі ~55°
     { const k = this.guard, a = lerp(0.95, 0.66, k); M += SPIN * smooth(3, 8, sp) * this.watch * (14 * (beta - clamp(beta, -a, a)) - 3.5 * y * smooth(a - 0.26, a + 0.09, slip) * smooth(0, 0.3, -dir * y) + (this.idle ? 2.2 * k * clamp(beta, -0.5, 0.5) : 0)); }
+    if (this.arc > 0.01 && sp > 1) { const [f, l, m] = this.steer(veh, F, L, M); F += f; L += l; M += m; }
     this.ax = near(this.ax, clamp(L / MASS, -16, 16), 16, dt); this.az = near(this.az, clamp(F / MASS, -17, 17), 16, dt);
     const m = G * s.mass / MASS; this.F = F * m; this.L = L * m; this.M = M * G / SPIN * s.inertia[1];
   }

@@ -7,7 +7,7 @@ import { clearTraces, toWorldX, roadDX } from '../src/road.js';
 import { byName, at, ringC } from '../src/net.js';
 
 // Друга копія фізики їде рівною засніженою площиною: на 180 км/год жодна вулиця не досить широка, щоб перевірити сам занос
-const FLAT = 'data:text/javascript,' + encodeURIComponent('export function surface(x, z, o) { o.h = o.depth = o.dry = o.mud = o.ice = o.rut = o.s = o.drift = o.bare = 0; return o; } export const press = () => 0, pile = () => {}, toWorldX = (u) => u, roadDX = () => 0;');
+const FLAT = 'data:text/javascript,' + encodeURIComponent('export function surface(x, z, o) { o.h = o.depth = o.dry = o.mud = o.ice = o.rut = o.s = o.drift = o.bare = 0; return o; } export const press = () => 0, pile = () => {}, toWorldX = (u) => u, roadDX = () => 0, bend = () => false;');
 registerHooks({ resolve: (name, ctx, next) => (name === './road.js' && ctx.parentURL?.endsWith('?flat') ? { url: FLAT, format: 'module', shortCircuit: true } : next(name, ctx)) });
 const { Vehicle: FlatVehicle } = await import('../src/physics.js?flat');
 
@@ -49,6 +49,12 @@ for (const key of (process.argv[2] ?? Object.keys(CARS).join()).split(',')) {
     }
     return { t, side: side / n, avg: sum / n, out };
   };
+  // Просто тримає клавішу в поворот і газ, раз смикнувши ручник: машина сама лишається на кільці боком усе коло
+  for (const esp of [true, false]) for (const kmh of [45, 60, 75]) {
+    const ring = byName['Кільце'], [cx, cz] = ringC(), p = at(ring, 20, 0), q = at(ring, 24, 0), v = car(Vehicle, key, p.x, p.z, Math.atan2(q.x - p.x, q.z - p.z), kmh, esp), go = player(v), dir = Math.sign((p.z - cz) * (q.x - p.x) - (p.x - cx) * (q.z - p.z)) || 1; let A = Math.atan2(p.x - cx, p.z - cz), turn = 0, t = 0, n = 0, side = 0, out = 0;
+    for (; t < 20 && Math.abs(turn) < 2 * Math.PI; t += DT) { go(dir, t > 0.2 && t < 0.55 ? 1 : 0); const a = Math.atan2(v.p[0] - cx, v.p[2] - cz); turn += wrap(a - A); A = a; if (t > 1) { n++; side += -dir * beta(v) > 12; out = Math.max(out, Math.abs(Math.hypot(v.p[0] - cx, v.p[2] - cz) - 32)); } }
+    check(`${key}, кільце однією клавішею на ${kmh}${esp ? '' : ' без стабілізації'}`, t < 20 && side / n > 0.9 && out < 5.2, `${t.toFixed(1)} с, боком ${(side / n * 100).toFixed(0)} % шляху, від середини смуги до ${out.toFixed(1)} м`);
+  }
   for (const esp of [true, false]) { const b = [16.5, 15.5, 17.5].map((top) => lap(esp, top)).filter((r) => r.t < 30 && r.out < 5).sort((p, q) => q.side - p.side)[0]; check(`${key}, кільце боком${esp ? '' : ' без стабілізації'}`, b?.side > 0.4, b ? `${b.t.toFixed(1)} с, боком ${(b.side * 100).toFixed(0)} % шляху, у середньому ${b.avg.toFixed(0)}°, від середини смуги до ${b.out.toFixed(1)} м` : 'не вдержалась на дорозі'); }
 }
 check('заводські числа', TUNE.soft === 0.6 && TUNE.grip === 1.5 && TUNE.tail === 0, JSON.stringify(TUNE));

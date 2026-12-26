@@ -2,7 +2,7 @@
 // Нова машина: node tools/pack-traffic.mjs модель.glb cars/назва.lite.glb і рядок у FLEET.
 import * as THREE from 'three';
 import { loadModel } from './car.js';
-import { GRIME_GLSL } from './grime.js';
+import { GRIME_GLSL, soilNoise } from './grime.js';
 
 export const FLEET = [
   { url: 'cars/bmw-m5-e28.lite.glb', len: 4.6, lamp: [0.61, 0.64, 2.15], rear: [0.62, 0.72, -2.25], share: 1 },
@@ -23,6 +23,7 @@ const MAX = [26, 60];
 function material(env, map = null) {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: !map, roughness: 0.45, metalness: 0.1, envMap: env, envMapIntensity: 3.2 });
   m.onBeforeCompile = (s) => {
+    s.uniforms.tSoil = soilNoise();
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
       attribute float _kind; attribute vec4 aI; attribute vec3 aC; attribute vec4 aWh; attribute vec2 aW; varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn;`)
       .replace('#include <beginnormal_vertex>', `mat3 wM = mat3(1.0); // колесо: спершу обертання довкола осі, потім поворот керованих
@@ -31,10 +32,12 @@ function material(env, map = null) {
       .replace('#include <begin_vertex>', `vec3 transformed = wM * (position - aWh.xyz) + aWh.xyz; vK = _kind - 10.0 * step(9.5, _kind); vI = aI; vC2 = aC; vMp = position; vMn = normal;
       transformed.y += max(0.0, aI.x - 0.55) * 0.2 * smoothstep(0.55, 0.95, normal.y) * step(0.6, position.y);`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn; vec2 gr;` + GRIME_GLSL)
+      varying float vK; varying vec4 vI; varying vec3 vC2, vMp, vMn; vec2 gr;`)
+      .replace('void main() {', GRIME_GLSL + '\nvoid main() {')
       .replace('#include <color_fragment>', `#include <color_fragment>
       float k1 = 1.0 - step(0.5, abs(vK - 1.0)), k2 = 1.0 - step(0.5, abs(vK - 2.0)), k3 = 1.0 - step(0.5, abs(vK - 3.0)), k4 = 1.0 - step(0.5, abs(vK - 4.0)), k5 = 1.0 - step(0.5, abs(vK - 5.0));
       ${map ? 'k2 = 1.0 - step(0.75, diffuseColor.a); diffuseColor.a = 1.0; vec3 room = diffuseColor.rgb; diffuseColor.rgb *= 1.0 - 0.35 * k2;' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vC2, k1);'} gr = grime(vMp, normalize(vMn), vI.x, vI.y) * vec2(1.0, 1.0 - 0.6 * k2); diffuseColor.rgb = grimeColor(diffuseColor.rgb, gr);`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal = grimeBump(normal, snowH * 0.008);')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(mix(0.75, 0.3, k1), 0.07, k2), 0.22, k3); roughnessFactor = mix(roughnessFactor, 0.9, max(gr.x, gr.y));')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = k3 * 0.85 * (1.0 - max(gr.x, gr.y));')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += (k4 * vI.w * vec3(9.0, 6.0, 3.0) + k5 * vec3(1.0, 0.03, 0.01) * vI.z) * (1.0 - 0.5 * gr.y);' + (map ? ' totalEmissiveRadiance += k2 * vI.w * (0.05 + room * 0.9) * vec3(1.0, 0.72, 0.4) * (1.0 - gr.x);' : ''));

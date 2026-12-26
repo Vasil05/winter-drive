@@ -124,7 +124,7 @@ export function untouched(x, z, o) {
   const p = c0.p, u0 = c0.u, tun = p ? p.tun[c0.i] : 0, a = Math.max(0, e + ROAD_HALF), u = u0 < 0 ? -a : a, wd = p ? 0 : wild(z), wl = a > 3 ? wd : 0, us = wl > 0 ? sideU(x, z) : u, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(us, z))) : 1; // gate: з'їзд на ґрунтівку, валу там немає
   o.tun = tun; const k = tun ? 0 : smooth(4, 24, e0) * (1 - wd), base = k > 0 ? lerp(y, field(x, z), k) : y;
   // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю
-  const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
+  const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - 0.8 * ct) * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
   const off = tun ? 0 : smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.75, a);
   let rut = 0, depth, h;
   if (a < 4.6 || tun) {

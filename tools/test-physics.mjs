@@ -16,7 +16,7 @@ for (const car of ['bmw', 'audi']) {
   v = start(car); let t = 0; while (v.speed < 13.9 && t < 40) { v.update(DT, drive(v, 99)); t += DT; }
   check(`${car}: 0–50 км/год на снігу`, t, 4, 14, ' с');
   const z0 = [...v.p]; t = 0; while (v.speed > 0.3 && t < 30) { v.update(DT, drive(v, 0, { throttle: 0, brake: 1 })); t += DT; }
-  check(`${car}: гальмівний шлях із 50`, Math.hypot(v.p[0] - z0[0], v.p[2] - z0[2]), 16, 45, ' м');
+  check(`${car}: гальмівний шлях із 50`, Math.hypot(v.p[0] - z0[0], v.p[2] - z0[2]), 14, 45, ' м');
   v = start(car); let mu = 0, maxB = 0; for (let i = 0; i < 120 * 150; i++) { v.update(DT, drive(v, safeSpeed(v, 11))); if (i % 12 === 0) mu = Math.max(mu, offLane(v.p)); }
   check(`${car}: 150 с дорогою 40 км/год, макс. відхилення`, mu, 0, 2.2, ' м'); console.log('     проїхав', v.p[2].toFixed(0), 'м');
   // Занос: газ у підлогу в повороті

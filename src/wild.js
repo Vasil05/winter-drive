@@ -5,10 +5,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { height, roadDX, sideX, wildC, waterY, trailU, trailDist, wildTaken, SUMMIT, RAMPS } from './road.js';
 import { ctex, canvas } from './textures.js';
 import { noise2, hash2 } from './noise.js';
+import { PROP, SNOW, block, paint, propMaterial } from './props.js';
 
-const paint = (g, c) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c), cyl = (a, b, h, x, y, z, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
-const SNOW = 0xdfe8f2, FONT = '"Arial Narrow", Arial, sans-serif';
+const box = block, cyl = (a, b, h, x, y, z, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
+const FONT = '"Arial Narrow", Arial, sans-serif';
 export const LAKE = 'оз. Тихе', HILL = 'г. Лиса';
 // Синій щит-схема з'їзду: пряма дорога, вліво гора, вправо озеро
 const board = () => ctex(canvas(768, 512, (g, w, h) => {
@@ -21,7 +21,7 @@ const arrow = (t, s) => ctex(canvas(640, 160, (g, w, h) => { g.fillStyle = '#f2f
 
 export class Wild {
   constructor() {
-    this.mat = new THREE.MeshLambertMaterial({ vertexColors: true }); this.mFlame = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 3.4, 0.6) }); this.mWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.15, 0.5) }); this.mBeacon = new THREE.MeshBasicMaterial({ color: 0xff0000 });
+    this.mat = propMaterial(); this.mFlame = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 3.4, 0.6) }); this.mWarm = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.15, 0.5) }); this.mBeacon = new THREE.MeshBasicMaterial({ color: 0xff0000 });
     this.fires = [];
     this.fire = mergeGeometries([...[0, 1, 2, 3, 4].map((k) => paint(new THREE.CylinderGeometry(0.07, 0.09, 1.1, 6).rotateZ(1.05).translate(-0.3, 0.2, 0).rotateY(k * 1.257), 0x2a1a10)), ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => paint(new THREE.IcosahedronGeometry(0.17, 0).translate(Math.cos(k * 0.785) * 0.8, 0.06, Math.sin(k * 0.785) * 0.8), 0x3b3c3f)), ...[[2.2, 0], [-0.9, 2.1], [-1.3, -2]].map(([x, z]) => { const g = new THREE.CylinderGeometry(0.2, 0.22, 1.9, 9).rotateX(Math.PI / 2).rotateY(Math.atan2(x, z) + Math.PI / 2).translate(x, 0.2, z); return paint(g, 0x46331f); })]);
     this.flame = mergeGeometries([0, 1, 2, 3].map((k) => new THREE.ConeGeometry(0.2 - k * 0.03, 0.85 - k * 0.12, 5).translate(Math.cos(k * 1.9) * 0.13, 0.5, Math.sin(k * 1.9) * 0.13)));
@@ -30,11 +30,11 @@ export class Wild {
     // Щогла ретранслятора
     const legs = []; for (const [x, z] of [[0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) { const g = new THREE.CylinderGeometry(0.05, 0.05, 22, 5); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = (p.getY(i) + 11) / 22; p.setXYZ(i, p.getX(i) + x * (1.25 - t), p.getY(i) + 10.5, p.getZ(i) + z * (1.25 - t)); } legs.push(paint(g, 0x8a3530)); }
     for (let k = 0; k < 11; k++) { const s = 1.75 - k * 0.14; for (const a of [0, 1, 2, 3]) legs.push(paint(new THREE.CylinderGeometry(0.03, 0.03, s * 1.1, 4).rotateZ(Math.PI / 2 + 0.55).translate(0, k * 2 + 0.6, s / 2).rotateY(a * Math.PI / 2), k % 2 ? 0xb9bcc0 : 0x8a3530)); }
-    legs.push(paint(new THREE.SphereGeometry(0.6, 10, 6, 0, 6.3, 0, 1.2).rotateX(1.4).translate(0, 16, 0.5), 0xa7acb2), box(2.2, 2, 1.8, 3.2, 0.9, 0, 0x5d6166), box(2.5, 0.35, 2.1, 3.2, 2.05, 0, SNOW)); this.mast = mergeGeometries(legs); this.bulb = new THREE.SphereGeometry(0.16, 8, 6).translate(0, 21.8, 0);
+    legs.push(paint(new THREE.SphereGeometry(0.6, 10, 6, 0, 6.3, 0, 1.2).rotateX(1.4).translate(0, 16, 0.5), 0xa7acb2), box(2.2, 2, 1.8, 3.2, 0.9, 0, 0x5d6166, PROP.metal), box(2.5, 0.35, 2.1, 3.2, 2.05, 0, SNOW)); this.mast = mergeGeometries(legs); this.bulb = new THREE.SphereGeometry(0.16, 8, 6).translate(0, 21.8, 0);
     // Рибальська будка на льоду з вікном, лунки й санчата
-    this.hut = mergeGeometries([box(2.2, 2, 1.8, 0, 1.1, 0, 0x4d5a4a), box(2.5, 0.1, 2.2, 0, 2.15, 0, 0x33302b), box(2.5, 0.22, 2.2, 0, 2.3, 0, SNOW), box(0.7, 1.6, 0.05, 0.55, 0.95, 0.92, 0x32271b), box(2.4, 0.12, 0.12, 0, 0.06, 0.7, 0x55422c), box(2.4, 0.12, 0.12, 0, 0.06, -0.7, 0x55422c), cyl(0.06, 0.06, 0.9, -0.7, 2.7, -0.4, 0x2b2d30), ...[[2.6, 1.6], [3.3, 0.2], [2.4, -1.4]].flatMap(([x, z]) => [cyl(0.13, 0.13, 0.02, x, 0.03, z, 0x03060b, 12), box(0.3, 0.3, 0.3, x + 0.6, 0.15, z + 0.2, 0x5b452d), paint(new THREE.TorusGeometry(0.17, 0.05, 5, 12).rotateX(Math.PI / 2).translate(x, 0.05, z), SNOW)])]);
+    this.hut = mergeGeometries([box(2.2, 2, 1.8, 0, 1.1, 0, 0x4d5a4a, PROP.siding), box(2.5, 0.1, 2.2, 0, 2.15, 0, 0x33302b), box(2.5, 0.22, 2.2, 0, 2.3, 0, SNOW), box(0.7, 1.6, 0.05, 0.55, 0.95, 0.92, 0x4a3a28, PROP.planks), box(2.4, 0.12, 0.12, 0, 0.06, 0.7, 0x55422c), box(2.4, 0.12, 0.12, 0, 0.06, -0.7, 0x55422c), cyl(0.06, 0.06, 0.9, -0.7, 2.7, -0.4, 0x2b2d30), ...[[2.6, 1.6], [3.3, 0.2], [2.4, -1.4]].flatMap(([x, z]) => [cyl(0.13, 0.13, 0.02, x, 0.03, z, 0x03060b, 12), box(0.3, 0.3, 0.3, x + 0.6, 0.15, z + 0.2, 0x5b452d), paint(new THREE.TorusGeometry(0.17, 0.05, 5, 12).rotateX(Math.PI / 2).translate(x, 0.05, z), SNOW)])]);
     this.hutWin = new THREE.PlaneGeometry(0.6, 0.5).translate(-0.45, 1.35, 0.915);
-    const rockG = (s) => { const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.72 + 0.5 * noise2(x * 1.6 + s * 9 + y * 1.3, z * 1.6 + y); p.setXYZ(i, x * k, y * k * 0.72, z * k); } g.computeVertexNormals(); const q = g.index ? g.toNonIndexed() : g; q.deleteAttribute('uv'); const n = q.attributes.normal, c = new Float32Array(n.count * 3), A = new THREE.Color(0x4b4a4a), B = new THREE.Color(SNOW); for (let i = 0; i < n.count; i++) (n.getY(i) > 0.42 ? B : A).toArray(c, i * 3); q.setAttribute('color', new THREE.BufferAttribute(c, 3)); return q; };
+    const rockG = (s) => { const g = new THREE.IcosahedronGeometry(1, 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 0.72 + 0.5 * noise2(x * 1.6 + s * 9 + y * 1.3, z * 1.6 + y); p.setXYZ(i, x * k, y * k * 0.72, z * k); } g.computeVertexNormals(); return paint(g, 0x4b4a4a, PROP.concrete); };
     this.rocks = [rockG(1), rockG(2), rockG(3)];
     this.rail = mergeGeometries([box(0.05, 0.3, 4.02, 0, 0.62, 0, 0x9da3a8), box(0.09, 0.08, 4.02, 0, 0.6, 0, 0x7d8387), box(0.12, 0.95, 0.1, 0.05, 0.3, 0, 0x6b7074), box(0.14, 0.07, 4.02, 0, 0.8, 0, SNOW)]);
     this.legs2 = mergeGeometries([cyl(0.05, 0.06, 4.6, -1.3, 1.8, 0, 0x8a8f94), cyl(0.05, 0.06, 4.6, 1.3, 1.8, 0, 0x8a8f94), box(3.6, 0.08, 0.14, 0, 4.72, 0, SNOW)]); this.gBoard = new THREE.PlaneGeometry(3.4, 2.27).translate(0, 3.55, 0.08); this.gArrow = new THREE.PlaneGeometry(2.1, 0.53);

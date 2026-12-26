@@ -6,18 +6,18 @@ import { railAt, at, field, paths, byName, TUNNELS, RALLY, ARMS, TJ, places, gap
 import { taken } from './world.js';
 import { ctex, canvas } from './textures.js';
 import { noise2, hash2 } from './noise.js';
+import { PROP, SNOW, block, paint, propMaterial, strip, stripAs } from './props.js';
 
-const FONT = '"Arial Narrow", Arial, sans-serif', SNOW = 0xdfe8f2;
-const paint = (g, c) => { if (g.index) g = g.toNonIndexed(); g.deleteAttribute('uv'); const n = g.attributes.position.count, a = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const box = (w, h, d, x, y, z, c) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z), c), cyl = (a, b, h, x, y, z, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
+const FONT = '"Arial Narrow", Arial, sans-serif';
+const box = block, cyl = (a, b, h, x, y, z, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
 // Синій дорожній щит: рядки тексту, перший більший. arrow: -1 праворуч, 1 ліворуч, 0 прямо
 const blue = (lines, bg = '#0f4a9c') => ctex(canvas(768, 128 + lines.length * 110, (g, w, h) => { g.fillStyle = '#f2f5f8'; g.fillRect(0, 0, w, h); g.fillStyle = bg; g.fillRect(12, 12, w - 24, h - 24); g.fillStyle = '#f2f5f8'; g.textBaseline = 'middle'; lines.forEach(([t, ar, big], i) => { const y = 64 + 110 * (i + 0.5); if (ar !== undefined) { const x = ar === 1 ? 84 : w - 84; g.save(); g.translate(x, y); g.rotate(ar === 1 ? -Math.PI / 2 : ar === -1 ? Math.PI / 2 : 0); g.beginPath(); g.moveTo(0, -46); g.lineTo(36, 0); g.lineTo(13, 0); g.lineTo(13, 44); g.lineTo(-13, 44); g.lineTo(-13, 0); g.lineTo(-36, 0); g.fill(); g.restore(); } let s = big ? 104 : 88; const room = w - (ar === undefined ? 80 : 210); do { g.font = `700 ${s}px ${FONT}`; s -= 4; } while (g.measureText(t).width > room); g.textAlign = 'center'; g.fillText(t, w / 2 + (ar === undefined ? 0 : ar === 1 ? 56 : -56), y + 4); }); }));
 const warn = (t) => ctex(canvas(512, 256, (g, w, h) => { g.fillStyle = '#f5c518'; g.fillRect(0, 0, w, h); g.strokeStyle = '#111'; g.lineWidth = 14; g.strokeRect(12, 12, w - 24, h - 24); g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle'; t.forEach((q, i) => { let s = 92; do { g.font = `700 ${s}px ${FONT}`; s -= 4; } while (g.measureText(q).width > w - 60); g.fillText(q, w / 2, h * (i + 1) / (t.length + 1) + 4); }); }));
 
 export class Along {
   constructor(W) {
-    this.W = W; const lam = (o) => new THREE.MeshLambertMaterial(o); this.mat = lam({ vertexColors: true, side: THREE.DoubleSide });
-    this.mIn = lam({ vertexColors: true, side: THREE.DoubleSide }); this.mIn.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.5, 0.33);'); }; this.mIn.customProgramCacheKey = () => 'tunnel'; // у тунелі світло всюди однакове
+    this.W = W; this.mat = propMaterial({ side: THREE.DoubleSide });
+    this.mIn = propMaterial({ side: THREE.DoubleSide, glow: true }); // у тунелі світло всюди однакове
     this.mSod = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 5.2, 1.6) }); this.mTube = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 5.4, 3.2) });
     // Подвійний ліхтар на розділювачі
     this.mast = mergeGeometries([cyl(0.1, 0.18, 10.2, 0, 5, 0, 0x8b8f92), ...[-1, 1].flatMap((s) => [paint(new THREE.CylinderGeometry(0.045, 0.06, 3.3, 6).rotateZ(Math.PI / 2 - s * 0.13).translate(s * 1.6, 10.2, 0), 0x8b8f92), box(0.95, 0.15, 0.34, s * 3.3, 10.4, 0, 0x565b60)])]); this.mastGlow = mergeGeometries([-1, 1].map((s) => new THREE.BoxGeometry(0.75, 0.04, 0.26).translate(s * 3.3, 10.31, 0)));
@@ -40,9 +40,9 @@ export class Along {
     add(w, 46, -1, [['Обʼїзна', 0], ['Ралійна траса', 0]]); const la = nearestS(w, byName['До кола'].X[0], byName['До кола'].Z[0]); add(w, la - 45, -1, [['Ралі', w.NX[Math.round(la / w.ds)] * (byName['До кола'].X[3] - w.X[Math.round(la / w.ds)]) > 0 ? 1 : -1, 1]]); add(w, w.len - 60, -1, [['Рівне', -1], ['Городок', 1]]); void tw; return S;
   }
   // Стрічка заданого перерізу [[u, y], …] уздовж шматка дороги
-  sweep(c, prof, cols, st = 4, y0 = null, a = 0, b = c.p.cl) { const p = c.p, n = Math.max(1, Math.ceil((b - a) / st)), P = [], C = [], q = {}, K = cols.map((v) => new THREE.Color(v)), row = []; for (let j = 0; j <= n; j++) { at(p, c.s0 + a + (b - a) * j / n, 0, q); row.push(prof.map(([u, y]) => [q.x + q.nx * u - c.cx, (y0 ? y0(q.x + q.nx * u, q.z + q.nz * u, q.y, u) : q.y) + y, q.z + q.nz * u - c.cz])); }
-    for (let j = 0; j < n; j++) for (let k = 0; k < prof.length - 1; k++) { const A = row[j][k], B = row[j][k + 1], D = row[j + 1][k], E = row[j + 1][k + 1], col = K[k % K.length]; for (const v of [A, B, D, D, B, E]) { P.push(...v); C.push(col.r, col.g, col.b); } }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); c.own.push(g); return g; }
+  sweep(c, prof, cols, st = 4, y0 = null, a = 0, b = c.p.cl) { const p = c.p, n = Math.max(1, Math.ceil((b - a) / st)), P = [], C = [], q = {}, K = cols.map((v) => (Array.isArray(v) ? stripAs(...v) : strip(v))), row = [], M = [], L = [], w = [0]; for (let k = 1; k < prof.length; k++) w.push(w[k - 1] + Math.hypot(prof[k][0] - prof[k - 1][0], prof[k][1] - prof[k - 1][1])); for (let j = 0; j <= n; j++) { at(p, c.s0 + a + (b - a) * j / n, 0, q); row.push(prof.map(([u, y]) => [q.x + q.nx * u - c.cx, (y0 ? y0(q.x + q.nx * u, q.z + q.nz * u, q.y, u) : q.y) + y, q.z + q.nz * u - c.cz])); }
+    for (let j = 0; j < n; j++) for (let k = 0; k < prof.length - 1; k++) { const A = row[j][k], B = row[j][k + 1], D = row[j + 1][k], E = row[j + 1][k + 1], { c: col, k: kd, s: S } = K[k % K.length], o = Math.floor(c.s0 / S), a0 = (c.s0 + a + (b - a) * j / n) / S - o, a1 = (c.s0 + a + (b - a) * (j + 1) / n) / S - o, w0 = w[k] / S, w1 = w[k + 1] / S; for (const v of [A, B, D, D, B, E]) { P.push(...v); C.push(col.r, col.g, col.b); L.push(kd); } M.push(a0, w0, a0, w1, a1, w0, a1, w0, a0, w1, a1, w1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('met', new THREE.Float32BufferAttribute(M, 2)); g.setAttribute('kind', new THREE.Float32BufferAttribute(L, 1)); g.computeVertexNormals(); c.own.push(g); return g; }
   mesh(c, geo, mat, s, u, dy = 0, turn = 0, sh = true, ground = false) { const q = at(c.p, s, u), m = new THREE.Mesh(geo, mat); m.position.set(q.x, (ground ? height(q.x, q.z) : q.y) + dy, q.z); m.rotation.y = q.yaw + turn; m.castShadow = m.receiveShadow = sh; c.group.add(m); return m; }
   strip(c, g, mat, sh = false) { const m = new THREE.Mesh(g, mat); m.position.set(c.cx, 0, c.cz); m.castShadow = sh; m.receiveShadow = sh; c.group.add(m); return m; }
   *build(c, r) {
@@ -67,12 +67,12 @@ export class Along {
     W.plant(c, L);
   }
   tunnel(c) {
-    const p = c.p, W = p.hw[c.m] + 0.7, s0 = c.s0, s1 = s0 + p.cl, mid = (s0 + s1) / 2, T = TUNNELS.find((t) => mid > t.a && mid < t.b), tile = 0x9d9887, con = 0x5f5c55, prof = [[-W, -0.3], [-W - 0.05, 1.15], [-W - 0.05, 1.4], [-W, 3.1], [-W * 0.86, 4.7], [-W * 0.55, 6.1], [0, 6.75], [W * 0.55, 6.1], [W * 0.86, 4.7], [W, 3.1], [W + 0.05, 1.4], [W + 0.05, 1.15], [W, -0.3]];
-    this.strip(c, this.sweep(c, prof, [tile, 0x8a2b22, tile, con, con, con, con, con, con, tile, 0x8a2b22, tile], 5), this.mIn);
+    const p = c.p, W = p.hw[c.m] + 0.7, s0 = c.s0, s1 = s0 + p.cl, mid = (s0 + s1) / 2, T = TUNNELS.find((t) => mid > t.a && mid < t.b), tile = [0x9d9887, PROP.tile], red = [0x8a2b22, PROP.tile], con = 0x5f5c55, prof = [[-W, -0.3], [-W - 0.05, 1.15], [-W - 0.05, 1.4], [-W, 3.1], [-W * 0.86, 4.7], [-W * 0.55, 6.1], [0, 6.75], [W * 0.55, 6.1], [W * 0.86, 4.7], [W, 3.1], [W + 0.05, 1.4], [W + 0.05, 1.15], [W, -0.3]];
+    this.strip(c, this.sweep(c, prof, [tile, red, tile, con, con, con, con, con, con, tile, red, tile], 5), this.mIn);
     for (let s = s0 + p.cl / 8; s < s1; s += p.cl / 4) this.mesh(c, this.tube, this.mTube, s, 0, 0, 0, false); if (c.i % 3 === 0) this.mesh(c, this.fan, this.mIn, mid, 0, 0, 0, false);
     this.W.lamps.push({ c, ...(({ x, y, z }) => ({ x, y: y + 5.8, z }))(at(p, mid)), sod: true, tun: true });
     // земля над тунелем і портали
-    const cap = [-46, -30, -19, -11, 0, 11, 19, 30, 46].map((u) => [u, Math.abs(u) > 40 ? -1.5 : 0]); this.strip(c, this.sweep(c, cap, [0xb9c3cf], 10, (x, z, y, u) => Math.max(field(x, z), Math.abs(u) < 14 ? y + 7.6 : Math.abs(u) < 22 ? y + 5.5 : -1e3)), this.mCap ??= Object.assign(this.mat.clone(), { side: THREE.DoubleSide }));
+    const cap = [-46, -30, -19, -11, 0, 11, 19, 30, 46].map((u) => [u, Math.abs(u) > 40 ? -1.5 : 0]); this.strip(c, this.sweep(c, cap, [[0xb9c3cf, PROP.snow]], 10, (x, z, y, u) => Math.max(field(x, z), Math.abs(u) < 14 ? y + 7.6 : Math.abs(u) < 22 ? y + 5.5 : -1e3)), this.mat);
     for (const [s, d] of [[T.a, 1], [T.b, -1]]) if (s > s0 - 1 && s < s1 + 1 && Math.abs(mid - s) < p.cl) { const H = 8.2, key = Math.round(W * 10); this.portal ??= {}; const g = this.portal[key] ??= mergeGeometries([box(3.4, H + 1, 1.8, -W - 1.6, H / 2 - 0.5, 0, 0x7d7a72), box(3.4, H + 1, 1.8, W + 1.6, H / 2 - 0.5, 0, 0x7d7a72), box(W * 2 + 6.6, 1.9, 1.8, 0, H - 0.4, 0, 0x7d7a72), box(W * 2 + 7.2, 0.35, 2.3, 0, H + 0.7, 0, SNOW), ...[-1, 1].flatMap((e) => [paint(new THREE.BoxGeometry(1.6, 1.4, 1.5).translate(e * (W - 0.7), 6.55, 0), 0x7d7a72), paint(new THREE.BoxGeometry(17, H + 5, 1).translate(e * (W + 11.4), H / 2 - 4.2, -1.2), 0x6d6a63)])]); this.mesh(c, g, this.mat, s, 0, 0, d > 0 ? Math.PI : 0); }
   }
   rally(c) {

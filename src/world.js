@@ -8,6 +8,9 @@ import { rng, noise2, clamp, hash2 } from './noise.js';
 import { HEAD, HEAD_GLSL } from './light.js';
 import * as T from './textures.js';
 import { City } from './city.js';
+import { groundMaterial } from './ground.js';
+import { pane } from './walls.js';
+import { PROP, SNOW, block, paint, propMaterial } from './props.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
 
@@ -31,74 +34,6 @@ function foreign(x, z, own, s) {
   if (mine > 900) return other < 900 ? 1 : 0; const d = mine - other; return d < 0.5 ? 0 : d > 3 ? 1 : (d - 0.5) / 2.5;
 }
 
-function snowMaterial(detail, road) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  m.userData = { uBlow: { value: 0 }, uT: { value: 0 } };
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uBlow = m.userData.uBlow; s.uniforms.uSnowT = m.userData.uT; s.uniforms.tDet = { value: detail }; s.uniforms.tRoad = { value: road };
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
-      attribute vec4 aS; attribute vec4 aP; attribute vec4 aM; varying vec4 vM; varying vec4 vS; varying vec4 vPP; varying vec3 vNW; varying float vD;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vS = aS; vPP = aP; vM = aM; vNW = normal; vD = length((modelViewMatrix * vec4(position, 1.0)).xyz);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-      uniform sampler2D tDet, tRoad; varying vec4 vM; varying vec4 vS; varying vec4 vPP; varying vec3 vNW; varying float vD; uniform float uBlow, uSnowT;
-      vec3 snowN; float glint; float wornK; float wetK;
-      float h31(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      // vS: колія, глибина снігу, лід, перемет; vP: u впоперек, z уздовж шматка
-      vec2 vP = vPP.xy; float wide = max(vPP.z, 0.0), rx = vP.x, lx = rx - sign(rx) * 3.36 * step(3.36, abs(rx)) * step(0.6, wide); // друга смуга повторює першу
-      float mud = clamp(vM.y, 0.0, 1.0), dry = clamp(-vS.w - 1.0, 0.0, 1.0);
-      float onRoad = 1.0 - smoothstep(3.0, 3.9, abs(vM.w)); // vM.w — відстань до осі, ніби дорога звичайна: на перехрестях уже зі скругленими кутами
-      vec4 d1 = texture2D(tDet, vP * vec2(0.37, 0.4)), d2 = texture2D(tDet, vP.yx * vec2(0.1, 0.093)), d3 = texture2D(tDet, vP * vec2(1.7, 1.6));
-      vec4 rd = texture2D(tRoad, vec2(lx / 8.0 + 0.5, vP.y / 10.0));
-      float fluff = clamp(vS.w * 1.4, 0.0, 1.0);
-      float rk = onRoad * (1.0 - fluff);
-      vec2 g1 = d1.xy * 2.0 - 1.0, g2 = (d2.yx * 2.0 - 1.0), g3 = d3.xy * 2.0 - 1.0, gr = rd.xy * 2.0 - 1.0;
-      float nearK = exp(-vD * 0.09);
-      vec2 slope = (g1 * 0.85 + g2 * 0.7) * (1.0 - 0.6 * rk) + g3 * 0.5 * nearK + gr * 1.15 * rk;
-      slope += (g3 * 0.9 + g1 * 0.5) * clamp(vS.y, 0.0, 1.0) * (1.0 - rk) * (0.35 + nearK);
-      slope *= 1.0 - 0.75 * vS.z;
-      slope *= 1.0 - 0.96 * smoothstep(0.2, 0.7, clamp(-vS.w, 0.0, 1.0));
-      snowN = normalize(mix(vNW, vec3(0.0, 1.0, 0.0), 0.92 * smoothstep(0.2, 0.7, clamp(-vS.w, 0.0, 1.0))) + vec3(slope.x, 0.0, slope.y));
-      float worn = wornK = rk * clamp(rd.a * 0.75 + vS.x * 0.55, 0.0, 1.0);
-      float n = d2.z * 0.6 + d1.z * 0.4;
-      // розритий сніг: грудкуватий, трохи темніший за незайманий
-      float dug = clamp(vS.y, 0.0, 1.0) * (1.0 - rk); vec3 snowC = vec3(0.80, 0.845, 0.90) * (0.84 + 0.28 * d1.z) * mix(1.0, 0.66 + 0.34 * d3.z, dug);
-      vec3 packed_ = mix(vec3(0.40, 0.405, 0.41), vec3(0.62, 0.64, 0.67), d3.z);
-      vec3 col = mix(snowC, packed_, worn * 0.85);
-      // пісок і бруд у колії та асфальт, що проглядає
-      col = mix(col, vec3(0.27, 0.215, 0.16), rk * smoothstep(0.52, 0.8, d2.z * 0.7 + d3.z * 0.45) * 0.42);
-      // ґрунтівка: накатана, дві темні колії, між ними пухкіше
-      float tr = 1.0 - smoothstep(1.9, 3.0, abs(vPP.w) + (d2.z - 0.5) * 1.4); tr *= 1.0 - onRoad; float trk = exp(-pow((abs(vPP.w) - 0.78) / 0.27, 2.0));
-      col = mix(col, vec3(0.50, 0.50, 0.50) * (0.62 + 0.5 * d3.z), tr * 0.55); col = mix(col, vec3(0.20, 0.17, 0.135) * (0.5 + d3.z), tr * trk * (0.45 + 0.5 * smoothstep(0.4, 0.65, d2.z)));
-      float bare = vS.x * rk * smoothstep(0.55, 0.66, n + 0.1 * rd.a);
-      col = mix(col, vec3(0.055, 0.056, 0.06) * (0.6 + d3.z), bare * 0.85);
-      col = mix(col, vec3(0.19, 0.225, 0.26) * (0.7 + 0.5 * d1.z), vS.z * 0.85);
-      // почищена міська вулиця: мокрий асфальт із латками, вузькі смуги каші, стерта розмітка
-      float town = clamp(-vS.w, 0.0, 1.0) * smoothstep(0.25, 0.7, clamp(-vS.w, 0.0, 1.0) + 0.45 * (d1.z - 0.5) + 0.3 * (d2.z - 0.5)) * (1.0 - 0.8 * clamp(vS.y * 0.3, 0.0, 1.0));
-      vec3 asph = vec3(0.062, 0.063, 0.068) * (0.65 + 0.7 * d3.z) * mix(1.0, 0.72, step(0.62, d2.z));
-      asph = mix(asph, vec3(0.105, 0.104, 0.102) * (0.8 + 0.4 * d3.z) * (1.0 - 0.18 * exp(-pow((abs(abs(lx) - 1.68) - 0.0) / 0.5, 2.0))), dry);
-      float slush = (1.0 - dry) * smoothstep(0.58, 0.8, d1.z * 0.6 + d2.z * 0.35 + 0.16 * exp(-pow((abs(abs(lx) - 1.68)) / 0.22, 2.0)) + 0.2 * exp(-pow(rx / 0.35, 2.0)));
-      float dbl = step(1.0, wide), ln = mix(abs(rx), abs(abs(rx) - 0.12), dbl); float dash = max((1.0 - smoothstep(0.055, 0.075, ln)) * max(dbl, step(fract(vP.y / 8.0), 0.42)), dbl * (1.0 - smoothstep(0.055, 0.075, abs(abs(vP.x) - 3.36))) * step(fract(vP.y / 8.0), 0.42)) * smoothstep(0.35 - 0.3 * dry, 0.55 - 0.3 * dry, d3.z + 0.12) * vM.z;
-      dash = max(dash, vM.z * dry * (1.0 - smoothstep(0.07, 0.09, abs(abs(vP.x) - wide - 3.1)))); // суцільна біля краю траси
-      asph = mix(asph, vec3(0.42, 0.42, 0.40), dash * 0.75); asph = mix(asph, vec3(0.36, 0.35, 0.34) * (0.7 + 0.6 * d3.z), slush * 0.6);
-      // поземка: вітер тягне смуги снігу через асфальт
-      float bl = texture2D(tDet, vec2(vP.x * 0.045 + uSnowT * 0.19, vP.y * 0.16 + uSnowT * 0.035)).z * 0.6 + texture2D(tDet, vec2(vP.x * 0.11 + uSnowT * 0.42, vP.y * 0.31 - uSnowT * 0.05)).z * 0.4;
-      float snake = (1.0 - 0.75 * dry) * uBlow * smoothstep(0.5, 0.72, bl) * (0.5 + 0.5 * smoothstep(1.0, 12.0, vD)); asph = mix(asph, vec3(0.62, 0.65, 0.69), snake * 0.7);
-      col = mix(col, asph, town); wetK = town * (1.0 - slush * 0.8) * (1.0 - snake) * (1.0 - 0.75 * dry);
-      // грязюка: брунатне місиво, у коліях стоїть вода
-      float md = mud * onRoad * smoothstep(0.25, 0.5, 0.75 - 0.5 * d2.z + vS.x * 0.4); col = mix(col, mix(vec3(0.115, 0.075, 0.045), vec3(0.2, 0.14, 0.09), d1.z) * (0.55 + 0.7 * d3.z), md); float pud = md * smoothstep(0.42, 0.6, vS.x * 0.55 + d2.z * 0.45); col = mix(col, vec3(0.03, 0.024, 0.018), pud); wetK = max(wetK, pud);
-      diffuseColor.rgb = col;
-      // іскри: окремі кристали, що ловлять світло
-      glint = 0.0;
-      if (vD < 16.0) { vec3 cell = floor(vec3(vP * 140.0, 1.0)); float r = h31(cell + floor(vD * 1.7) * 3.0); glint = step(0.9965, r) * exp(-vD * 0.16) * (1.0 - worn) * (1.0 - bare); }`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.93, 0.55, worn), 0.16, vS.z * 0.9); roughnessFactor = mix(roughnessFactor, 0.35, bare); roughnessFactor = mix(roughnessFactor, 0.4 + 0.25 * d2.z, wetK); roughnessFactor = mix(roughnessFactor, 0.12, pud);')
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix * vec4(snowN, 0.0)).xyz); vec3 nonPerturbedNormal = normal;')
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      reflectedLight.directDiffuse *= 1.0 + glint * 9.0; reflectedLight.indirectDiffuse += diffuseColor.rgb * vM.x * vec3(1.0, 0.72, 0.42); // ліхтарі траси й тунелю запечено в сітку`);
-  };
-  return m;
-}
 export function retro(mat, k) { // світловідбивна плівка: світить туди, звідки прийшло світло
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, HEAD);
@@ -113,56 +48,52 @@ export function retro(mat, k) { // світловідбивна плівка: с
   };
   mat.customProgramCacheKey = () => 'retro' + k; return mat;
 }
-const tint = (g, c) => { const n = g.attributes.position.count, a = new Float32Array(n * 3), k = new THREE.Color(c); for (let i = 0; i < n; i++) k.toArray(a, i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
-const box = (w, h, d, x, y, z, c = 0xffffff, rz = 0) => { const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); if (rz) g.rotateZ(rz); g.translate(x, y, z); return tint(g, c); };
+const box = (w, h, d, x, y, z, c = 0xffffff, rz = 0, kind) => block(w, h, d, x, y, z, c, kind, rz);
 
 function house(seed) {
   const r = rng(seed), w = 5.5 + r() * 3, d = 6 + r() * 4, h = 2.7 + r() * 0.7, rise = w * (0.36 + r() * 0.16);
-  const color = [0x6b4a2f, 0x4d5b45, 0x7a6a52, 0x3f5160, 0x73402f][Math.floor(r() * 5)], wall = [], snow = [], lit = [], dark = [];
-  const uv = (g, f) => { const p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) u.setXY(i, (f ? p.getZ(i) : p.getX(i)) / 3, p.getY(i) / 3); return g; };
-  wall.push(uv(box(w, h, 0.12, 0, h / 2, d / 2, color)), uv(box(w, h, 0.12, 0, h / 2, -d / 2, color)), uv(box(0.12, h, d, w / 2, h / 2, 0, color), 1), uv(box(0.12, h, d, -w / 2, h / 2, 0, color), 1));
+  const [color, skin] = [[0x7f6a55, PROP.planks], [0x64785c, PROP.siding], [0x8c8274, PROP.planks], [0x587084, PROP.siding], [0x9a8a58, PROP.siding]][seed % 5], TRIM = 0xb9bcb6, wall = [], snow = [], panes = [], r2 = rng(seed + 50), add = (w, h, d, x, y, z, c, k, rz) => wall.push(box(w, h, d, x, y, z, c, rz, k)); r();
+  for (const e of [-1, 1]) { add(w, h, 0.12, 0, h / 2, e * d / 2, color, skin); add(0.12, h, d, e * w / 2, h / 2, 0, color, skin); for (const q of [-1, 1]) add(0.17, h, 0.17, e * w / 2, h / 2, q * d / 2, TRIM, PROP.siding); }
   const sh = new THREE.Shape([new THREE.Vector2(-w / 2, 0), new THREE.Vector2(w / 2, 0), new THREE.Vector2(0, rise)]);
-  for (const s of [-1, 1]) wall.push(uv(tint(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).translate(0, h, s * d / 2 - 0.05), color)));
-  wall.push(uv(box(w + 0.3, 0.6, d + 0.3, 0, 0.05, 0, 0x55504a)));
+  for (const s of [-1, 1]) wall.push(paint(new THREE.ExtrudeGeometry(sh, { depth: 0.1, bevelEnabled: false }).translate(0, h, s * d / 2 - 0.05), color, PROP.planks));
+  add(w + 0.3, 0.6, d + 0.3, 0, 0.05, 0, 0x6a665e, PROP.concrete);
   const a = Math.atan2(rise, w / 2), sl = Math.hypot(rise, w / 2) + 0.55;
   for (const s of [-1, 1]) {
     const cx = s * (w / 4 + 0.17), cy = h + rise / 2 - 0.12;
-    wall.push(uv(box(sl, 0.1, d + 0.9, cx, cy, 0, 0x3a3330, -s * a)));
+    add(sl, 0.1, d + 0.9, cx, cy, 0, 0x4a4038, PROP.wood, -s * a);
     // шапка снігу на даху з м'яким нерівним краєм
     const g = new THREE.BoxGeometry(sl + 0.14, 0.34, d + 1.06, 12, 2, 22), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), e = Math.min(1, (sl / 2 + 0.07 - Math.abs(x)) / 0.35, (d / 2 + 0.53 - Math.abs(z)) / 0.35); if (y > 0) p.setY(i, y * (0.45 + 0.55 * Math.sqrt(Math.max(0, e))) + (noise2(x * 1.7 + seed * 9, z * 1.7) - 0.5) * 0.12); if (Math.abs(y) < 0.01) p.setX(i, x * 1.006); }
-    g.rotateZ(-s * a); g.translate(cx + s * Math.sin(a) * 0.19, cy + Math.cos(a) * 0.2, 0); g.computeVertexNormals(); snow.push(tint(g.toNonIndexed(), 0xdfe8f2));
+    g.rotateZ(-s * a); g.translate(cx + s * Math.sin(a) * 0.19, cy + Math.cos(a) * 0.2, 0); g.computeVertexNormals(); snow.push(paint(g, SNOW));
   }
-  wall.push(box(0.55, 1.5, 0.55, w * 0.2, h + rise * 0.75 + 0.35, d * 0.15, 0x6a3c2e)); snow.push(box(0.66, 0.16, 0.66, w * 0.2, h + rise * 0.75 + 1.17, d * 0.15, 0xdfe8f2));
-  const win = (x, y, z, ry, on) => { const g = new THREE.PlaneGeometry(0.95, 1.2).toNonIndexed(); g.rotateY(ry); g.translate(x, y, z); tint(g, 0xffffff); (on ? lit : dark).push(g); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
+  add(0.55, 1.5, 0.55, w * 0.2, h + rise * 0.75 + 0.35, d * 0.15, 0x74483a, PROP.brick); snow.push(box(0.66, 0.16, 0.66, w * 0.2, h + rise * 0.75 + 1.17, d * 0.15, SNOW));
+  const win = (x, y, z, ry, on) => { panes.push(pane('double', 0, 0, r2, { w: 0.95, h: 1.2, lit: on, I: 1.0 + r2() * 0.5 }).rotateY(ry).translate(x, y, z)); const side = ry % Math.PI !== 0; for (const [a, b, p, q] of [[1.13, 0.09, 0, 0.64], [1.13, 0.09, 0, -0.64], [0.09, 1.28, 0.52, 0], [0.09, 1.28, -0.52, 0]]) add(side ? 0.06 : a, b, side ? a : 0.06, x + (side ? 0 : p), y + q, z + (side ? p : 0), TRIM, PROP.siding); snow.push(ry % Math.PI ? box(0.16, 0.08, 1.05, x, y - 0.63, z) : box(1.05, 0.08, 0.16, x, y - 0.63, z)); };
   for (const s of [-1, 1]) { for (const k of [-0.25, 0.25]) win(s * (w / 2 + 0.07), h * 0.55, d * k, s * Math.PI / 2, r() < 0.62); win(-w * 0.2, h * 0.55, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.5); if (r() < 0.6) win(0, h + rise * 0.32, s * (d / 2 + 0.07), s > 0 ? 0 : Math.PI, r() < 0.4); }
-  wall.push(box(0.95, 2.05, 0.08, w * 0.24, 1.2, d / 2 + 0.07, 0x3b2417)); snow.push(box(1.8, 0.2, 1.3, w * 0.24, 2.62, d / 2 + 0.6, 0xdfe8f2)); wall.push(box(1.7, 0.08, 1.2, w * 0.24, 2.48, d / 2 + 0.6, 0x3a3330));
-  for (const s of [-0.75, 0.75]) wall.push(box(0.09, 2.4, 0.09, w * 0.24 + s, 1.25, d / 2 + 1.1, 0x3a3330));
-  return { w, d, wall: mergeGeometries(wall.map(strip)), snow: mergeGeometries(snow.map(strip)), lit: lit.length ? mergeGeometries(lit.map(strip)) : null, dark: dark.length ? mergeGeometries(dark.map(strip)) : null };
+  add(0.95, 2.05, 0.08, w * 0.24, 1.2, d / 2 + 0.07, 0x5a3a26, PROP.planks); snow.push(box(1.8, 0.2, 1.3, w * 0.24, 2.62, d / 2 + 0.6, SNOW)); add(1.7, 0.08, 1.2, w * 0.24, 2.48, d / 2 + 0.6, 0x4a4038, PROP.wood);
+  for (const s of [-0.75, 0.75]) add(0.09, 2.4, 0.09, w * 0.24 + s, 1.25, d / 2 + 1.1, 0x6b5a48, PROP.wood);
+  return { w, d, wall: mergeGeometries([...wall, ...snow]), panes: mergeGeometries(panes) };
 }
-const strip = (g) => { if (g.index) g = g.toNonIndexed(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k); return g; };
 
 const norm = (t, n, k, out, m) => { // нормаль вершини сітки за сусідами вздовж і впоперек
   const { X, Y, Z, nu } = t, a = n - (k ? 1 : 0), b = n + (k < nu - 1 ? 1 : 0), e = t.off && (k <= t.k0 || k >= t.k1) ? t.step : 1, c = Math.max(k, n - e * nu), d = Math.min(X.length - nu + k, n + e * nu), ux = X[b] - X[a], uy = Y[b] - Y[a], uz = Z[b] - Z[a], vx = X[d] - X[c], vy = Y[d] - Y[c], vz = Z[d] - Z[c]; let x = vy * uz - vz * uy, y = vz * ux - vx * uz, z = vx * uy - vy * ux; const l = (y < 0 ? -1 : 1) / (Math.hypot(x, y, z) || 1); out[m] = x * l; out[m + 1] = y * l || 1; out[m + 2] = z * l; };
 export class World {
   constructor(scene, trees, q) {
     this.scene = scene; this.q = q; this.job = null; this.near0 = null; this.trees = trees; this.chunks = new Map(); this.lamps = [];
-    this.snow = snowMaterial(T.snowDetail(q.tex), T.roadDetail(q.tex * 2, q.tex * 2));
+    this.snow = groundMaterial();
     const lam = (o) => new THREE.MeshLambertMaterial(o);
-    this.mWood = lam({ map: T.planks(), vertexColors: true }); this.mSnow = lam({ vertexColors: true }); this.mPlain = lam({ vertexColors: true });
-    const wt = T.windowTex(); this.mLit = new THREE.MeshBasicMaterial({ map: wt, color: new THREE.Color(1.25, 1.05, 0.8), fog: true }); this.mDark = new THREE.MeshStandardMaterial({ map: wt, color: 0x0b0f16, roughness: 0.15 });
+    this.mPlain = propMaterial();
     this.houses = [1, 2, 3, 4, 5].map(house);
     // Паркан
-    const f = []; for (let i = 0; i < 12; i++) { const hh = 1.15 + (i * 7 % 5) * 0.02; f.push(box(0.105, hh, 0.025, 0, hh / 2, -1.1 + i * 0.2, 0x7d6b55).rotateY(0)); } f.forEach((g) => g.rotateY(0));
+    const f = []; for (let i = 0; i < 12; i++) { const hh = 1.15 + (i * 7 % 5) * 0.02; f.push(box(0.105, hh, 0.025, 0, hh / 2, -1.1 + i * 0.2, 0x7d6b55)); }
     const pk = f.map((g) => g); pk.push(box(0.05, 0.08, 2.4, 0.04, 0.35, 0, 0x5d5040), box(0.05, 0.08, 2.4, 0.04, 0.92, 0, 0x5d5040), box(0.12, 1.4, 0.12, 0.05, 0.6, -1.2, 0x4a4036));
-    const cap = []; for (let i = 0; i < 12; i++) cap.push(box(0.13, 0.05, 0.13, 0, 1.18 + (i * 7 % 5) * 0.02, -1.1 + i * 0.2, 0xe2eaf3)); cap.push(box(0.16, 0.12, 0.17, 0.05, 1.35, -1.2, 0xe2eaf3));
-    this.fence = mergeGeometries([...pk, ...cap].map(strip));
+    const cap = []; for (let i = 0; i < 12; i++) cap.push(box(0.10, 0.075, 0.14, 0, 1.185 + (i * 7 % 5) * 0.02, -1.1 + i * 0.2, SNOW)); cap.push(box(0.19, 0.14, 0.19, 0.05, 1.36, -1.2, SNOW));
+    this.fence = mergeGeometries([...pk, ...cap]);
     // Стовп, ліхтар, віха
-    const cyl = (a, b, h, y, c, s = 8) => tint(new THREE.CylinderGeometry(a, b, h, s).toNonIndexed().translate(0, y, 0), c);
-    this.pole = mergeGeometries([cyl(0.09, 0.14, 8.6, 3.9, 0x4a4038), box(1.7, 0.1, 0.1, 0, 7.6, 0, 0x4a4038), ...[-0.75, 0, 0.75].map((x) => cyl(0.035, 0.045, 0.14, 7.72, 0x9aa79a, 6).translate(x, 0, 0)), box(1.7, 0.05, 0.12, 0, 7.67, 0, 0xe2eaf3)].map(strip));
-    this.arm = mergeGeometries([box(1.7, 0.06, 0.06, -0.85, 6.6, 0, 0x555a5e, -0.12), box(0.55, 0.1, 0.24, -1.75, 6.72, 0, 0x777c80)].map(strip));
+    const cyl = (a, b, h, y, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(0, y, 0), c);
+    this.pole = mergeGeometries([cyl(0.09, 0.14, 8.6, 3.9, 0x4a4038), box(1.7, 0.1, 0.1, 0, 7.6, 0, 0x4a4038), ...[-0.75, 0, 0.75].map((x) => cyl(0.035, 0.045, 0.14, 7.72, 0x9aa79a, 6).translate(x, 0, 0)), box(1.7, 0.05, 0.12, 0, 7.67, 0, SNOW)]);
+    this.arm = mergeGeometries([box(1.7, 0.06, 0.06, -0.85, 6.6, 0, 0x555a5e, -0.12), box(0.55, 0.1, 0.24, -1.75, 6.72, 0, 0x777c80)]);
     this.lampHead = box(0.4, 0.03, 0.17, -1.75, 6.655, 0); this.mLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 1.9) });
-    this.post = mergeGeometries([box(0.12, 1.25, 0.09, 0, 0.45, 0, 0xd6dade), box(0.125, 0.24, 0.095, 0, 0.83, 0, 0x101214), box(0.14, 0.07, 0.11, 0, 1.11, 0, 0xeaf0f6)].map(strip));
+    this.post = mergeGeometries([box(0.12, 1.25, 0.09, 0, 0.45, 0, 0xd6dade), box(0.125, 0.24, 0.095, 0, 0.83, 0, 0x101214), box(0.14, 0.07, 0.11, 0, 1.11, 0, SNOW)]);
     this.reflector = box(0.07, 0.15, 0.11, 0, 0.83, 0); this.mRefl = retro(new THREE.MeshLambertMaterial({ color: 0xffb27a }), 0.55); this.mReflW = retro(new THREE.MeshLambertMaterial({ color: 0xffffff }), 0.55);
     this.signPole = cyl(0.035, 0.035, 3, 1.2, 0x8a8f94, 6); this.mSign = {};
     for (const k of ['left', 'right', 'slip']) this.mSign[k] = this.signMat(T.signTex(k));
@@ -222,15 +153,17 @@ export class World {
   // Стрічка дороги: ряди поперек осі. Де землею володіє інша дорога, ця сітка пірнає під неї
   *ribbon(c, fine) {
     const p = c.p, m = c.m, dry = p.dry[m] > 0.5, ext = p.tun[m] ? p.hw[m] + 1.35 : p.ext[m]; let U = fine ? (dry ? UH : UR) : UF; if (p.yard || p.slip) U = U.filter((u) => Math.abs(u) < ext * 0.97); else if (p.tun[m]) U = U.filter((u) => Math.abs(u) < ext - 0.1); if (ext < 46) U = [-ext, ...U.filter((u) => Math.abs(u) < ext - 0.15), ext];
-    const dens = fine ? (dry ? 1.2 : p.bare[m] > 0.8 ? this.q.rows * 0.6 : this.q.rows * 0.85) : 0.26, rows = Math.max(3, Math.round(p.cl * dens) + 1), st = p.cl / (rows - 1), nu = U.length, R = rows + 2, X = new Float32Array(R * nu), Y = new Float32Array(R * nu), H = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), o = {}, q = {};
+    const s00 = Math.floor(c.s0 / 40) * 40, dens = fine ? (dry ? 1.2 : p.bare[m] > 0.8 ? this.q.rows * 0.6 : this.q.rows * 0.85) : 0.26, rows = Math.max(3, Math.round(p.cl * dens) + 1), st = p.cl / (rows - 1), nu = U.length, R = rows + 2, X = new Float32Array(R * nu), Y = new Float32Array(R * nu), H = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), o = {}, q = {};
     for (let j = 0; j < R; j++) { if (j % 3 === 2) yield; const s = c.s0 + (j - 1) * st, sc = p.closed ? s : clamp(s, 0, p.len); at(p, sc, 0, q); if (sc !== s) { q.x -= q.nz * (s - sc); q.z += q.nx * (s - sc); } const i = q.i, K = p.K[i], w = p.hw[i], lim = 0.88 / (Math.abs(K) + 1e-4), nx = q.nx, nz = q.nz, x0 = q.x, z0 = q.z, scale = w < 3.1 ? 3.35 / w : p.round ? 3.35 / w : 1, wide = w > 5.5 ? w - 3.35 : 0, lt = p.light[i], pool = lt > 1.5 ? 1.15 : lt > 0 ? lt * (0.2 + 0.8 * Math.exp(-(((s / p.cl - c.i - 0.5) * p.cl / 13) ** 2))) : 0;
       for (let k = 0; k < nu; k++) { const u = K > 0 ? Math.min(U[k], lim) : Math.max(U[k], -lim), x = x0 + nx * u, z = z0 + nz * u, n = j * nu + k; surface(x, z, o); let h = o.h + (o.cut ?? 0); const f = foreign(x, z, p, sc); if (f) h -= f * (0.9 + Math.min(3, Math.abs(u) * 0.05)); if (ext < 46 && !p.tun[i] && (k === 0 || k === nu - 1)) h -= 0.35;
-        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - (o.cut ?? 0); if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s; P[v + 2] = wide; P[v + 3] = 9; M[v] = pool ? pool * (lt > 1.5 ? 1 : Math.exp(-((Math.max(0, Math.abs(u) - w * 0.6) / 7) ** 2))) : 0; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = o.s; } } }
+        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - (o.cut ?? 0); if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s - s00; P[v + 2] = wide; P[v + 3] = 9; M[v] = pool ? pool * (lt > 1.5 ? 1 : Math.exp(-((Math.max(0, Math.abs(u) - w * 0.6) / 7) ** 2))) : 0; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = o.s; } } }
     yield; this.mesh(c, { X, Y, Z, H, rows, nu, st, k0: 0, k1: nu - 1, step: 1, fine, dug: fine && !dry }, S, P, M);
   }
   mesh(c, t, S, P, M) { // нормалі й буфери, однакові для головної дороги і стрічок
     const { X, Y, Z, rows, nu } = t, pos = new Float32Array(rows * nu * 3), nor = new Float32Array(rows * nu * 3); for (let j = 0; j < rows; j++) for (let k = 0; k < nu; k++) { const n = (j + 1) * nu + k, m = (j * nu + k) * 3; pos[m] = X[n] - c.cx; pos[m + 1] = Y[n]; pos[m + 2] = Z[n] - c.cz; norm(t, n, k, nor, m); }
-    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); geo.setIndex(this.index(rows, nu, false, t.k0, t.k1, t.step));
+    // Довжина по поверхні впоперек: на схилах і валах візерунок не тягнеться
+    const H = t.H, L = new Float32Array(rows * nu), mid = nu >> 1; for (let j = 0; j < rows; j++) for (const d of [1, -1]) for (let k = mid + d, l = 0; k >= 0 && k < nu; k += d) { const n = (j + 1) * nu + k, a = n - d; l += Math.hypot(X[n] - X[a], H[n] - H[a], Z[n] - Z[a]); L[j * nu + k] = l * d; }
+    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4], ['aL', L, 1]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); geo.setIndex(this.index(rows, nu, false, t.k0, t.k1, t.step));
     const m = new THREE.Mesh(geo, this.snow); m.position.set(c.cx, 0, c.cz); m.receiveShadow = true; c.group.add(m); c.own.push(geo); c.ter = { ...t, geo }; c.mesh = m;
   }
   *terrain(c, z0) {
@@ -312,11 +245,11 @@ export class World {
     if (v < 0.35) return;
     // Паркани й дачі
     const panels = []; for (const s of [-1, 1]) for (let z = z0 + 1.2; z < z0 + LEN; z += 2.4) { if (village(z) < 0.5 || hash2(Math.floor(z / 13), s + 5) < 0.22) continue; const u = s * 9.6, x = toWorldX(u, z); if (taken(x, z, null, z, 1.3) || taken(toWorldX(u, z + 1.2), z + 1.2, null, z, 1.1)) continue; const z2 = z + 1.2, x2 = toWorldX(u, z2), z1 = z - 1.2, x1 = toWorldX(u, z1), h1 = height(x1, z1), h2 = height(x2, z2); const d = new THREE.Vector3(x2 - x1, h2 - h1, z2 - z1), l = d.length(); panels.push(new THREE.Matrix4().compose(new THREE.Vector3(x, (h1 + h2) / 2 - 0.1, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.asin(d.y / l), Math.atan2(d.x, d.z), (r() - 0.5) * 0.12, 'YXZ')), new THREE.Vector3(s, 1, l / 2.4))); for (const q of [-0.8, 0, 0.8]) c.obs.push([x + d.x * q / 2.4, z + d.z * q / 2.4, 0.42]); }
-    this.inst(c, this.fence, this.mFence ??= new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), panels);
+    this.inst(c, this.fence, this.mPlain, panels);
     for (const s of [-1, 1]) for (const oz of [10, 30]) {
       if (r() < 0.12 || village(z0 + oz) < 0.6) continue;
       const h = this.houses[Math.floor(r() * 5)], z = z0 + oz + (r() - 0.5) * 4, u = s * (17 + r() * 5), x = toWorldX(u, z); if (taken(x, z, null, z, h.d / 2 + 1.6)) continue; const ry = yaw(z) + [0, Math.PI / 2, Math.PI, -Math.PI / 2][Math.floor(r() * 4)] + (r() - 0.5) * 0.2, y = height(x, z) - 0.05;
-      mesh(h.wall, this.mWood, x, y, z, ry); mesh(h.snow, this.mSnow, x, y, z, ry); if (h.lit) mesh(h.lit, this.mLit, x, y, z, ry, false); if (h.dark) mesh(h.dark, this.mDark, x, y, z, ry, false);
+      mesh(h.wall, this.mPlain, x, y, z, ry); mesh(h.panes, this.town.win, x, y, z, ry, false);
       for (let q = -1; q <= 1; q += 0.25) for (const [px, pzz] of [[q * h.w / 2, h.d / 2], [q * h.w / 2, -h.d / 2], [h.w / 2, q * h.d / 2], [-h.w / 2, q * h.d / 2]]) c.obs.push([x + Math.cos(ry) * px + Math.sin(ry) * pzz, z - Math.sin(ry) * px + Math.cos(ry) * pzz, 0.6]);
     }
   }

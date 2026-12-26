@@ -8,7 +8,7 @@ vec2 skew(vec3 p){ return vec2(p.z + p.x * 0.7, p.y + p.x * 0.45); } // одна
 // x: сніг зверху, y: сольовий наліт і бризки. Бруд лежить так, як його кидають колеса: пороги, арки, шлейф за колесом, низ дверей і корма. Капот, дах і скло чисті
 float snowH = 0.0;
 vec2 grime(vec3 p, vec3 n, float s, float d){
-  vec2 a = skew(p), r = vec2(a.x * 0.8 - a.y * 0.6, a.x * 0.6 + a.y * 0.8); vec4 mid = texture2D(tSoil, r * 0.83 + 0.37), fine = texture2D(tSoil, r * 3.7 + (mid.rg - 0.5) * 0.2), dust = texture2D(tSoil, r.yx * 11.0);
+  vec2 a = n.y > 0.62 ? p.zx : skew(p), r = vec2(a.x * 0.8 - a.y * 0.6, a.x * 0.6 + a.y * 0.8); vec4 mid = texture2D(tSoil, r * 0.83 + 0.37), fine = texture2D(tSoil, r * 3.7 + (mid.rg - 0.5) * 0.2), dust = texture2D(tSoil, r.yx * 7.3 + mid.gb * 0.3);
   // Сніг: спершу ледь помітна пудра по горизонтальних поверхнях, далі суцільна шапка з рівним краєм, без латок
   float up = smoothstep(0.45, 0.93, n.y), powder = up * smoothstep(0.02, 0.4, s) * 0.34 * smoothstep(0.30, 0.95, dust.a * 0.5 + fine.r * 0.3 + mid.g * 0.35), cap = up * smoothstep(0.34, 0.62, s), edge = cap + (mid.b - 0.5) * 0.30 + (fine.a - 0.5) * 0.12;
   snowH = smoothstep(0.42, 0.95, edge) * step(0.01, cap); float snow = max(powder, smoothstep(0.42, 0.62, edge) * step(0.01, cap));

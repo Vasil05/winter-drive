@@ -2,7 +2,7 @@
 // задня вісь котиться слідом, кузов кренить і клює. Тримає дистанцію, пропускає на кільці й перехрестях, обганяє другою смугою,
 // об'їжджає тих, хто став. Від удару її розвертає (crash.js), потім вона сама повертається у свою смугу.
 import * as THREE from 'three';
-import { surface, press, city, widen, busStop, signal } from './road.js';
+import { surface, press, city, widen, signal } from './road.js';
 import { gather, ARMS, byName, RALLY, ringC, at, walls } from './net.js';
 import { Route, lanePt, locate, mod } from './route.js';
 import { clamp, lerp } from './noise.js';
@@ -22,8 +22,8 @@ export class Traffic {
   }
   want(l) { if (!l) return 3; if (l.road === RALLY.p) return 3; const z = l.s, wide = l.road ? l.road.hw[Math.min(l.road.n - 1, Math.round(l.s / l.road.ds))] > 5 : widen(z + 60) > 2; return Math.round((l.road ? (wide ? 11 : 4) : 4 + 11 * Math.max(city(z), city(z + 120), city(z - 80)) + (wide ? 4 : 0)) * this.amount); }
   make(road, s, dir, v) {
-    const kind = road === RALLY.p ? [1, 3, 2][Math.floor(Math.random() * 3)] : pick(), F = FLEET[kind], lane = F.bus || Math.random() < 0.62 ? 1 : 0, route = new Route(road, s, dir, { bus: F.bus, turnP: 0.22 }), a = route.P[0], [x, z] = lanePt(a, lane), yaw = Math.atan2(-a.lz, a.lx);
-    const c = { kind, route, lane, lf: lane, o: 0, color: PAINTS[Math.floor(Math.random() * PAINTS.length)], snow: 0.15 + Math.random() * 0.5, dirt: road === RALLY.p ? 1 : 0.35 + Math.random() * 0.6, tempo: (0.88 + Math.random() * 0.2) * (lane ? 1 : 1.12), v: Math.min(v ?? 99, route.limit(1)), p: [x, 0, z], yaw, st: 0, vx: 0, vz: 0, w: 0, horn: 0, flash: 0, still: 0, mad: 0, brake: 0, bp: 0, br: 0, wait0: 0, lit: true, cool: 0 };
+    const kind = road === RALLY.p ? [1, 3, 2][Math.floor(Math.random() * 3)] : pick(), lane = Math.random() < 0.62 ? 1 : 0, route = new Route(road, s, dir, { turnP: 0.22 }), a = route.P[0], [x, z] = lanePt(a, lane), yaw = Math.atan2(-a.lz, a.lx);
+    const c = { kind, plate: Math.floor(Math.random() * 32), route, lane, lf: lane, o: 0, color: PAINTS[Math.floor(Math.random() * PAINTS.length)], snow: 0.15 + Math.random() * 0.5, dirt: road === RALLY.p ? 1 : 0.35 + Math.random() * 0.6, tempo: (0.88 + Math.random() * 0.2) * (lane ? 1 : 1.12), v: Math.min(v ?? 99, route.limit(1)), p: [x, 0, z], yaw, st: 0, vx: 0, vz: 0, w: 0, horn: 0, flash: 0, still: 0, mad: 0, brake: 0, bp: 0, br: 0, wait0: 0, lit: true, cool: 0 };
     route.advance(x, z); this.place(c, 0); return c;
   }
   clear(x, z, r) { this.cars = this.cars.filter((c) => Math.hypot(c.p[0] - x, c.p[2] - z) > r); }
@@ -63,9 +63,8 @@ export class Traffic {
     if (c.pass) { off = c.po; v0 = Math.min(v0, 6.5); const q = c.pass.p, k = (c.p[0] - q[0]) * Math.sin(c.yaw) + (c.p[2] - q[2]) * Math.cos(c.yaw); if (k > L + 3.5 || Math.hypot(c.p[0] - q[0], c.p[2] - q[2]) > 40) c.pass = null; else if (Math.abs(c.o - off) > 1.4) v0 = Math.min(v0, 2.4); }
     // Гравець пре назустріч: гальмувати, сигналити й тулитися до узбіччя; квапиться ззаду: дати дорогу
     const px = veh.p[0] - c.p[0], pz = veh.p[2] - c.p[2], front = px * Math.sin(c.yaw) + pz * Math.cos(c.yaw), pv = veh.v[0] * Math.sin(c.yaw) + veh.v[2] * Math.cos(c.yaw), lat = px * Math.cos(c.yaw) - pz * Math.sin(c.yaw); if (who === veh && pv < -2 && front > 0 && front < 85) { c.horn = 0.5; off = -1.25; v0 = Math.min(v0, front < 40 ? 0 : 5); } else if (front < 0 && front > -22 && pv > c.v + 2 && Math.abs(lat) < 2 && here.w < 2 && !here.road?.one) off = -0.7;
-    if (F.bus && !here.road && here.dir > 0) { const st = busStop(here.s - 1); if (st && st !== c.done) { const q = st - here.s; if (q < 60) { v0 = Math.min(v0, Math.sqrt(Math.max(0, 2.4 * (q - 0.4)))); off = -0.9; } if (q < 1.2 && c.v < 0.4) { v0 = 0; c.stand = (c.stand ?? 7) - dt; if (c.stand < 0) { c.done = st; c.stand = 7; } } } } // автобус висаджує людей
     c.o += clamp(off - c.o, -1.5 * dt, 1.5 * dt) * clamp(c.v / 3, 0, 1);
-    let acc = clamp(follow(c.v, v0, gap, c.v - gv), here.v > 25 ? -6.5 : -5, 1.9); if (v0 <= 0.01) acc = -5; if (F.bus) acc = Math.min(acc, 1.1); c.a = lerp(c.a ?? 0, acc, 1 - Math.exp(-dt * 7)); const v1 = c.v; c.v = Math.max(0, c.v + c.a * dt); if (c.v < 0.12 && acc < 0.1) { c.v = 0; c.a = Math.max(0, c.a); }
+    let acc = clamp(follow(c.v, v0, gap, c.v - gv), here.v > 25 ? -6.5 : -5, 1.9); if (v0 <= 0.01) acc = -5; c.a = lerp(c.a ?? 0, acc, 1 - Math.exp(-dt * 7)); const v1 = c.v; c.v = Math.max(0, c.v + c.a * dt); if (c.v < 0.12 && acc < 0.1) { c.v = 0; c.a = Math.max(0, c.a); }
     c.brake = lerp(c.brake, acc < -0.55 || c.v < 0.3 ? 1 : 0, 1 - Math.exp(-dt * 12)); c.horn = Math.max(0, c.horn - dt);
     this.drive(c, dt, (c.v - v1) / (dt || 1));
   }
@@ -82,7 +81,7 @@ export class Traffic {
   limit(veh) { if (!veh.route) return 99; const c = { kind: 0, route: veh.route, o: 0, lf: 1, p: veh.p, yaw: veh.yaw, v: veh.speed }; const a = this.leader(c, null); let g = a.gap, v = Math.max(0, a.v), d = 0; const P = veh.route.P, ph = signal(this.t); for (let i = 1; i < Math.min(24, P.length); i++) { d += 3; const q = P[i], e = d - 3.5; if (e < 0) continue; if ((q.light && ph && e > veh.speed ** 2 / 9) || (q.yield !== undefined && e < 30 && (this.pw ?? 0) < 9 && this.ringBusy(RING_IN(q.yield), c)) || (q.stop && e < 30 && (this.pw ?? 0) < 9 && this.crossBusy(q.stop, c))) { if (e < g) { g = e + 4; v = 0; } break; } } this.pw = v === 0 && g < 9 && veh.speed < 0.5 ? (this.pw ?? 0) + 1 / 120 : Math.max(0, (this.pw ?? 0) - 1 / 240); return g > 200 ? 99 : Math.sqrt(v ** 2 + 3 * Math.max(0, g - 5)); }
   slide(c, dt, veh) { // після удару: ковзає, крутиться, а як оговтається, рушає далі
     const sp = glide(c, dt); this.fence(c); c.brake = 1; c.horn = Math.max(0, c.horn - dt);
-    c.still = sp < 0.3 && Math.abs(c.w) < 0.1 ? c.still + dt : 0; if (c.still > 1.2 + c.hard * 3 && Math.hypot(veh.p[0] - c.p[0], veh.p[2] - c.p[2]) > 5.5) { const l = locate(c.p[0], c.p[2], c.yaw); if (!l || l.e > 3.5) return; c.free = false; c.v = 0; c.still = 0; c.st = 0; c.pass = null; c.route = new Route(l.road, l.s, l.dir, { bus: FLEET[c.kind].bus, turnP: 0.22 }); c.route.advance(c.p[0], c.p[2]); c.o = 0; }
+    c.still = sp < 0.3 && Math.abs(c.w) < 0.1 ? c.still + dt : 0; if (c.still > 1.2 + c.hard * 3 && Math.hypot(veh.p[0] - c.p[0], veh.p[2] - c.p[2]) > 5.5) { const l = locate(c.p[0], c.p[2], c.yaw); if (!l || l.e > 3.5) return; c.free = false; c.v = 0; c.still = 0; c.st = 0; c.pass = null; c.route = new Route(l.road, l.s, l.dir, { turnP: 0.22 }); c.route.advance(c.p[0], c.p[2]); c.o = 0; }
   }
   fence(c) { const N = gather(c.p[0], c.p[2], false), q = N.n ? N.c[0] : null; if (!q?.p.rail) return; walls(q.p, q.s, WL); const h = 1, lim = (u, n) => { if (n <= 0) return; const A = at(q.p, q.s, u); c.p[0] = A.x; c.p[2] = A.z; const vn = c.vx * A.nx + c.vz * A.nz; c.vx -= vn * 1.25 * A.nx; c.vz -= vn * 1.25 * A.nz; }; if (WL[0] !== null) lim(WL[0] + h, WL[0] + h - q.u); if (WL[1] !== null) lim(WL[1] - h, q.u - WL[1] + h); }
   place(c, dt, close = true) {
@@ -128,7 +127,7 @@ export class Traffic {
   beams() { return (this.flare ?? []).sort((a, b) => a[4] - b[4]).slice(0, 4); }
   draw(fleet, glows, cam, t) { this.flare = [];
     for (const c of this.cars) {
-      const hz = c.free && c.still > 0.4 && t % 0.9 < 0.45, F = FLEET[c.kind]; c.brakeL = 0.5 + 3 * c.brake; fleet.add({ roll: c.roll, st: c.st, kind: c.kind, p: c.p, yaw: c.yaw, pit: (c.pit ?? 0) + (c.sp ?? 0) + (c.bp ?? 0), rol: (c.rol ?? 0) + (c.sr ?? 0) + (c.br ?? 0), color: c.color, snow: c.snow, dirt: c.dirt, brake: c.brakeL, lit: true });
+      const hz = c.free && c.still > 0.4 && t % 0.9 < 0.45, F = FLEET[c.kind]; c.brakeL = 0.5 + 3 * c.brake; fleet.add({ plate: c.plate, roll: c.roll, st: c.st, kind: c.kind, p: c.p, yaw: c.yaw, pit: (c.pit ?? 0) + (c.sp ?? 0) + (c.bp ?? 0), rol: (c.rol ?? 0) + (c.sr ?? 0) + (c.br ?? 0), color: c.color, snow: c.snow, dirt: c.dirt, brake: c.brakeL, lit: true });
       const s = Math.sin(c.yaw), k = Math.cos(c.yaw), dx = cam.x - c.p[0], dz = cam.z - c.p[2], d = Math.hypot(dx, dz) + 1e-3, f = (dx * s + dz * k) / d, fl = c.flash > 0 && (c.flash * 3.2) % 1 > 0.45 ? 2.4 : 1, front = f > 0, [lx, ly, lz] = front ? F.lamp : F.rear, pit = c.pit ?? 0;
       for (const q of [lx, -lx]) { const x = c.p[0] + q * k + lz * s, y = c.p[1] + ly - lz * Math.sin(pit), z = c.p[2] - q * s + lz * k;
         if (front) { const I = fl * Math.pow(f, 5); if (I > 0.08) this.flare.push([x, y, z, Math.min(1.2, I), d]); glows.add(x, y, z, 0.4 + 4.6 * I, 0.25 + 2.9 * I, 0.11 + 1.3 * I, 0.5 + 1.5 * I * Math.min(1, d / 25)); if (hz) glows.add(x, y, z, 5, 1.8, 0.1, 0.8); }

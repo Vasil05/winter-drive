@@ -118,6 +118,13 @@ function unseat(model, z0, z1) {
   return out;
 }
 const center = (g) => { g.computeBoundingBox(); return g.boundingBox.getCenter(V3()); };
+// Вісь керма рахуємо з самого обода: це точки, найдальші від осі серед усіх частин керма. Центр беремо посередині обода з 24 боків, нахил за його площиною, далі уточнюємо
+function rimAxis(l) {
+  const P = l.flatMap((g) => { const p = g.attributes.position; return Array.from({ length: p.count }, (_, i) => V3().fromBufferAttribute(p, i)); }), flat = (L) => thinAxis(new THREE.BufferGeometry().setFromPoints(L)), q = V3(), c = new THREE.Box3().setFromPoints(P).getCenter(V3()); let ax = flat(P);
+  for (let n = 0; n < 5; n++) { const u = V3(1, 0, 0), v = V3().crossVectors(ax, u), o = V3(); for (let k = 0; k < 24; k++) { const d = u.clone().multiplyScalar(Math.cos(k * Math.PI / 24)).addScaledVector(v, Math.sin(k * Math.PI / 24)); let lo = 9, hi = -9; for (const p of P) { const x = q.copy(p).sub(c).dot(d); lo = Math.min(lo, x); hi = Math.max(hi, x); } o.addScaledVector(d, (lo + hi) / 24); }
+    c.add(o); const r = P.map((p) => q.copy(p).sub(c).addScaledVector(ax, -q.dot(ax)).length()), R = r.reduce((a, b) => Math.max(a, b), 0); ax = flat(P.filter((_, i) => r[i] > R * 0.86)); }
+  return [c, ax];
+}
 
 const GRAIN = [0, 1, 2].map(() => ({ value: null }));
 export async function loadCabin(size = 512) { await Promise.all(GRAIN.map(async (g, i) => { g.value = await loadImage(`textures/cabin-${i}.webp`, { size }); })); }
@@ -162,8 +169,8 @@ export class Car {
     this.hubs = tyre.map(center); this.r = (tyre[0].boundingBox.max.y - tyre[0].boundingBox.min.y) / 2;
     wheel.forEach((w, i) => { add(this.wheels[i].spin, w.spin, this.hubs[i]); add(this.wheels[i], w.fix, this.hubs[i]); });
     // Кермо обертається навколо власної осі
-    const pivot = (set, main, hub) => { const G = new THREE.Group(), spin = new THREE.Group(), g = main.clone(), c = hub ?? center(g), ax = thinAxis(main); G.position.copy(c); G.quaternion.setFromUnitVectors(V3(0, 0, 1), ax); const inv = G.quaternion.clone().invert(); for (const k in set) for (const q of set[k].l) { q.translate(-c.x, -c.y, -c.z); q.applyQuaternion(inv); } add(spin, set); G.add(spin); M.add(G); return spin; };
-    const st = Object.values(dyn.steer), rim = mergeGeometries((dyn.steer.bump_leather ?? dyn.steer.bump_leather3 ?? st[0]).l.map((g) => (g.index ? g : g))); this.steerG = pivot(dyn.steer, rim);
+    const pivot = (set, main, hub, ax = thinAxis(main)) => { const G = new THREE.Group(), spin = new THREE.Group(), c = hub ?? center(main.clone()); G.position.copy(c); G.quaternion.setFromUnitVectors(V3(0, 0, 1), ax); const inv = G.quaternion.clone().invert(); for (const k in set) for (const q of set[k].l) { q.translate(-c.x, -c.y, -c.z); q.applyQuaternion(inv); } add(spin, set); G.add(spin); M.add(G); return spin; };
+    this.steerG = pivot(dyn.steer, null, ...rimAxis(Object.values(dyn.steer).flatMap((s) => s.l)));
     const dial = (set) => { const cap = Object.values(set).filter((s) => s.m.name !== 'gauge_needle').flatMap((s) => s.l), hub = mergeGeometries(cap.length ? cap : Object.values(set).flatMap((s) => s.l)); if (cap.length) return pivot(set, hub, center(hub));
       const P = hub.attributes.position, m = V3(), q = V3(), c = center(hub), e = c.clone(); for (let i = 0; i < P.count; i++) m.addScaledVector(q.fromBufferAttribute(P, i), 1 / P.count); const d = m.clone().sub(c).normalize(); let far = -1; for (let i = 0; i < P.count; i++) far = Math.max(far, q.fromBufferAttribute(P, i).sub(c).dot(d)); return pivot(set, hub, e.addScaledVector(d, far * 0.8)); }; // у стрілки без ковпачка вісь там, де густіше вершин
     this.nSpeed = dial(dyn.speed); this.nTach = dial(dyn.tach); this.vS = this.vT = 0;

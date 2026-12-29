@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { RoundedBox } from './shapes.js';
 const RIG = {
   // Тут прилади намальовані в самій моделі: додаємо лише живі стрілки, а в Porsche ще й кермо з дзеркалом
-  a8: { overlay: true, dials: [[0.366, 0.795], [0.51, 0.795]], face: 1.0, r: 0.05, needle: 0.04 },
+  a8: { overlay: true, dials: [[0.3525, 0.7815], [0.518, 0.78]], face: 0.838, tilt: 0, r: 0.05, needle: 0.042 }, // шкали в моделі прямовисні, на z = 0,838: стрілки мають бути ближче до водія
   p911: { overlay: true, wheel: [0.34, 0.785, 0.215, 0.36, 0.172], bars: 'x', dials: [[0.29, 0.9], [0.345, 0.9]], face: 0.4, r: 0.045, needle: 0.034, mirror: [0, 1.14, 0.195, 0.23, 0.055], shell: true },
 };
 export function fitCabin(key, model) {
@@ -19,7 +19,7 @@ export function fitCabin(key, model) {
   if (C.box) { const [x, y, z, w, h, d] = C.box; add('cockpit_binnacle', mat('dash_plastic2', 0x121110, { roughness: 0.85 }), RoundedBox(w, h, d, 0.03).translate(x, y, z)); }
   // Прилади: шкала з полотна, стрілка окремо
   const face = (n, [x, y], txt, a0, a1, k) => {
-    if (C.overlay) { const put = (q, z) => q.rotateY(Math.PI).rotateX(0.12).translate(x, y, z), l = C.needle; add('cockpit_' + n + '_min', mat('gauge_needle', 0xff5522), put(new THREE.BoxGeometry(0.003, l * 1.2, 0.0015).translate(0, l * 0.45, 0), C.face - 0.004)); add('cockpit_' + n + '_min_hub', mat('gauge_hub', 0x111111), put(new THREE.CircleGeometry(0.007, 12), C.face - 0.006)); return; }
+    if (C.overlay) { const put = (q, z) => q.rotateY(Math.PI).rotateX(C.tilt ?? 0.12).translate(x, y, z), l = C.needle; add('cockpit_' + n + '_min', mat('gauge_needle', 0xff5522), put(new THREE.BoxGeometry(0.0023, l * 1.2, 0.0015).translate(0, l * 0.45, 0), C.face - 0.004)); add('cockpit_' + n + '_min_hub', mat('gauge_hub', 0x111111), put(new THREE.CircleGeometry(0.007, 12), C.face - 0.006)); return; }
     const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#060606'; g.fillRect(0, 0, 256, 256); g.strokeStyle = g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '600 30px Arial';
     const tick = (a, r0, w) => { const s = Math.sin(a), q = -Math.cos(a); g.lineWidth = w; g.beginPath(); g.moveTo(128 + s * 120, 128 + q * 120); g.lineTo(128 + s * r0, 128 + q * r0); g.stroke(); return [128 + s * 78, 128 + q * 78]; }, N = txt.length - 1;
     txt.forEach((t, i) => { const p = tick((a0 + (a1 - a0) * i / N) * Math.PI / 180, 102, 6); g.fillText(t, ...p); if (i < N) tick((a0 + (a1 - a0) * (i + 0.5) / N) * Math.PI / 180, 110, 3); }); g.font = '500 20px Arial'; g.fillText(k, 128, 178);

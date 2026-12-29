@@ -99,7 +99,7 @@ async function boot() {
   const louder = (d) => { radio.volume(clamp(Math.round(radio.vol * 20 + d) / 20, 0, 1)); store.set('vol', radio.vol); toast(`Музика: ${Math.round(radio.vol * 100)} %`); };
   // Двигун: після завантаження заглушений. Заводить кнопка або газ; часом хапає не одразу, але двічі поспіль такого не буває
   const pops = new Pops(), engLamp = () => { const on = veh.run || veh.crank > 0; if (S.engOn === on) return; S.engOn = on; for (const n of ['bEng', 'tEng']) $(n).setAttribute('aria-pressed', on); };
-  const ignite = (hard = !S.hardWas && Math.random() < 0.3) => { if (!veh.start(hard)) return; S.hardWas = hard; engLamp(); if (S.playing) sound?.starter(veh.crankAll, hard, S.cam === 0); };
+  const ignite = (hard = !S.hardWas && Math.random() < 0.3) => { if (!veh.start(hard, Math.random(), sound?.crankTime())) return; S.hardWas = hard; engLamp(); };
   veh.stop(); veh.rpmW = 0; engLamp();
   const hazLamp = () => $('bHaz').setAttribute('aria-pressed', car.hazard);
   const actions = {
@@ -135,7 +135,7 @@ async function boot() {
   document.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => { actions[b.dataset.act]?.(); b.blur(); }));
 
   const TOUR = 6; map.set(clamp(+store.get('map', 1) || 0, 0, 2));
-  function menu(open) { S.playing = !open; document.body.classList.toggle('playing', !open); if (open) { shut(); sound?.unstart(); } else { chaseInit = false; if (veh.crank > 0) { wake(); sound?.starter(veh.crank, veh.late, S.cam === 0); } } dress(); lift(); keys.clear(); lift1(); document.activeElement?.blur?.(); if (open) { S.route = S.tour ? TOUR : S.route === TOUR ? 0 : S.route; S.newRoute = false; syncDeck(); } }
+  function menu(open) { S.playing = !open; document.body.classList.toggle('playing', !open); if (open) { shut(); sound?.unstart(); } else { chaseInit = false; if (veh.crank > 0) wake(); } dress(); lift(); keys.clear(); lift1(); document.activeElement?.blur?.(); if (open) { S.route = S.tour ? TOUR : S.route === TOUR ? 0 : S.route; S.newRoute = false; syncDeck(); } }
   const LOUD = { car: +store.get('volCar', 1), env: +store.get('volEnv', 1) }; // гучність своєї машини й середовища
   const wake = () => { try { if (!sound) { sound = new Sound(); sound.car = carName; for (const k in LOUD) sound.volume(k, LOUD[k]); radio.wire(sound); } sound.resume(); } catch (e) { console.warn(e); sound = null; } };
   // --- радіо
@@ -229,7 +229,7 @@ async function boot() {
     S.horn = keys.has('KeyY'); const want = k('KeyA', 'ArrowLeft') - k('KeyD', 'ArrowRight') + (fly ? 0 : touch.steer);
     S.steer = hands(veh, S.steer, want, dt);
     const full = k('ShiftLeft', 'ShiftRight'), gas = k('KeyW', 'ArrowUp') || (fly ? 0 : touch.thr), br = k('KeyS', 'ArrowDown') || (fly ? 0 : touch.brk), tk = full ? 0 : tuck(veh, veh.held), top = gas ? (full ? 1 : foot(veh) * (1 - tk)) : 0; // W — газ «ногою», Shift — педаль у підлогу без жалю
-    const quick = 1 + 6 * veh.rally.on; S.thr += clamp(top - S.thr, -20 * dt, (full ? 3 : 1.6) * quick * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 1) : 0.3 * tk) - S.brk, -8 * dt, 2.6 * quick * dt); // на ходу педалі слухаються одразу
+    const quick = veh.crank > 0 ? 12 : 1 + 6 * veh.rally.on; S.thr += clamp(top - S.thr, -20 * dt, (full ? 3 : 1.6) * quick * dt); S.brk += clamp((br ? (veh.auto && veh.gear === 0 ? foot(veh) : 1) : 0.3 * tk) - S.brk, -8 * dt, 2.6 * quick * dt); // на ходу педалі слухаються одразу, а поки крутить стартер, лічиться й найкоротший натиск
     // Задній хід у автоматі теж плавний
     return { throttle: S.thr, brake: S.brk, handbrake: k('Space') || touch.hand, steer: S.steer, raw: want };
   }
@@ -290,7 +290,7 @@ async function boot() {
     if (![...veh.p, ...veh.v].every(Number.isFinite)) { clearTraces(); veh.reset(START_Z); }
     { const p = pops.update(dt, veh); if (p.flame) { spray.flame(veh, p.flame); S.fire = 1; } if (p.puff) spray.puff(veh, p.puff); car.fire = S.fire = Math.max(0, (S.fire ?? 0) - dt * 9); engLamp(); }
     if (S.playing && !S.tour && !veh.run) { // мотор мовчить: газ заводить його сам, а кнопку час від часу нагадуємо
-      const gas = veh.gasWish > 0.1; if (gas && !S.gasWas) ignite(); S.gasWas = gas; if (veh.crank <= 0 && (S.off = (S.off ?? 1.2) - dt) < 0) { S.off = 9; toast(coarse ? 'Торкнись значка двигуна, щоб завести мотор' : 'Клавіша 7 заводить двигун'); }
+      const gas = veh.gasWish > 0.1; if (gas && !S.gasWas) ignite(); S.gasWas = gas; if (veh.dabs) S.dabbed = true; else if (veh.late && veh.crank > 0 && !S.dabbed && veh.crankAll - veh.crank > 0.9 && S.dabFor !== veh.crankAll) { S.dabFor = veh.crankAll; toast('Важко заводиться: підгазовуй, тисни газ короткими натисками'); } if (veh.crank <= 0 && (S.off = (S.off ?? 1.2) - dt) < 0) { S.off = 9; toast(coarse ? 'Торкнись значка двигуна, щоб завести мотор' : 'Клавіша 7 заводить двигун'); }
     } else S.off = 0.8;
     // Засіли в заметі: підказуємо й показуємо, наскільки вже розгойдали
     if (S.playing && !S.tour) {

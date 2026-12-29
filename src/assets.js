@@ -1,11 +1,11 @@
 // Складає tools/list-assets.mjs, руками не правити: [байти, відбиток]
 export const ASSETS = {
-  'cars/audi-a8-d2.glb': [2246276, 'd7e6bfa0'],
+  'cars/audi-a8-d2.glb': [2247940, '5bbed41a'],
   'cars/audi-a8-d2.lite.glb': [894728, '4238f7d7'],
   'cars/audi-quattro-s1.glb': [5883172, 'c1a25d71'],
   'cars/audi-rs2.glb': [4226428, '6e64e6e4'],
   'cars/audi-rs2.lite.glb': [821276, 'a008cb80'],
-  'cars/audi-s4-b5.glb': [4301516, '1b0c0ca9'],
+  'cars/audi-s4-b5.glb': [4352108, '6da2ba57'],
   'cars/audi-s4-b5.lite.glb': [808580, 'ddb622f6'],
   'cars/bmw-m5-e28.glb': [4750888, 'b7d2080b'],
   'cars/bmw-m5-e28.lite.glb': [937456, 'a57c2042'],

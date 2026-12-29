@@ -61,6 +61,11 @@ export class Sound {
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
+  // Реле поворотів: сухе клацання, на вимиканні трохи нижче й тихіше
+  relay(on, inside) {
+    const C = this.c; this.tick ??= [2100, 1500].map((f) => { const n = Math.round(C.sampleRate * 0.03), b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / C.sampleRate; d[i] = (0.6 * Math.sin(6.2832 * f * t) + 0.35 * Math.sin(6.2832 * f * 2.7 * t) + 0.5 * (Math.random() * 2 - 1) * Math.exp(-t * 900)) * Math.exp(-t * 260); } return b; });
+    const s = C.createBufferSource(); s.buffer = this.tick[on ? 0 : 1]; s.connect(this.G((inside ? 0.5 : 0.28) * (on ? 1 : 0.8), this.mix)); s.start();
+  }
   // Гучність 0…1,5 з меню; demo дає одразу почути її, бо гра тим часом стоїть
   volume(k, v) { this.vol[k] = clamp(v, 0, 1.5); }
   level(k) { const v = this.vol[k]; return v < 1 ? v ** 1.6 : v; }
@@ -108,6 +113,7 @@ export class Sound {
     const g = o.wind ?? 1, q = 0.5 + 0.5 * Math.sin(t * 0.41) * Math.sin(t * 0.17 + 1);
     S(this.wind?.g, Math.min(0.85, sp * sp * 0.00075) * (inside ? 0.6 : 1), 0.15); S(this.wind?.r, 0.9 + sp * 0.022, 0.2); S(this.gust?.g, (0.05 + 0.1 * g * q) * g * (inside ? 0.5 : 1), 0.4); S(this.gust?.r, 0.6 + 0.3 * q, 0.5);
     S(this.wipeG.gain, on ? 0.03 * Math.pow(Math.abs(Math.sin(wph * 6.283)), 1.5) : 0, 0.02); if (on && ((this.wp ?? 0) < 0.5) !== (wph < 0.5)) this.hit('shift', 0.09, 0.62, this.out); this.wp = wph;
+    if (o.playing && !!o.flash !== !!this.flash) { this.flash = o.flash; this.relay(o.flash, inside); }
     S(this.hornL?.g, o.horn ? 0.95 : 0, 0.012);
     if (v.hit > 1 && this.wasHit < 0.6) { const h = clamp(v.hit / 9, 0.15, 1); this.hit('hit-' + (1 + Math.floor(Math.random() * 4)), h * 1.4, 0.85 + Math.random() * 0.25, this.out); this.hit('thump', h * 1.5, 0.8, this.out); } this.wasHit = v.hit;
     if (v.plow > 1.1 && !this.bank) { this.bank = true; this.hit('thump', clamp(v.plow * 0.45, 0.3, 1.3), 0.6, this.out); } else if (v.plow < 0.3) this.bank = false;

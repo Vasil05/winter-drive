@@ -2,6 +2,19 @@ import * as THREE from 'three';
 import { rng } from './noise.js';
 import { loadCut, loadImage } from './layers.js';
 
+// Гілки не затуляють камеру: тануть біля самого ока і в конусі між камерою та машиною. uEye — камера, uAim — машина (або точка просто перед камерою, коли вид із салону)
+export const CLEAR = { uEye: { value: new THREE.Vector3() }, uAim: { value: new THREE.Vector3(0, 0, 0.01) } };
+const CLEAR_GLSL = `uniform vec3 uEye, uAim; varying vec3 vFw;
+  float unhide(){ vec3 a = uAim - uEye, p = vFw - uEye; float L = dot(a, a), t = clamp(dot(p, a) / L, 0.0, 1.0), R = L < 1.0 ? 1.0 : mix(1.0, 2.5, t); return max(smoothstep(R * 0.7, R * 1.2, length(p - a * t)), L < 1.0 ? 0.0 : smoothstep(0.8, 0.97, t)); }`;
+function clearing(s) {
+  Object.assign(s.uniforms, CLEAR); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + CLEAR_GLSL);
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vFw;').replace('#include <project_vertex>', `#include <project_vertex>
+    { vec4 q = vec4(transformed, 1.0);
+    #ifdef USE_INSTANCING
+    q = instanceMatrix * q;
+    #endif
+    vFw = (modelMatrix * q).xyz; }`);
+}
 class Geo {
   constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.i = []; }
   v(p, n, u, v, c) { this.p.push(...p); this.n.push(...n); this.uv.push(u, v); this.c.push(c, c, c); return this.p.length / 3 - 1; }
@@ -71,10 +84,10 @@ function cross(w, h, n, lean = 0) {
 export function foliage([map, nrm], o = {}, flat = false, shoot = false) {
   const m = new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide, alphaTest: 0.4, vertexColors: true, alphaToCoverage: true, ...o }); m.userData.nrm = nrm;
   m.onBeforeCompile = (s) => {
-    s.uniforms.tNrm = { value: nrm };
+    s.uniforms.tNrm = { value: nrm }; if (!flat && !shoot) clearing(s);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D tNrm;')
       // далекі мип-рівні розмивають хвою, і крона рідшає: повертаємо щільність
-      .replace('#include <alphatest_fragment>', '{ vec2 q = vMapUv * vec2(textureSize(map, 0)); vec2 a = dFdx(q), b = dFdy(q); diffuseColor.a *= 1.0 + 0.22 * max(0.0, 0.5 * log2(max(dot(a, a), dot(b, b)))); }\n#include <alphatest_fragment>')
+      .replace('#include <alphatest_fragment>', '{ vec2 q = vMapUv * vec2(textureSize(map, 0)); vec2 a = dFdx(q), b = dFdy(q); diffuseColor.a *= 1.0 + 0.22 * max(0.0, 0.5 * log2(max(dot(a, a), dot(b, b)))); }' + (flat || shoot ? '' : '\n diffuseColor.a *= unhide();') + '\n#include <alphatest_fragment>')
       .replace('#include <normal_fragment_begin>', `vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;
       { vec2 t = texture2D(tNrm, vMapUv).xy * 2.0 - 1.0; vec3 p = -vViewPosition, q0 = dFdx(p), q1 = dFdy(p); vec2 s0 = dFdx(vMapUv), s1 = dFdy(vMapUv); float d = s0.x * s1.y - s1.x * s0.y, sg = d < 0.0 ? -1.0 : 1.0;
         vec3 T = (q0 * s1.y - q1 * s0.y) * sg, B = (q1 * s0.x - q0 * s1.x) * sg; T *= inversesqrt(max(dot(T, T), 1e-20)); B *= inversesqrt(max(dot(B, B), 1e-20));
@@ -96,6 +109,7 @@ function barkMat(map, normalMap, v = 1) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vSide;').replace('#include <color_fragment>', `#include <color_fragment>
       { float g = dot(diffuseColor.rgb, vec3(2.0)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.70, 0.75, 0.82), smoothstep(0.35, 0.75, vSide.x + 0.35 * sin(vSide.y * 5.0 + sin(vSide.y * 17.0)) * 0.6 + (g - 0.3) * 0.25 + 0.5 * exp(-max(vSide.y, 0.0) * 3.0))); }`);
   };
+  { const was = m.onBeforeCompile; m.onBeforeCompile = (s) => { was(s); clearing(s); s.fragmentShader = s.fragmentShader.replace('void main() {', 'void main() {\n if (unhide() < 0.02 + 0.96 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;'); }; }
   m.customProgramCacheKey = () => 'bark'; return m;
 }
 export async function makeTrees(renderer, q) {

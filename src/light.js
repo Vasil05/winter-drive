@@ -15,6 +15,8 @@ import { PHONE } from './phone.js';
     #if UNROLLED_LOOP_INDEX < 2
     { float hNL = saturate( dot( geometryNormal, directLight.direction ) ); directLight.color /= 1.0 + smoothstep( 0.12, 0.45, hNL ) * hNL * directLight.color.r / HEAD_SOFT; }
     #endif$2`).replace('IncidentLight directLight;', 'IncidentLight directLight;\n#define HEAD_SOFT 6.5');
+  // Візерунок фари діє й ближче, ніж починається карта тіней: інакше біля бампера на снігу видно білий клин без візерунка
+  C[k] = C[k].replace('abs( spotLightCoord * 2. - 1. )', 'abs( vec3( spotLightCoord.xy, UNROLLED_LOOP_INDEX < 2 ? 0.5 : spotLightCoord.z ) * 2. - 1. )');
   // Телефон: дві фари рахуємо як одну подвійну (друга, з номером 1, випадає), а світло, що до точки не дістає, не рахуємо зовсім
   if (PHONE) C[k] = C[k].replace('HEAD_SOFT 6.5', 'HEAD_SOFT 13.0').replace("#if ! defined( CAR ) || UNROLLED_LOOP_INDEX > 1", "#if ! defined( CAR ) && UNROLLED_LOOP_INDEX != 1 || UNROLLED_LOOP_INDEX > 1").replace(/\n(\t*)(RE_Direct\([^;]+;)/g, '\n$1if ( directLight.color.r + directLight.color.g + directLight.color.b > 0.0 ) { $2 }');
 }
@@ -44,10 +46,10 @@ function beam(high, fog) {
   t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
 export const HEAD = { // спільні uniform-и
-  uHeadM: { value: new THREE.Matrix4() }, uHeadP: { value: new THREE.Vector3() }, uHeadC: { value: new THREE.Vector3() }, uHeadS: { value: new THREE.Vector3() }, uCookie: { value: null },
+  uHeadM: { value: new THREE.Matrix4() }, uHeadP: { value: new THREE.Vector3() }, uHeadC: { value: new THREE.Vector3() }, uHeadS: { value: new THREE.Vector3() }, uAirR: { value: new THREE.Vector3() }, uAirL: { value: new THREE.Vector3() }, uCookie: { value: null },
 };
 export const HEAD_GLSL = /* glsl */`
-uniform mat4 uHeadM; uniform vec3 uHeadP; uniform vec3 uHeadC; uniform vec3 uHeadS; uniform sampler2D uCookie;
+uniform mat4 uHeadM; uniform vec3 uHeadP; uniform vec3 uHeadC; uniform vec3 uHeadS; uniform vec3 uAirR; uniform vec3 uAirL; uniform sampler2D uCookie;
 // uHeadS — від середини до правої фари: кожна фара світить зі свого місця
 vec3 headOne(vec3 p, float soft, float cap){
   vec4 q = uHeadM * vec4(p, 1.0); if (q.w < 0.05) return vec3(0.0);
@@ -55,25 +57,28 @@ vec3 headOne(vec3 p, float soft, float cap){
   vec3 d = p - uHeadP; return uHeadC * 0.5 * min(textureLod(uCookie, uv, 0.0).r, cap) / (dot(d, d) + soft);
 }
 ${PHONE ? 'vec3 headlight(vec3 p){ return 2.0 * headOne(p, 0.6, 9.0); }' : 'vec3 headlight(vec3 p){ return headOne(p - uHeadS, 0.6, 9.0) + headOne(p + uHeadS, 0.6, 9.0); }'}
+// uAirR, uAirL — звідки промінь видно в повітрі: просто зі скла кожної фари моделі
 // Світло в повітрі: м'якше біля самої фари й без сліпучої середини, щоб крізь нього було видно дорогу
-${PHONE ? 'vec3 headAir(vec3 p){ return 2.0 * headOne(p, 6.0, 0.085); }' : 'vec3 headAir(vec3 p){ return headOne(p - uHeadS, 6.0, 0.085) + headOne(p + uHeadS, 6.0, 0.085); }'}
+${PHONE ? 'vec3 headAir(vec3 p){ return 2.0 * headOne(p - (dot(p - uHeadP, uAirR - uAirL) > 0.0 ? uAirR : uAirL), 6.0, 0.085); }' : 'vec3 headAir(vec3 p){ return headOne(p - uAirR, 6.0, 0.085) + headOne(p - uAirL, 6.0, 0.085); }'}
 // Світло, розсіяне снігом і повітрям навколо пучка: підсвічує сніжинки над межею фар
 float halo(vec3 p){ vec4 q = uHeadM * vec4(p, 1.0); if (q.w < 0.05) return 0.0; vec2 a = q.xy / q.w * 2.0 - 1.0; a.y -= 0.1; return exp(-a.x * a.x * 2.6 - a.y * a.y * 3.6); }`;
-const STEP = 0.066, LEVELS = [-4, 5]; // один крок коректора ≈ 0.38°
+// BACK: лампи світять із глибини кузова, тож пляма на снігу починається просто під бампером, а не за метр попереду (саму машину ці лампи не освітлюють)
+const BACK = 0.95, RECESS = 0.25, STEP = 0.066, LEVELS = [-4, 5]; // один крок коректора ≈ 0.38°
 export class Headlights {
   constructor(scene, shadowSize) {
     this.maps = [beam(false, false), beam(true, false), beam(false, true), beam(true, true)]; this.isHigh = false; this.fog = false; this.on = true; this.level = 0; this.tilt = 0; this.power = 1;
     this.lamps = [0.56, -0.56].map((x) => {
       const l = new THREE.SpotLight(new THREE.Color(1.0, 0.57, 0.19), 0, 170, CONE, 0.0, 2);
       l.map = this.maps[0]; l.castShadow = shadowSize > 0; l.shadow.mapSize.set(shadowSize || 256, shadowSize || 256);
-      l.shadow.camera.near = 0.5; l.shadow.camera.far = 130; l.shadow.bias = -0.0008; l.shadow.normalBias = 0.03; l.shadow.radius = 2.5;
+      l.shadow.camera.near = 0.5 + BACK; l.shadow.camera.far = 130; l.shadow.bias = -0.0008; l.shadow.normalBias = 0.03; l.shadow.radius = 2.5;
       l.position.set(x, 0.64, 2.16); l.target.position.set(x, 0.64, 12); this.x = x;
       scene.add(l, l.target); return l;
     });
     HEAD.uCookie.value = this.maps[0]; if (PHONE) this.lamps[1].castShadow = false;
   }
   attach(group) { for (const l of this.lamps) group.add(l, l.target); }
-  place([x, y, z]) { this.pos = [x, y, z]; this.lamps.forEach((l, i) => { const s = PHONE ? 0 : i ? -x : x; l.position.set(s, y, z); l.target.position.set(s, y, z + 10); }); }
+  // air — скло фари в моделі [x, y, z]. Вершина променя на RECESS глибше, усередині кузова: зі скла він виходить уже завширшки з фару
+  place([x, y, z], air) { this.pos = [x, y, z]; this.air = air ?? this.pos; this.lamps.forEach((l, i) => { const s = PHONE ? 0 : i ? -x : x; l.position.set(s, y, z - BACK); l.target.position.set(s, y, z + 10); }); }
   pickMap() { const m = this.maps[(this.isHigh ? 1 : 0) + (this.fog ? 2 : 0)]; for (const l of this.lamps) l.map = m; HEAD.uCookie.value = m; }
   toggleHigh() { this.isHigh = !this.isHigh; this.pickMap(); }
   toggleFog() { this.fog = !this.fog; this.pickMap(); }
@@ -86,6 +91,7 @@ export class Headlights {
     for (const k of this.lamps) k.intensity = PHONE ? 2 * I : I;
     const p = HEAD.uHeadP.value.setFromMatrixPosition(l.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)).multiplyScalar(0.5);
     HEAD.uHeadS.value.setFromMatrixPosition(l.matrixWorld).sub(p);
+    const [ax, ay, az] = this.air ?? [0.56, 0.64, 2.16]; [HEAD.uAirR, HEAD.uAirL].forEach((u, i) => u.value.set(i ? -ax : ax, ay, az - RECESS).applyMatrix4(l.parent.matrixWorld).sub(p));
     const tg = new THREE.Vector3().setFromMatrixPosition(l.target.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.target.matrixWorld)).multiplyScalar(0.5);
     const cam = this.cam ??= new THREE.PerspectiveCamera(CONE * 2 * 57.29578, 1, 0.5, 130);
     cam.position.copy(p); cam.lookAt(tg); cam.updateMatrixWorld();

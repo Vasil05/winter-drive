@@ -18,11 +18,13 @@ export class Post {
       void main(){
         float d = texture2D(tDepth, vUv).r; vec4 w = uInv * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 rd = normalize(w.xyz / w.w - uCam);
         float zv = uNear * uFar / (uFar - d * (uFar - uNear)); float far = zv / max(dot(rd, uFwd), 0.05), L = min(far, 55.0);
-        float j = ign(gl_FragCoord.xy + fract(uT) * 64.0); vec3 s = vec3(0.0); float pt = 0.0;
-        for (int i = 0; i < STEPS; i++) { float k = (float(i) + j) / float(STEPS); float t = L * k * k; vec3 p = uCam + rd * t;
+        float j = ign(gl_FragCoord.xy + fract(uT) * 64.0); vec3 s = vec3(0.0);
+        // Кроки рівні за кутом, під яким їх видно від фари: де світла більше, там і кроків більше. Тому без зерна, що лягало на сніг дрібною сіткою
+        vec3 hr = uHeadP - uCam; float ha = dot(hr, rd), hh = sqrt(max(dot(hr, hr) - ha * ha, 0.0) + 6.0), a0 = atan(-ha / hh), da = (atan((L - ha) / hh) - a0) / float(STEPS);
+        for (int i = 0; i < STEPS; i++) { float x = hh * tan(a0 + (float(i) + j) * da); vec3 p = uCam + rd * (ha + x);
           float den = 0.45 + 1.1 * ns(p * vec3(0.35, 0.6, 0.35) + vec3(uT * 0.7, uT * 0.5, 0.0));
-          s += headAir(p) * den * (t - pt); pt = t; }
-        s *= uDens;
+          s += headAir(p) * den * (hh + x * x / hh); }
+        s *= uDens * da * 1.1;
         // Куля світла навколо ліхтаря: розсіяне вздовж променя, поки його не перекрила стіна чи дерево
         for (int i = 0; i < HALOS; i++) { vec4 q = uLampP[i]; if (q.w <= 0.0) continue; vec3 rel = q.xyz - uCam; float al = dot(rel, rd); vec3 h = rel - rd * al; float h2 = dot(h, h); if (h2 > 324.0) continue;
           float b = sqrt(h2 + 0.12), sp = sqrt(324.0 - h2), lo = max(-al, -sp), hi = min(far - al, sp); if (lo >= hi) continue; vec3 c = q.xyz - h; float den = 1.0 + 0.55 * (ns(c * 0.32 + vec3(uT * 0.45, uT * 0.3, 0.0)) - 0.5), down = 0.55 + 0.75 * smoothstep(-0.5, 0.9, h.y / b);
@@ -58,7 +60,8 @@ ${PHONE ? `
         #endif
         // М'яка тінь під днищем: машина стоїть на дорозі, а не висить над нею
         { float hg = dot(lq, uLay.xyz) - uLay.w, up = smoothstep(0.20, 0.05, hg) * smoothstep(-0.5, -0.2, hg); if (up > 0.0) { float b = length(max(abs(lq.xz) - vec2(0.72, uHalf.z - 0.75), 0.0)); col *= 1.0 - 0.78 * up * exp(-b * b * 11.0); } }
-        vec2 vp = 1.0 / vec2(textureSize(tV, 0)); vec3 vol = 0.25 * (texture2D(tV, vUv + vp * vec2(-1.5, -0.5)).rgb + texture2D(tV, vUv + vp * vec2(0.5, -1.5)).rgb + texture2D(tV, vUv + vp * vec2(1.5, 0.5)).rgb + texture2D(tV, vUv + vp * vec2(-0.5, 1.5)).rgb); // розмиває зернистість кроків
+        vec2 vs = vec2(textureSize(tV, 0)), vq = vUv * vs - 0.5, vf = fract(vq), va = floor(vq) - 0.5 + 1.0 / (2.0 - vf), vb = floor(vq) + 1.5 + vf / (1.0 + vf); va /= vs; vb /= vs;
+        vec3 vol = ((texture2D(tV, va).rgb * (2.0 - vf.x) + texture2D(tV, vec2(vb.x, va.y)).rgb * (1.0 + vf.x)) * (2.0 - vf.y) + (texture2D(tV, vec2(va.x, vb.y)).rgb * (2.0 - vf.x) + texture2D(tV, vb).rgb * (1.0 + vf.x)) * (1.0 + vf.y)) / 9.0; // середнє рівно по 3×3 точках: саме на стільки розрахований розкид кроків
         col = col + vol * smoothstep(1.2, 4.0, dz); col = mix(col, texture2D(tB, vUv).rgb, 0.13); col += flares(vUv);
         col *= uExp * (1.0 - r2 * 0.95);
         col = aces(col); { float l = dot(col, vec3(0.3, 0.6, 0.1)); col = mix(col, col * vec3(0.86, 0.97, 1.16), 1.0 - smoothstep(0.0, 0.16, l)); col = max(vec3(0.0), col - 0.0012 * (1.0 - smoothstep(0.0, 0.05, l))); } // тіні холодніші й глибші, світло тепле

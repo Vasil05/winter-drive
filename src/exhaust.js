@@ -58,7 +58,8 @@ export class Exhaust {
     B.a = a * this.P.bang; B.e = 1; B.r = 1; B.n = 1; B.d = Math.exp(-1 / fs / (0.0022 + 0.0035 * a)); B.dn = Math.exp(-1 / fs / (0.0025 + 0.006 * a)); B.b = bank % this.tail.length;
   }
   // rpm, load 0…1 (газ), cut: мотор уперся у відсічку (1 — торохтить, гучні постріли додає pops.js; 2 — найвища передача, лише рветься тяга)
-  render(out, rpm, load, cut) {
+  // room — скільки лишити сталої луни: справжню луну місця додає place.js
+  render(out, rpm, load, cut, room = 1) {
     const { P, fs, n } = this, dt = 1 / fs, two = this.tail.length > 1, kr = lp(fs, 14), kl = lp(fs, 11);
     for (let s = 0; s < out.length; s++) {
       this.rpm += (rpm - this.rpm) * kr; this.load += (load - this.load) * kl; const r = this.rpm, L = this.load, step = r / 120 * dt, hi = Math.min(1, r / P.red), live = r > 650 ? 1 : r < 330 ? 0.12 : 0.12 + 0.88 * (r - 330) / 320; // live: стартер лише перепомповує повітря, без спалахів
@@ -100,14 +101,14 @@ export class Exhaust {
       this.h1 += (o - this.h1) * this.kH; o -= this.h1; this.h2 += (o - this.h2) * this.kH; o -= this.h2; // нижче 40 Гц колонки лише хриплять
       // Луна від дороги, стін і лісу: пострілам дає простір
       const E = this.echo, m = E.length, at = (t) => E[(this.ei - Math.round(t * fs) + m) % m]; this.el += ((at(0.011) * 0.22 + at(0.029) * 0.16 + at(0.083) * 0.12 + at(0.171) * 0.13 + at(0.31) * 0.08) - this.el) * this.kR; E[this.ei] = o + this.el * 0.35; this.ei = this.ei + 1 < m ? this.ei + 1 : 0;
-      this.out += ((o + this.el) * (0.62 + 0.38 * Math.max(L, hi * 0.6)) * P.vol - this.out) * this.kS; out[s] = Math.tanh(this.out * 0.8);
+      this.out += ((o + this.el * room) * (0.62 + 0.38 * Math.max(L, hi * 0.6)) * P.vol - this.out) * this.kS; out[s] = Math.tanh(this.out * 0.8);
     }
     return out;
   }
 }
 
 if (typeof registerProcessor === 'function') registerProcessor('exhaust', class extends AudioWorkletProcessor {
-  static get parameterDescriptors() { return [['rpm', 850], ['load', 0], ['cut', 0]].map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })); }
+  static get parameterDescriptors() { return [['rpm', 850], ['load', 0], ['cut', 0], ['room', 1]].map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })); }
   constructor(o) { super(); this.x = new Exhaust(sampleRate, o.processorOptions?.car); this.port.onmessage = ({ data: d }) => { if (d.car) this.x.set(d.car); else if (d.bang) this.x.bang(d.bang, this.x.bi); }; }
-  process(_, [[out]], p) { if (out) this.x.render(out, p.rpm[0], p.load[0], Math.round(p.cut[0])); return true; }
+  process(_, [[out]], p) { if (out) this.x.render(out, p.rpm[0], p.load[0], Math.round(p.cut[0]), p.room[0]); return true; }
 });

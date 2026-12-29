@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PHONE } from './phone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { surface, traceAt, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
+import { surface, softTrace, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
 import { gather, near, paths, at, field, fieldGrid } from './net.js';
 import { Along } from './along.js';
 import { rng, noise2, clamp, hash2 } from './noise.js';
@@ -14,6 +14,7 @@ import { pane } from './walls.js';
 import { PROP, SNOW, block, paint, propMaterial } from './props.js';
 import { Wild } from './wild.js';
 import { Ring } from './ring.js';
+import { Patch } from './patch.js';
 
 const LEN = 40;
 export const NAMES = ['Мости', 'Городок', 'Обарів'];
@@ -112,7 +113,7 @@ export class World {
     for (const k of ['left', 'right', 'slip']) this.mSign[k] = this.signMat(T.signTex(k));
     this.nameMat = NAMES.map((n) => this.signMat(T.signTex('name', n)));
     this.town = new City(); this.wilds = new Wild(); this.ring = new Ring(this.town);
-    this.wireM = lam({ color: 0x20242a }); this.along = new Along(this); this.main = new Map(); this.far = null;
+    this.wireM = lam({ color: 0x20242a }); this.along = new Along(this); this.main = new Map(); this.far = null; this.patch = new Patch(scene, this.snow, q.fine ?? 0);
   }
   signMat(t) { return retro(new THREE.MeshLambertMaterial({ map: t, alphaTest: 0.5, side: THREE.DoubleSide }), 0.06); }
   // Скільки тримати навколо: попереду далі, позаду й збоку ближче
@@ -142,7 +143,7 @@ export class World {
   mirror(on) { for (const c of this.chunks.values()) for (const m of c.group.children) { if (m.userData.full) m.visible = !on; if (m.userData.ghost) { m.userData.seen = on; m.count = on ? m.instanceMatrix.count : 0; } } if (!on) { this.near0 = null; this.detail(); } } // у дзеркалі вистачає силуетів
   detail() { // далекі відрізки: рідша сітка снігу й без тіней, усе одно губляться в темряві
     if (this.near0) return; this.near0 = true;
-    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72) * (PHONE ? 0.7 : 1); if (!c.p) c.ter.geo.setIndex(this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !far; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
+    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72) * (PHONE ? 0.7 : 1); if (!c.p) c.ter.geo.setIndex(!far && c.ter.own || this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !far; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
   }
   index(rows, nu, far, k0 = 0, k1 = nu - 1, step = 1) { // спільні для всіх відрізків
     const k = (far ? 'far' : 'full') + nu + '_' + rows + '_' + step; if (this[k]) return this[k];
@@ -153,7 +154,8 @@ export class World {
   near(x, z) { // перешкоди поруч для фізики
     const o = []; for (const c of this.chunks.values()) if (Math.abs(c.cx - x) < 72 && Math.abs(c.cz - z) < 72 || !c.p && Math.abs(c.cz - z) < 40) for (const q of c.obs) if (Math.abs(q[0] - x) < 34 && Math.abs(q[1] - z) < 34) o.push(q); return o;
   }
-  dispose(c) { this.scene.remove(c.group); c.ter.geo.setIndex(null); /* індекси спільні */ c.own.forEach((g) => g.dispose()); c.group.traverse((o) => o.isInstancedMesh && o.dispose()); this.lamps = this.lamps.filter((l) => l.c !== c); }
+  scrap(T) { const own = T.own; this.patch.forget(T); T.geo.setIndex(own ?? null); /* решта індексів спільні */ T.geo.dispose(); }
+  dispose(c) { this.scene.remove(c.group); this.scrap(c.ter); c.own.forEach((g) => g.dispose()); c.group.traverse((o) => o.isInstancedMesh && o.dispose()); this.lamps = this.lamps.filter((l) => l.c !== c); }
   build(k) { const it = this.steps(k); let s; do s = it.next(); while (!s.done); this.near0 = null; return s.value; }
   *steps(k) {
     const c = { group: new THREE.Group(), obs: [], own: [], key: k }, g = c.group;
@@ -164,47 +166,48 @@ export class World {
     g.matrixAutoUpdate = false; g.traverse((o) => { if (o !== g) { o.updateMatrix(); o.matrixAutoUpdate = false; } });
     this.scene.add(g); g.updateMatrixWorld(true); return c;
   }
-  *refine(c) { const old = c.ter, mesh = c.mesh; yield* this.ribbon(c, true); c.group.remove(mesh); old.geo.setIndex(null); old.geo.dispose(); c.own = c.own.filter((g) => g !== old.geo); c.mesh.updateMatrix(); c.mesh.matrixAutoUpdate = false; c.mesh.updateMatrixWorld(true); c.fine = true; return c; }
+  *refine(c) { const old = c.ter, mesh = c.mesh; yield* this.ribbon(c, true); c.group.remove(mesh); this.scrap(old); c.own = c.own.filter((g) => g !== old.geo); c.mesh.updateMatrix(); c.mesh.matrixAutoUpdate = false; c.mesh.updateMatrixWorld(true); c.fine = true; return c; }
   // Стрічка дороги: ряди поперек осі. Де землею володіє інша дорога, ця сітка пірнає під неї
   *ribbon(c, fine) {
     const p = c.p, m = c.m, dry = p.dry[m] > 0.5, ext = p.tun[m] ? p.hw[m] + 1.35 : p.ext[m]; let U = fine ? (dry ? UH : UR) : UF; if (p.yard || p.slip) U = U.filter((u) => Math.abs(u) < ext * 0.97); else if (p.tun[m]) U = U.filter((u) => Math.abs(u) < ext - 0.1); if (ext < EDGE) U = [-ext, ...U.filter((u) => Math.abs(u) < ext - 0.15), ext];
     const s00 = Math.floor(c.s0 / 40) * 40, dens = fine ? (dry ? 1.2 : p.bare[m] > 0.8 ? this.q.rows * 0.6 : this.q.rows * 0.85) : 0.26, rows = Math.max(3, Math.round(p.cl * dens) + 1), st = p.cl / (rows - 1), nu = U.length, R = rows + 2, X = new Float32Array(R * nu), Y = new Float32Array(R * nu), H = new Float32Array(R * nu), D = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), gap = gaps(U, st), o = {}, q = {};
     for (let j = 0; j < R; j++) { if (j % 3 === 2) yield; const s = c.s0 + (j - 1) * st, sc = p.closed ? s : clamp(s, 0, p.len); at(p, sc, 0, q); if (sc !== s) { q.x -= q.nz * (s - sc); q.z += q.nx * (s - sc); } const i = q.i, K = p.K[i], w = p.hw[i], lim = 0.97 / (Math.abs(K) + 1e-4), nx = q.nx, nz = q.nz, x0 = q.x, z0 = q.z, scale = w < 3.1 ? 3.35 / w : p.round ? 3.35 / w : 1, wide = w > 5.5 ? w - 3.35 : 0, tube = p.light[i] > 1.5;
       for (let k = 0; k < nu; k++) { const u = K > 0 ? Math.min(U[k], lim) : Math.max(U[k], -lim), x = x0 + nx * u, z = z0 + nz * u, n = j * nu + k; surface(x, z, o); let h = o.h + (o.cut ?? 0); const f = foreign(x, z, p, sc, gap[k], Math.abs(u) - w), glow = tube ? 0 : lit(); let d = f ? f * (0.9 + Math.min(3, Math.abs(u) * 0.05)) : 0; if (ext < EDGE && !p.tun[i] && (k === 0 || k === nu - 1)) d += 0.35; if (Math.abs(u) > EDGE) d = h - hang(x, z, h, (Math.abs(u) - EDGE) / (HEM[2] - EDGE), f); h -= d; D[n] = d;
-        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - (o.cut ?? 0); if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s - s00; P[v + 2] = wide; P[v + 3] = 9; M[v] = tube ? 1.15 : glow; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = o.s; } } }
-    yield; this.mesh(c, { X, Y, Z, H, D, rows, nu, st, k0: 0, k1: nu - 1, step: 1, fine, dug: fine && !dry }, S, P, M);
+        X[n] = x; Z[n] = z; H[n] = h; Y[n] = h - softTrace(x, z).cut; if (j > 0 && j <= rows) { const v = ((j - 1) * nu + k) * 4; S[v] = o.rut; S[v + 1] = Math.max(o.pack, o.cut * 1.6); S[v + 2] = o.ice; S[v + 3] = o.drift - o.bare * (1 + o.dry); P[v] = u * scale; P[v + 1] = s - s00; P[v + 2] = wide; P[v + 3] = 9; M[v] = tube ? 1.15 : glow; M[v + 1] = o.mud; M[v + 2] = p.yard || p.one || p.mud[i] > 0.3 ? 0 : o.mark; M[v + 3] = Math.abs(o.s); } } }
+    yield; this.mesh(c, { X, Y, Z, H, D, U, rows, nu, st, k0: 0, k1: nu - 1, step: 1, fine, dug: fine && !dry }, S, P, M);
   }
   mesh(c, t, S, P, M) { // нормалі й буфери, однакові для головної дороги і стрічок
     const { X, Y, Z, rows, nu } = t, pos = new Float32Array(rows * nu * 3), nor = new Float32Array(rows * nu * 3); for (let j = 0; j < rows; j++) for (let k = 0; k < nu; k++) { const n = (j + 1) * nu + k, m = (j * nu + k) * 3; pos[m] = X[n] - c.cx; pos[m + 1] = Y[n]; pos[m + 2] = Z[n] - c.cz; norm(t, n, k, nor, m); }
     // Довжина по поверхні впоперек: на схилах і валах візерунок не тягнеться
     const H = t.H, L = new Float32Array(rows * nu), mid = nu >> 1; for (let j = 0; j < rows; j++) for (const d of [1, -1]) for (let k = mid + d, l = 0; k >= 0 && k < nu; k += d) { const n = (j + 1) * nu + k, a = n - d; l += Math.hypot(X[n] - X[a], H[n] - H[a], Z[n] - Z[a]); L[j * nu + k] = l * d; }
-    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4], ['aL', L, 1]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); geo.setIndex(this.index(rows, nu, false, t.k0, t.k1, t.step));
-    const m = new THREE.Mesh(geo, this.snow); m.position.set(c.cx, 0, c.cz); m.receiveShadow = true; c.group.add(m); c.own.push(geo); c.ter = { ...t, geo }; c.mesh = m;
+    const geo = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', pos, 3], ['normal', nor, 3], ['aS', S, 4], ['aP', P, 4], ['aM', M, 4], ['aL', L, 1]]) geo.setAttribute(k, new THREE.BufferAttribute(a, n)); const full = this.index(rows, nu, false, t.k0, t.k1, t.step); geo.setIndex(full);
+    const m = new THREE.Mesh(geo, this.snow); m.position.set(c.cx, 0, c.cz); m.receiveShadow = true; c.group.add(m); c.own.push(geo); c.ter = { ...t, geo, full }; c.mesh = m;
   }
   *terrain(c, z0) {
     const off = wild(z0) > 0 || wild(z0 + LEN) > 0, U = off ? UW : US, rows = LEN * this.q.rows + 1, st = LEN / (rows - 1), nu = U.length, R = rows + 2, step = off ? Math.max(2, Math.round(this.q.rows)) : 1, k0 = off ? U.findIndex((u) => u > -NEAR) : 0, k1 = nu - 1 - k0, OY = off ? new Float32Array(((rows - 1) / step + 3) * nu) : null;
     const X = new Float32Array(R * nu), Y = new Float32Array(R * nu), Z = new Float32Array(R * nu), S = new Float32Array(rows * nu * 4), P = new Float32Array(rows * nu * 4), M = new Float32Array(rows * nu * 4), H = new Float32Array(R * nu), D = new Float32Array(R * nu), gap = gaps(U, st), gapO = off ? gaps(U, st * step) : gap, OD = off ? new Float32Array(OY.length) : null, o = {};
-    const put = (m, s, z, k, w, l) => { m *= 4; M[m] = l; S[m] = s.rut; S[m + 1] = Math.max(s.pack, s.cut * 1.6); S[m + 2] = s.ice; S[m + 3] = s.drift - s.bare; P[m] = U[k]; P[m + 1] = w; P[m + 2] = widen(z); P[m + 3] = off ? trailMark(sideTrail(U[k], z), z) : 9; M[m + 1] = s.mud; M[m + 2] = s.mark; M[m + 3] = s.s; };
+    const put = (m, s, z, k, w, l) => { m *= 4; M[m] = l; S[m] = s.rut; S[m + 1] = Math.max(s.pack, s.cut * 1.6); S[m + 2] = s.ice; S[m + 3] = s.drift - s.bare; P[m] = U[k]; P[m + 1] = w; P[m + 2] = widen(z); P[m + 3] = off ? trailMark(sideTrail(U[k], z), z) : 9; M[m + 1] = s.mud; M[m + 2] = s.mark; M[m + 3] = Math.abs(s.s); };
     const E = off ? 127 : 82, last = U[nu - 1] - E, sinkY = (x, z, g, u) => { const f = foreign(x, z, null, z, g); return f ? f * (1.1 + Math.min(1.4, Math.abs(u) * 0.03)) : 0; };
     for (let j = 0; j < R; j++) { if (j % 4 === 3) yield; const z = z0 + (j - 1) * st; for (let k = k0 + (off ? 1 : 0); k <= k1 - (off ? 1 : 0); k++) {
-      const x = toWorldX(U[k], z), s = surface(x, z, o), n = j * nu + k; X[n] = x; Z[n] = z; const f = s.h; D[n] = sinkY(x, z, gap[k], U[k]); if (j > 0 && j <= rows) put((j - 1) * nu + k, s, z, k, (j - 1) * st, lit()); if (Math.abs(U[k]) > E) { H[n] = Y[n] = hang(x, z, f, (Math.abs(U[k]) - E) / last, D[n] > 0.3 ? 1 : 0); D[n] = f - H[n]; continue; } H[n] = f + s.cut - D[n]; Y[n] = H[n] - s.cut;
+      const x = toWorldX(U[k], z), s = surface(x, z, o), n = j * nu + k; X[n] = x; Z[n] = z; const f = s.h; D[n] = sinkY(x, z, gap[k], U[k]); if (j > 0 && j <= rows) put((j - 1) * nu + k, s, z, k, (j - 1) * st, lit()); if (Math.abs(U[k]) > E) { H[n] = Y[n] = hang(x, z, f, (Math.abs(U[k]) - E) / last, D[n] > 0.3 ? 1 : 0); D[n] = f - H[n]; continue; } H[n] = f + s.cut - D[n]; Y[n] = H[n] - softTrace(x, z).cut;
     } }
     if (off) { // далі від дороги рахуємо кожен step-й рядок, решта лягає між ними
       const n0 = (rows - 1) / step; for (let q = -1; q <= n0 + 1; q++) { if (q % 3 === 2) yield; const j = 1 + q * step, z = z0 + (j - 1) * st; for (let k = 0; k < nu; k++) { if (k >= k0 && k <= k1 && k !== k0 && k !== k1) continue; const x = toWorldX(U[k], z), s = surface(x, z, o), n = (q + 1) * nu + k; OD[n] = sinkY(x, z, gapO[k], U[k]); OY[n] = s.h + s.cut - OD[n]; if (Math.abs(U[k]) > E) { OY[n] = hang(x, z, s.h, (Math.abs(U[k]) - E) / last, OD[n] > 0.3 ? 1 : 0); OD[n] = s.h - OY[n]; } if (q >= 0 && q <= n0) { const l = lit(); surface(x, z, o); put((j - 1) * nu + k, o, z, k, (j - 1) * st, l); } } }
       for (let j = 0; j < R; j++) { const f = (j - 1) / step, q = Math.floor(f), t = f - q, a = (q + 1) * nu, b = Math.min(q + 2, n0 + 2) * nu, z = z0 + (j - 1) * st; for (let k = 0; k < nu; k++) { if (k > k0 && k < k1) continue; const n = j * nu + k; H[n] = Y[n] = OY[a + k] + (OY[b + k] - OY[a + k]) * t; D[n] = OD[a + k] + (OD[b + k] - OD[a + k]) * t; X[n] = toWorldX(U[k], z); Z[n] = z; if ((k === k0 || k === k1) && t > 0 && j > 0 && j <= rows) for (let v = 0; v < 4; v++) { const m0 = (q * step * nu + k) * 4 + v, m1 = ((q + 1) * step * nu + k) * 4 + v, m2 = ((j - 1) * nu + k) * 4 + v; for (const B of [S, P, M]) B[m2] = B[m0] + (B[m1] - B[m0]) * t; } } }
     }
-    yield; this.mesh(c, { X, Y, Z, H, D, rows, nu, st, k0, k1, step, off, dug: true }, S, P, M);
+    yield; this.mesh(c, { X, Y, Z, H, D, U, rows, nu, st, k0, k1, step, off, dug: true }, S, P, M);
   }
   // Перемальовує сніг навколо машини там, де його щойно прим'яли
   imprint(px, pz, reach = 3.6) {
     for (const c of this.chunks.values()) {
       const T = c.ter; if (!T.dug || Math.hypot(c.cx - px, c.cz - pz) > (c.p ? 72 : 85) || (!c.p && Math.abs(c.cz - pz) > 20 + reach)) continue; const { X, Y, Z, H, geo, rows, nu, k0, k1, step } = T, pos = geo.attributes.position, nor = geo.attributes.normal, S = geo.attributes.aS, mid = nu >> 1, a = step > 1 ? k0 + 2 : 0, b = step > 1 ? k1 - 2 : nu - 1; let j0 = 1e9, j1 = -1, ka = 1e9, kb = -1;
       for (let j = 0; j < rows + 2; j++) { const q = j * nu, m = q + mid, ux = X[m + 1] - X[m], uz = Z[m + 1] - Z[m], l = Math.hypot(ux, uz) || 1; if (Math.abs((px - X[m]) * uz - (pz - Z[m]) * ux) / l > reach) continue; const at0 = ((px - X[m]) * ux + (pz - Z[m]) * uz) / l; if (Math.abs(at0) > 130) continue;
-        for (let k = a; k <= b; k++) { const n = q + k; if (Math.abs(X[n] - px) > reach || Math.abs(Z[n] - pz) > reach) continue; const t = traceAt(X[n], Z[n]), y = H[n] - t.cut; if (j > 0 && j <= rows) S.array[((j - 1) * nu + k) * 4 + 1] = Math.max(t.pack, t.cut * 1.6); if (Math.abs(y - Y[n]) > 1e-4) { Y[n] = y; j0 = Math.min(j0, j); j1 = Math.max(j1, j); ka = Math.min(ka, k); kb = Math.max(kb, k); } } }
+        for (let k = a; k <= b; k++) { const n = q + k; if (Math.abs(X[n] - px) > reach || Math.abs(Z[n] - pz) > reach) continue; const t = softTrace(X[n], Z[n]), y = H[n] - t.cut; if (j > 0 && j <= rows) S.array[((j - 1) * nu + k) * 4 + 1] = Math.max(t.pack, t.cut * 1.6); if (Math.abs(y - Y[n]) > 1e-4) { Y[n] = y; j0 = Math.min(j0, j); j1 = Math.max(j1, j); ka = Math.min(ka, k); kb = Math.max(kb, k); } } }
       if (j1 < 0) continue; const r0 = Math.max(1, j0 - 1), r1 = Math.min(rows, j1 + 1);
       for (let j = r0; j <= r1; j++) for (let k = Math.max(0, ka - 1); k <= Math.min(nu - 1, kb + 1); k++) { const n = j * nu + k, m = (n - nu) * 3; pos.array[m + 1] = Y[n]; norm(T, n, k, nor.array, m); }
-      for (const A of [pos, nor, S]) { A.clearUpdateRanges(); A.addUpdateRange((r0 - 1) * nu * A.itemSize, (r1 - r0 + 1) * nu * A.itemSize); A.needsUpdate = true; }
+      for (const A of [pos, nor, S]) { const a = (r0 - 1) * nu * A.itemSize, b = r1 * nu * A.itemSize, u = A.updateRanges[0]; if (u) { const e = Math.max(b, u.start + u.count); u.start = Math.min(a, u.start); u.count = e - u.start; } else A.addUpdateRange(a, b - a); A.needsUpdate = true; } // слід чужої машини не скасовує нашого, якщо обидва в одному кадрі
     }
+    this.patch.imprint(px, pz, reach + 1.2);
   }
   inst(c, geo, mat, list, shadow = true) {
     if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = shadow; m.receiveShadow = shadow; m.renderOrder = 1; c.group.add(m); return m; // ліс після землі: у прозорих гілок дорогий кожен піксель

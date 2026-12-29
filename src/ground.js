@@ -12,7 +12,8 @@ export async function loadGround(q) {
   [G.tGA.value, G.tGN.value] = L; L[1].anisotropy = q.an ?? an; G.tTrk.value = a; G.tTrkN.value = b;
 }
 
-const VERT_HEAD = 'attribute vec4 aS, aP, aM; attribute float aL; varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;';
+// aD: густа сітка біля машини (patch.js): на скільки справжня висота відрізняється від звичайної сітки, її нормаль і розритий сніг (зі знаком мінус). Без неї w = 1
+const VERT_HEAD = 'attribute vec4 aS, aP, aM, aD; attribute float aL; uniform vec4 uNear; varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;';
 const HEAD = /* glsl */`
 precision highp sampler2DArray; uniform sampler2DArray tGA, tGN; uniform sampler2D tTrk, tTrkN; uniform float uBlow, uSnowT;
 varying vec4 vM, vS, vPP; varying vec3 vNW; varying float vD, vL;
@@ -48,7 +49,7 @@ float brk = clamp(max(bank * (0.62 + 0.5 * n1.b), dug * (1.0 - 0.75 * rk)), 0.0,
 if (brk > 0.02) {
   vec3 c0 = nrm(1.0, uvm, 0.5), ca = alb(1.0, uvm, 0.5); float w = smoothstep(0.42, 0.72, brk * 0.95 + (c0.z - 0.5) * 0.55 + (n2.r - 0.5) * 0.5);
   if (vD < 28.0) { vec3 c1 = nrm90(1.0, uvm, 1.25); c0.xy = mix(c0.xy, c0.xy * 0.75 + c1.xy * 0.45, 0.8); }
-  slope = mix(slope, slope * 0.35 + c0.xy * 0.95, w); col = mix(col, ca * vec3(0.90, 0.925, 0.955), w); hgt = mix(hgt, c0.z, w);
+  slope = mix(slope, slope * 0.55 + c0.xy * 0.5, w); col = mix(col, ca * vec3(0.90, 0.925, 0.955), w * 0.6); hgt = mix(hgt, c0.z, w); // брили притрушені свіжим снігом: вал м'який, без різких тріщин
   col *= 1.0 - 0.30 * bank * smoothstep(0.52, 0.85, n2.b * 0.6 + n1.a * 0.55) * vec3(0.55, 0.72, 1.0); // бруд із дороги, що його згорнув грейдер
 }
 // --- тротуар уздовж вулиці: стоптаний сніг із піском, стежки до проїзної частини
@@ -128,12 +129,13 @@ const liteColor = (c) => c.replace('gB = dFdy(uvm);', 'gB = dFdy(uvm); { float M
 
 export function groundMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0 });
-  m.userData = { uBlow: { value: 0 }, uT: { value: 0 } };
+  m.userData = { uBlow: { value: 0 }, uT: { value: 0 }, uNear: { value: new THREE.Vector4(0, 0, 0, 0.01) } };
   G.tGA.value ??= flat((i) => [[205, 212, 220, 255], [200, 206, 214, 255], [150, 150, 150, 255], [90, 90, 92, 255], [86, 86, 85, 255], [84, 66, 50, 255]][i], COUNT); G.tGN.value ??= flat(() => [128, 128, 128, 255], COUNT);
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, G, { uBlow: m.userData.uBlow, uSnowT: m.userData.uT });
+    Object.assign(s.uniforms, G, { uBlow: m.userData.uBlow, uSnowT: m.userData.uT, uNear: m.userData.uNear });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_HEAD)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvS = aS; vPP = aP; vM = aM; vL = aL; vNW = normal; vD = length((modelViewMatrix * vec4(position, 1.0)).xyz);');
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal; float nearW = 0.0; if (aD.w < 0.0) { nearW = 1.0 - smoothstep(uNear.z, uNear.w, distance((modelMatrix * vec4(position, 1.0)).xz, uNear.xy)); objectNormal = normalize(mix(normal, vec3(aD.y, sqrt(max(0.0, 1.0 - aD.y * aD.y - aD.z * aD.z)), aD.z), nearW)); }')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += aD.x * nearW; vS = aS; vS.y = mix(aS.y, -1.0 - aD.w, nearW); vPP = aP; vM = aM; vL = aL; vNW = objectNormal; vD = length((modelViewMatrix * vec4(position, 1.0)).xyz);');
     // Світло розходиться в снігу на кілька сантиметрів, тож дрібний рельєф дає м'якші тіні, ніж на асфальті: половину беремо від рівної поверхні
     let pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = saturate( mix( dotNL, mix( dot( snowG, directLight.direction ), dotNL, 0.52 ) + 0.02, snowW ) );')
       .replace('reflectedLight.directSpecular += irradiance * specularBRDF', 'reflectedLight.directSpecular += saturate( dot( geometryNormal, directLight.direction ) ) * directLight.color * specularBRDF');

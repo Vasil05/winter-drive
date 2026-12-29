@@ -32,10 +32,10 @@ const $ = (id) => document.getElementById(id);
 const store = { get(k, d) { try { return localStorage.getItem('peremety.' + k) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('peremety.' + k, v); } catch { /* приватний режим */ } } };
 const QUALITY = {
   low: { scale: 0.7, msaa: 0, shadow: 0, snow: 6000, vol: 8, blur: 0, trees: 110, ahead: 7, behind: 1, rows: 1.5, tex: 256, mirror: 0, live: 0, cars: 0.6 },
-  medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 9, behind: 2, rows: 3, tex: 512, mirror: 512, live: 128, cars: 0.85 },
-  high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 10, behind: 2, rows: 4, tex: 512, mirror: 768, live: 256, cars: 1 },
+  medium: { scale: 1, msaa: 4, shadow: 1024, snow: 15000, vol: 12, blur: 5, trees: 190, ahead: 9, behind: 2, rows: 3, fine: 10, tex: 512, mirror: 512, live: 128, cars: 0.85 },
+  high: { scale: 1.5, msaa: 4, shadow: 2048, snow: 26000, vol: 20, blur: 7, trees: 260, ahead: 10, behind: 2, rows: 4, fine: 13, tex: 512, mirror: 768, live: 256, cars: 1 },
   // Єдиний режим телефона: на вигляд як середній, але легший. Дрібні картинки, половина згладжування, тіні й відблиски через кадр (див. draw)
-  phone: { scale: 1.4, msaa: 2, shadow: 1024, snow: 10000, vol: 8, blur: 0, trees: 150, ahead: 6, behind: 1, rows: 2, tex: 256, an: 2, mirror: 256, live: 128, cars: 0.8 },
+  phone: { scale: 1.4, msaa: 2, shadow: 1024, snow: 10000, vol: 8, blur: 0, trees: 150, ahead: 6, behind: 1, rows: 2, fine: 7, tex: 256, an: 2, mirror: 256, live: 128, cars: 0.8 },
 };
 const coarse = PHONE, app = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || !!navigator.standalone; // телефон; відкрито з іконки на Початковому екрані
 const qName = coarse ? 'phone' : store.get('q', 'medium'), Q = QUALITY[qName] ?? QUALITY.medium;
@@ -292,6 +292,7 @@ async function boot() {
     if (veh.jump) { const j = veh.jump; veh.jump = null; if (S.playing && j.d > 2.5) { const best = +store.get('jump', 0), rec = j.d > best; if (rec) store.set('jump', j.d.toFixed(1)); toast(`Стрибок ${j.d.toFixed(1).replace('.', ',')} м${rec ? ', рекорд!' : ''}`); } }
     if (S.playing && S.intro && !$('titles').className) { const n = placeAt(veh.p[2]); if (n !== S.seen) { S.seen = n; if (n) titles.show([{ t: n, k: 'big' }, { t: n === 'Рівне' ? 'Обласний центр' : 'Село, Рівненська область', k: 'place' }], { hold: 2200, cps: 18 }); } }
     look(false); if ((S.treads += dt) > 0.045) { S.treads = 0; if (Math.abs(veh.speed) > 0.1) world.imprint(veh.p[0], veh.p[2]); S.turn = (S.turn ?? 0) + 1; const L = traffic.cars.filter((c) => c.trod && Math.hypot(c.p[0] - veh.p[0], c.p[2] - veh.p[2]) < 60); if (L.length) { const c = L[S.turn % L.length]; c.trod = false; world.imprint(c.p[0], c.p[2], 2.6); } }
+    world.patch.update(world.chunks, veh.p[0], veh.p[2], veh.v[0], veh.v[2], dt, 1.3, S.warm);
     if ((S.old = (S.old ?? 0) + dt) > 20) { S.old = 0; forget(veh.p[0], veh.p[2]); }
     if (S.playing || S.warm) traffic.update(dt, veh, head.on && head.isHigh, sound, performance.now() / 1000 % 1000);
     if (S.skyAuto && S.playing && (S.skyT -= dt) < 0) { S.skyT = 110 + Math.random() * 120; setSky(S.sky === 1 ? (Math.random() < 0.6 ? 2 : 0) : 1); }

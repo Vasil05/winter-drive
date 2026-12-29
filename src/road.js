@@ -77,6 +77,14 @@ export function traceAt(x, z) {
   }
   return trace;
 }
+// Те саме, але згладжено на 0,3 м: таким слід малюється. Фізика читає traceAt
+const soft = { cut: 0, pack: 0 }, WX = new Float64Array(6), WZ = new Float64Array(6), bell = (d) => { d = Math.abs(d) / 1.5; return d >= 2 ? 0 : d > 1 ? (2 - d) ** 3 / 6 : 2 / 3 - d * d + d * d * d / 2; };
+export function softTrace(x, z) {
+  soft.cut = soft.pack = 0; if (!blocks.size) return soft; const gx = x / CELL - 0.5, gz = z / CELL - 0.5, i0 = Math.floor(gx) - 2, j0 = Math.floor(gz) - 2; if (!(block(Math.floor(i0 / BN), Math.floor(j0 / BN)) || block(Math.floor((i0 + 5) / BN), Math.floor((j0 + 5) / BN)) || block(Math.floor(i0 / BN), Math.floor((j0 + 5) / BN)) || block(Math.floor((i0 + 5) / BN), Math.floor(j0 / BN)))) return soft;
+  let sx = 0, sz = 0; for (let k = 0; k < 6; k++) { sx += WX[k] = bell(i0 + k - gx); sz += WZ[k] = bell(j0 + k - gz); }
+  for (let b = 0; b < 6; b++) { const cj = j0 + b, bj = Math.floor(cj / BN), rj = (cj - bj * BN) * BN; for (let a = 0; a < 6; a++) { const ci = i0 + a, bi = Math.floor(ci / BN), B = block(bi, bj); if (!B) continue; const n = rj + ci - bi * BN, w = WX[a] * WZ[b]; soft.cut += B.cut[n] * w; soft.pack += B.pack[n] * w; } }
+  const k = 1 / (sx * sz); soft.cut *= k; soft.pack *= k; return soft;
+}
 const B0 = (c) => Math.floor(c / BN) * BN;
 const virgin = { h: 0, depth: 0 };
 // Вдавити сніг у точці до висоти y; повертає, скільки метрів снігу знято

@@ -21,7 +21,7 @@ import { Pops } from './pops.js';
 import { Radio } from './radio.js';
 import { Traffic } from './traffic.js';
 import { Fleet, Glows } from './fleet.js';
-import { Titles, theme, typeTick } from './intro.js';
+import { Titles, typeTick } from './intro.js';
 import { MiniMap } from './minimap.js';
 import { autopilot, safeSpeed, foot } from './autopilot.js';
 import { Choice, Slide, row, screen } from './deck.js';
@@ -104,7 +104,7 @@ async function boot() {
   const hazLamp = () => $('bHaz').setAttribute('aria-pressed', car.hazard);
   const actions = {
     KeyC: () => { setCam(CYCLE[(CYCLE.indexOf(S.cam) + 1) % CYCLE.length]); store.set('cam', S.cam); toast(S.cam !== FREE ? 'Камера: ' + CAMS[S.cam].toLowerCase() : coarse ? 'Вільна камера: газ і гальмо рухають, палець дивиться' : 'Вільна камера: WASD летіти, E Q вгору-вниз. Машина на стрілках'); }, Digit2: full, KeyR: toRoad, KeyF: () => { head.toggleHigh(); car.highOn = head.isHigh; toast(head.isHigh ? 'Дальнє світло' : 'Ближнє світло'); }, KeyJ: () => { head.toggleFog(); toast(head.fog ? 'Протитуманки увімкнено' : 'Протитуманки вимкнено'); }, KeyX: () => level(1), KeyZ: () => level(-1), KeyK: () => setSky((S.sky + 1) % 3, true),
-    KeyI: () => { car.domeOn = !car.domeOn; toast(car.domeOn ? 'Світло в салоні' : 'Світло в салоні вимкнено'); }, KeyB: () => { wake(); S.theme?.stop(); radio.toggle(); }, Period: () => { wake(); radio.next(1); }, Comma: () => { wake(); radio.next(-1); },
+    KeyI: () => { car.domeOn = !car.domeOn; toast(car.domeOn ? 'Світло в салоні' : 'Світло в салоні вимкнено'); }, KeyB: () => { wake(); radio.toggle(); }, Period: () => { wake(); radio.next(1); }, Comma: () => { wake(); radio.next(-1); },
     KeyH: () => { head.on = !head.on; toast(head.on ? 'Фари увімкнено' : 'Фари вимкнено'); },
     KeyV: () => { car.wiper = (car.wiper + 1) % 3; toast(['Двірники вимкнено', 'Двірники', 'Двірники швидко'][car.wiper]); }, KeyL: () => { S.bright = !S.bright; toast(S.bright ? 'Світліша ніч: видно всю трасу' : 'Звичайна ніч'); },
     KeyT: () => actions.Digit4(), Digit4: () => { const on = veh.assist.esp = !veh.assist.esp; store.set('esp', on ? 1 : 0); espLamp(); const t = on ? 'Стабілізація увімкнена' : 'Стабілізація вимкнена: машина йде боком'; toast(t); if (!S.playing) { line(t); syncDeck(); } },
@@ -149,9 +149,9 @@ async function boot() {
   addEventListener('dragenter', (e) => { if (files(e)) { over++; document.body.classList.add('drop'); } }); addEventListener('dragleave', (e) => { if (files(e) && --over <= 0) { over = 0; document.body.classList.remove('drop'); } }); addEventListener('dragover', (e) => { if (files(e)) e.preventDefault(); });
   addEventListener('drop', (e) => { if (!files(e)) return; e.preventDefault(); over = 0; document.body.classList.remove('drop'); wake(); radio.add(e.dataTransfer.files); });
   const begin = (tour) => { S.tour = tour; S.started = true; S.newRoute = false; menu(false); S.yaw = S.pitch = 0; wake(); if (tour) toast(S.cam === FREE ? 'Машина їде сама. Стрілки повертають кермо тобі' : coarse ? 'Машина їде сама. Торкнись стрілки, щоб узяти кермо' : 'Машина їде сама. Натисни W, щоб узяти кермо'); };
-  const intro = (route) => { // вітальні титри: раз на запуск сторінки
-    S.intro = true; S.seen = placeAt(veh.p[2]); const where = [['Рівненська область. Село Мости.'], ['Рівненська область. Місто Рівне.'], ['Рівненська область. Траса на Рівне.'], ['Перевал. Далі тільки вниз.'], ['Нічна траса. Чотири смуги.'], ['Ралійна траса. Грязюка.'], ['Рівненська область. Село Мости.']][route] ?? ['Рівненська область.'];
-    if (sound && !radio.on && !sound.muted) S.theme = theme(sound.c, sound.mix); titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, ...where.map((t) => ({ t, k: 'place' }))], { bars: true, hold: 3200, cps: 13 });
+  const intro = () => { // вітальні титри: раз на запуск сторінки
+    S.intro = true; S.seen = placeAt(veh.p[2]);
+    titles.show([{ t: 'Вітаємо вас в Україні', k: 'big' }, { t: 'Рівненська область', k: 'place' }], { bars: true, hold: 3200, cps: 13 });
   };
   const titles = new Titles($('titles'), () => { if (sound && !sound.muted && S.playing) typeTick(sound.c, sound.mix); });
   // Де ми зараз: назва, коли в'їжджаємо в село чи місто
@@ -169,7 +169,7 @@ async function boot() {
   $('go').onclick = async () => { if (S.loading) return; wake(); if (coarse && !app && screen.can && !screen.on) screen.wide(); // повний екран браузер дозволяє лише одразу після дотику
     if (!S.late) { hold1('Ще мить…'); await late; free1(); }
     const pick = S.carPick; if (pick && pick !== carName) { await setCar(pick); if (carName !== pick) return photo(); hold1('Викочуємо машину…'); await next(); await warm(); free1(); }
-    const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(rt); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
+    const w = S.newRoute && HINT[S.route]; if (S.newRoute) GO[S.route](); const first = !S.intro, rt = S.route; begin(rt === TOUR); if (first) intro(); if (w) setTimeout(() => toast(w), first ? 4200 : 0); };
 
   // --- головне меню: усе, що вмикається клавішами, є й тут
   const setCar = async (k) => {

@@ -1,5 +1,7 @@
 // Земля без ям і дір: збирає всі сітки світу так, як їх малює гра, і звіряє з висотою, якою їде машина. Без браузера, на всіх ядрах.
 import { register } from 'node:module'; import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'; import { availableParallelism } from 'node:os';
+const root = new URL('../vendor/', import.meta.url).href;
+register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { if (s === 'three') return { url: '${root}three.module.js', shortCircuit: true }; if (s.startsWith('three/addons/')) return { url: '${root}addons/' + s.slice(13), shortCircuit: true }; return n(s, c); }`));
 const PARTS = 12, SPAN = 9600, ZONES = ['дорога', 'узбіччя', 'біля дороги', 'поле'];
 if (isMainThread) {
   const sum = {}, bad = []; let next = 0, broke = 0;
@@ -9,11 +11,11 @@ if (isMainThread) {
   for (const z of ZONES) { check(`${z}: точок перевірено`, sum[z] ?? 0, 5e4, 1e9); check(`${z}: дір`, sum[z + ' діра'] ?? 0, 0, 0); if (z !== 'поле') { check(`${z}: ям, глибших за 40 см`, sum[z + ' яма'] ?? 0, 0, 0); check(`${z}: горбів, вищих за 40 см`, sum[z + ' горб'] ?? 0, 0, 0); } }
   const n = (sum['поле яма'] ?? 0) + (sum['поле горб'] ?? 0); check('поле: сітка розходиться з висотою на понад 40 см, точок', n, 0, 250); // пологі місця за 14 м від дороги, з 2 мільйонів точок
   check('поле: найбільша розбіжність, см', Math.round(Math.max(0, ...bad.map((b) => Math.abs(b[5]) || 0)) * 100), 0, 90);
+  // Стики кільця з дорогами: сніг і асфальт переходять без уступу (межа — на скільки змінюється висота за 25 см їзди)
+  { const o = {}, { ARMS, at } = await import('../src/net.js'), { surface } = await import('../src/road.js'); for (const a of ARMS) { const A = at(a.in, 0, 0, {}), B = at(a.out, a.out.len, 0, {}), C = at(a.in, 1, 0, {}), x = (A.x + B.x) / 2, z = (A.z + B.z) / 2, l = Math.hypot(C.x - A.x, C.z - A.z), hx = (C.x - A.x) / l, hz = (C.z - A.z) / l; let m = 0; for (let u = -14; u <= 14; u += 0.25) for (let t = -3, h0; t <= 3; t += 0.25) { const h = surface(x + hx * t + hz * u, z + hz * t - hx * u, o).h; if (h0 !== undefined) m = Math.max(m, Math.abs(h - h0)); h0 = h; } check(`стик кільця, ${a.road?.name ?? 'головна'} ${a.q}: найбільший уступ, см`, Math.round(m * 100), 0, 13); } }
   if (broke) for (const b of bad.slice(0, 12)) console.log('    ', b.join(' '));
   console.log(broke ? `\nНе збіглося: ${broke}` : '\nУсе гаразд'); process.exit(broke ? 1 : 0);
 }
-const root = new URL('../vendor/', import.meta.url).href;
-register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { if (s === 'three') return { url: '${root}three.module.js', shortCircuit: true }; if (s.startsWith('three/addons/')) return { url: '${root}addons/' + s.slice(13), shortCircuit: true }; return n(s, c); }`));
 const { World } = await import('../src/world.js'), { paths, gather, at, TUNNELS } = await import('../src/net.js'), { surface, toWorldX, edge } = await import('../src/road.js');
 const part = workerData, C = 1, T = 64, H = new Map(), zone = (z) => Math.floor((z + SPAN / 2) / SPAN * PARTS); // C — крок перевірки в метрах
 const tile = (i, j) => { const a = Math.floor(i / T), b = Math.floor(j / T), k = a * 65536 + b; let t = H.get(k); if (!t) H.set(k, t = { i: a * T, j: b * T, y: new Float32Array(T * T).fill(-1e9) }); return t; };

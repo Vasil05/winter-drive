@@ -153,8 +153,8 @@ export function untouched(x, z, o) {
   if (ap > 0) e = Math.min(e, Math.max(-0.35, e - ap)); // на трасі є розчищене узбіччя: зачепив край і не вилетів
   const p = c0.p, u0 = c0.u, tun = p ? p.tun[c0.i] : 0, a = Math.max(0, e + ROAD_HALF), u = u0 < 0 ? -a : a, wd = p ? 0 : wild(z), wl = a > 3 ? wd : 0, us = wl > 0 ? sideU(x, z) : u, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(us, z))) : 1; // gate: з'їзд на ґрунтівку, валу там немає
   o.tun = tun; const K = p ? p.K[c0.i] * u0 : 0, k = tun ? 0 : Math.max(smooth(4, 24, e0) * (1 - wd), K > 0.28 ? smooth(0.28, 0.55, K) * smooth(1, 5, e0) : 0), base = k > 0 ? lerp(y, field(x, z), k) : y;
-  // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю
-  const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - 0.8 * ct) * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
+  // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю. Плями снігу криві, не вздовж осей x і z
+  const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - 0.8 * ct) * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.31 + z * 0.12 + 2.2 * noise2(x * 0.17, z * 0.17 + 9), z * 0.17 - x * 0.07 + 1.4 * noise2(x * 0.23 + 5, z * 0.23)))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
   const off = tun ? 0 : smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.75, a);
   let rut = 0, depth, h;
   if (a < 4.6 || tun) {

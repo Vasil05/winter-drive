@@ -9,6 +9,23 @@ import { PHONE } from './phone.js';
 {
   const k = 'lights_fragment_begin', C = THREE.ShaderChunk, wrap = (src, light, cond) => src.replace(new RegExp(`(for \\( int i = 0; i < ${light}; i \\+\\+ \\) \\{)([\\s\\S]+?)(\\n\\t\\}\\s+#pragma unroll_loop_end)`), `$1\n#if ${cond}$2\n#endif$3`);
   C[k] = wrap(wrap(C[k], 'NUM_POINT_LIGHTS', '( ! defined( CAR ) && UNROLLED_LOOP_INDEX < 4 || defined( CAR ) ) && ( ! defined( WALL ) || UNROLLED_LOOP_INDEX > 2 )'), 'NUM_SPOT_LIGHTS', '! defined( CAR ) || UNROLLED_LOOP_INDEX > 1');
+  // Точкове світло номер 3 — задні ліхтарі машини гравця (car.tail). Воно світить із двох місць, від лівого й правого скла, і лише назад, тож відсвіт на снігу
+  // починається під самими ліхтарями й гасне далі від бампера. Рахується за один раз, як звичайна лампа: distance у ньому — курс машини, decay — піввідстань між ліхтарями
+  C[k] = C[k].replace(/(getPointLightInfo\([^;]+;)/, `$1
+    #if UNROLLED_LOOP_INDEX == 3
+    { vec3 tB = - ( viewMatrix * vec4( sin( pointLight.distance ), 0.0, cos( pointLight.distance ), 0.0 ) ).xyz, tR = ( viewMatrix * vec4( cos( pointLight.distance ), 0.0, - sin( pointLight.distance ), 0.0 ) ).xyz * pointLight.decay, tP = pointLight.position - geometryPosition;
+      #ifdef CAR
+      tP += tB * 0.75 - viewMatrix[ 1 ].xyz * 0.55; float tK = 0.1; // саму машину підсвічує лише сніг, на який лягло світло
+      #else
+      float tK = 1.0;
+      #endif
+      vec3 tL = tP + tR, tQ = tP - tR; vec2 tD = vec2( dot( tL, tL ), dot( tQ, tQ ) ), tE = vec2( 1.0 );
+      #ifndef CAR
+      tE = clamp( 0.12 - 0.88 * vec2( dot( tL, tB ), dot( tQ, tB ) ) * inversesqrt( tD + 1e-4 ), 0.0, 1.0 );
+      #endif
+      tE *= 0.5 * tK / ( ( tD + 0.12 ) * sqrt( tD + 1e-4 ) ); tL = tL * tE.x + tQ * tE.y; float tW = length( tL ), tF = clamp( 1.0 - tD.x / 324.0, 0.0, 1.0 );
+      directLight.color = pointLight.color * tW * tF * tF; directLight.direction = tL / max( tW, 1e-6 ); directLight.visible = true; }
+    #endif`);
   // Зблизька фара б'є в чужий бампер у сотні разів яскравіше, ніж у дорогу. Око й камера так не бачать: притишуємо те, на що світло падає прямо,
   // тож на машині попереду немає вибілених кругів, а дорога, куди воно лягає навскоси, лишається така сама
   C[k] = C[k].replace(/(inSpotLightMap \? [\s\S]+?)(\n\t\tRE_Direct\()/, `$1

@@ -31,6 +31,7 @@
 - Характер кожної машини: `feel()` у `src/rally.js` рахує його з маси, розваговки, потужності й приводу; у `CARS` можна додати `spool`, `rise`, `swap`, `eff`, `sway`, `hug`.
 - `src/pops.js` вирішує, коли стріляє вихлоп і коли з нього вихоплюється вогник; труби кожної машини в `MODELS` (`src/car.js`): `pipes: [[вліво, висота, вздовж], …]`, по одному запису на отвір.
 - `src/hands.js` клавіші для повзання й паркування, нога на педалі (`foot`) і автоматичне пригальмовування в крутому повороті (`tuck`; із Shift і в заносі його немає). Керованість на 230 км/год і ручник перевіряє `tools/test-speed.mjs`.
+- Задні ліхтарі: місця скла (`rear`) машина знаходить у своїй моделі сама, світло на сніг складається в `update` (`src/car.js`), а форму відсвіту рахує вставка для лампи номер 3 у `src/light.js`.
 - `src/light.js`, `src/fx.js`, `src/post.js` фари, снігопад, світло в повітрі. `Spray` у `src/fx.js`: курява й грудки снігу з-під коліс, а на асфальті в заносі легкий дим гуми (`burn`).
 - Повітря салону чисте: `shelter` у `src/fx.js` вирізає сніжинки й куряву за формою скла (`car.room`). Скільки снігу лягає на скло й як швидко він тане, задано в `STEP` у `src/glass.js`. Місця вихлопних труб — `pipes` у `MODELS` (`src/car.js`)
 - `src/exhaust.js` вихлоп, порахований наживо (AudioWorklet): порядок спалахів, довжини труб, глушник, відсічка й попкорн; `PIPES` — голос кожної машини, перевірка `node tools/test-sound.mjs`. `src/audio.js` зводить його зі снігом, вітром і ударами, а без AudioWorklet грає петлі; `src/skid.js` вереск шин у заносі; `src/radio.js` магнітола для файлів гравця.
@@ -147,6 +148,7 @@
   - `crank-8`: Engine Turning Over v8, conleec (https://freesound.org/s/274460/, CC BY 4.0);
   - `start-6`: Audi A4 1998, mcweigert (https://freesound.org/s/390744/, CC0);
   - `start-8`: Aston Martin V8 Vantage start-up, lmartins (https://freesound.org/s/547057/, CC BY 4.0).
+- `tick-on`, `tick-off`: реле поворотів у салоні, wesleywestmusic (https://freesound.org/s/644427/, CC0).
 - `turbo`: CryHam зі звуку shimsewn (https://freesound.org/people/shimsewn/sounds/87606/), CC BY 4.0.
 - `hit-*`, `thump`, `shift`: Stunt Rally 3 зі звуків Artninja, Halleck, CGEffex (CC BY 4.0), barrigan, The_Matt_Freeman (CC BY 3.0) з Freesound.
 - `snow-*`: справжні кроки по снігу, lwdickens (263490, 263501, CC0) і soundmary (194981, CC BY), Freesound через ESC-50 (https://github.com/karolpiczak/ESC-50, набір загалом CC BY-NC 3.0).

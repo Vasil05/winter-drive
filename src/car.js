@@ -118,11 +118,20 @@ function unseat(model, z0, z1) {
   return out;
 }
 const center = (g) => { g.computeBoundingBox(); return g.boundingBox.getCenter(V3()); };
+// Точки деталі посередині між краями з 24 боків, у площині u, v: так центр знаходиться й у коліс із непарними спицями
+function middle(P, c, u, v) { const o = V3(), q = V3(), d = V3(); for (let k = 0; k < 24; k++) { d.copy(u).multiplyScalar(Math.cos(k * Math.PI / 24)).addScaledVector(v, Math.sin(k * Math.PI / 24)); let lo = 9, hi = -9; for (const p of P) { const x = q.copy(p).sub(c).dot(d); lo = Math.min(lo, x); hi = Math.max(hi, x); } o.addScaledVector(d, (lo + hi) / 24); } return o; }
+const points = (g) => { const p = g.attributes.position; return Array.from({ length: p.count }, (_, i) => V3().fromBufferAttribute(p, i)); };
+// Вісь колеса: напрямок, уздовж якого шина найвужча. У низьких машин колеса в моделі завалені всередину (розвал), і крутитися вони мусять довкола цієї осі, а не довкола рівної
+function wheelAxis(P) {
+  const w = (a) => { let lo = 9, hi = -9; for (const p of P) { const x = p.dot(a); lo = Math.min(lo, x); hi = Math.max(hi, x); } return hi - lo; }; let ax = V3(1, 0, 0), best = w(ax);
+  for (const st of [0.02, 0.005, 0.00125, 0.0003]) for (let go = true; go;) { go = false; for (const [y, z] of [[st, 0], [-st, 0], [0, st], [0, -st]]) { const a = V3(1, ax.y / ax.x + y, ax.z / ax.x + z).normalize(), q = w(a); if (q < best - 1e-6) { best = q; ax = a; go = true; } } }
+  return Math.hypot(ax.y, ax.z) > 0.002 ? ax : V3(1, 0, 0);
+}
 // Вісь керма рахуємо з самого обода: це точки, найдальші від осі серед усіх частин керма. Центр беремо посередині обода з 24 боків, нахил за його площиною, далі уточнюємо
 function rimAxis(l) {
-  const P = l.flatMap((g) => { const p = g.attributes.position; return Array.from({ length: p.count }, (_, i) => V3().fromBufferAttribute(p, i)); }), flat = (L) => thinAxis(new THREE.BufferGeometry().setFromPoints(L)), q = V3(), c = new THREE.Box3().setFromPoints(P).getCenter(V3()); let ax = flat(P);
-  for (let n = 0; n < 5; n++) { const u = V3(1, 0, 0), v = V3().crossVectors(ax, u), o = V3(); for (let k = 0; k < 24; k++) { const d = u.clone().multiplyScalar(Math.cos(k * Math.PI / 24)).addScaledVector(v, Math.sin(k * Math.PI / 24)); let lo = 9, hi = -9; for (const p of P) { const x = q.copy(p).sub(c).dot(d); lo = Math.min(lo, x); hi = Math.max(hi, x); } o.addScaledVector(d, (lo + hi) / 24); }
-    c.add(o); const r = P.map((p) => q.copy(p).sub(c).addScaledVector(ax, -q.dot(ax)).length()), R = r.reduce((a, b) => Math.max(a, b), 0); ax = flat(P.filter((_, i) => r[i] > R * 0.86)); }
+  const P = l.flatMap(points), flat = (L) => thinAxis(new THREE.BufferGeometry().setFromPoints(L)), q = V3(), c = new THREE.Box3().setFromPoints(P).getCenter(V3()); let ax = flat(P);
+  for (let n = 0; n < 5; n++) { const u = V3(1, 0, 0), v = V3().crossVectors(ax, u);
+    c.add(middle(P, c, u, v)); const r = P.map((p) => q.copy(p).sub(c).addScaledVector(ax, -q.dot(ax)).length()), R = r.reduce((a, b) => Math.max(a, b), 0); ax = flat(P.filter((_, i) => r[i] > R * 0.86)); }
   return [c, ax];
 }
 
@@ -149,7 +158,7 @@ export class Car {
   }
   async load(key, spec) {
     const C = MODELS[key], file = await load(C.url), gltf = C.fit ? C.fit(key, file) : file; if (this.model) this.model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }), this.mount.remove(this.model);
-    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.hand = C.eye[0] < 0 ? -1 : 1; /* праве кермо: скло зі щітками віддзеркалене */ this.turnU.uTurnF.value.set(...C.turn[0]); this.turnU.uTurnR.value.set(...C.turn[1]); this.turnU.uTurnK.value = C.turnK ?? 1; this.soilU.uCab.value.set(...(C.cabin ?? [0, 0, 0, 0])); this.mats = {}; this.mRev = this.mLens = this.mTail = null; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
+    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.hand = C.eye[0] < 0 ? -1 : 1; /* праве кермо: скло зі щітками віддзеркалене */ this.turnU.uTurnF.value.set(...C.turn[0]); this.turnU.uTurnR.value.set(...C.turn[1]); this.turnU.uTurnK.value = C.turnK ?? 1; this.soilU.uCab.value.set(...(C.cabin ?? [0, 0, 0, 0])); this.mats = {}; this.mRev = this.mLens = this.mTail = null; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), lean = new THREE.Group(), spin = new THREE.Group(); hub.add(lean); lean.add(spin); hub.spin = spin; M.add(hub); return hub; });
     gltf.scene.updateMatrixWorld(true);
     const stat = {}, wheel = [0, 1, 2, 3].map(() => ({ spin: {}, fix: {} })), dyn = { steer: {}, speed: {}, tach: {} }, tyre = [], put = (o, m, g) => (o[m.name] ??= { m, l: [] }).l.push(g);
     let glassF = null, glassM; const mirrors = [];
@@ -167,7 +176,11 @@ export class Car {
     const add = (parent, set, off = null) => { const r = []; for (const k in set) { const l = set[k].l, mix = l.some((x) => !x.index), g = l.length > 1 ? mergeGeometries(mix ? l.map((x) => (x.index ? x.toNonIndexed() : x)) : l) : l[0]; if (off) g.translate(-off.x, -off.y, -off.z); const q = new THREE.Mesh(g, this.mat(set[k].m)); q.layers.set(1); g.setAttribute('aO', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); q.renderOrder = q.material.transparent ? 3 : -1; /* салон першим: закрите ним не малюється */ parent.add(q); r.push(q); } return r; };
     const fixed = add(M, stat).filter((q) => !q.material.transparent); bakeAO(fixed.map((q) => q.geometry), fixed.filter((q) => q.material.defines.CABIN !== undefined).map((q) => q.geometry));
     this.hubs = tyre.map(center); this.r = (tyre[0].boundingBox.max.y - tyre[0].boundingBox.min.y) / 2;
-    wheel.forEach((w, i) => { add(this.wheels[i].spin, w.spin, this.hubs[i]); add(this.wheels[i], w.fix, this.hubs[i]); });
+    wheel.forEach((w, i) => {
+      const h = this.hubs[i], lean = this.wheels[i].spin.parent.quaternion.setFromUnitVectors(V3(1, 0, 0), wheelAxis(points(tyre[i]))), inv = lean.clone().invert(), O = V3(), Y = V3(0, 1, 0), Z = V3(0, 0, 1), size = V3();
+      for (const k in w.spin) for (const g of w.spin[k].l) { g.translate(-h.x, -h.y, -h.z); g.applyQuaternion(inv); g.computeBoundingBox(); g.boundingBox.getSize(size); if (Math.min(size.y, size.z) < 0.17) continue; const o = middle(points(g), O, Y, Z); if (o.length() < 0.02) g.translate(-o.x, -o.y, -o.z); } // диск, шина й гальмо мають один центр
+      add(this.wheels[i].spin, w.spin); add(this.wheels[i], w.fix, h);
+    });
     // Кермо обертається навколо власної осі
     const pivot = (set, main, hub, ax = thinAxis(main)) => { const G = new THREE.Group(), spin = new THREE.Group(), c = hub ?? center(main.clone()); G.position.copy(c); G.quaternion.setFromUnitVectors(V3(0, 0, 1), ax); const inv = G.quaternion.clone().invert(); for (const k in set) for (const q of set[k].l) { q.translate(-c.x, -c.y, -c.z); q.applyQuaternion(inv); } add(spin, set); G.add(spin); M.add(G); return spin; };
     this.steerG = pivot(dyn.steer, null, ...rimAxis(Object.values(dyn.steer).flatMap((s) => s.l)));

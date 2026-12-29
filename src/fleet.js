@@ -105,7 +105,7 @@ export class Fleet {
       mats.push(body); const lod = MAX.map((n) => ({ n: 0, max: n, mat: inst(n, 16), aI: inst(n, 4), aC: inst(n, 3), aW: inst(n, 2), meshes: [] }));
       for (const [name, j] of PARTS) { // скло й кузов одного рівня беруть ті самі дані машин
         const src = part[name], L = lod[j]; if (!src) continue; const geo = new THREE.BufferGeometry(); for (const a in src.attributes) geo.setAttribute(a, src.attributes[a]); geo.setIndex(src.index); const w = wheels(src.attributes); geo.setAttribute('aWh', w.attr); f.r = w.r || f.r; for (const a of ['aI', 'aC', 'aW']) geo.setAttribute(a, L[a]);
-        const see = /Glass/.test(name), m = new THREE.InstancedMesh(geo, see ? glass : body, 1); m.instanceMatrix = L.mat; m.count = 0; m.frustumCulled = false; m.castShadow = j < 2 && !see; if (see) m.renderOrder = -1; group.add(m); L.meshes.push(m);
+        const see = /Glass/.test(name), m = new THREE.InstancedMesh(geo, see ? glass : body, 1); m.instanceMatrix = L.mat; m.count = 0; m.frustumCulled = false; m.castShadow = !see; /* і найпростіша модель: інакше тінь машини спалахує там, де міняється детальність */ if (see) m.renderOrder = -1; group.add(m); L.meshes.push(m);
       }
       kinds[i] = lod;
     }));

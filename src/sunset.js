@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import './light.js'; // спершу латки фар, потім наші
 import { noise } from './walls.js';
-import { PHONE, dusky } from './phone.js';
+import { PHONE, CAST, dusky } from './phone.js';
 import { clamp, lerp, smooth } from './noise.js';
 
 // Спільне для всіх шейдерів гри. 0: напрям на сонце; w: 0 — ніч, 1 — захід. 1: сяйво довкола сонця. 2: ліхтарі, ніч (1 − захід), —, фари.
@@ -52,7 +52,7 @@ vec3 geometryPosition = - vViewPosition;`);
       #ifdef CAR
       sC.z -= uTod[ 5 ].x;
       #endif
-      vec2 sE = abs( sC.xy * 2.0 - 1.0 ); directLight.color *= mix( $1sC ), 1.0 - 0.45 * directionalLightShadow.shadowIntensity, smoothstep( 0.84, 0.98, max( sE.x, sE.y ) ) ); }`);
+      vec2 sE = abs( sC.xy * 2.0 - 1.0 ); directLight.color *= mix( $1sC ), 1.0 - 0.45 * directionalLightShadow.shadowIntensity, smoothstep( 0.68, 0.98, max( sE.x, sE.y ) ) ); }`);
   const dir = C[L].indexOf('directionalLight = directionalLights[ i ];'), re = C[L].indexOf('RE_Direct(', dir); if (dir < 0 || !C[L].includes('vec2 sE')) console.warn('sunset.js: сонце не вставлено');
   C[L] = C[L].slice(0, re) + 'directLight.color *= SUNK; sunLit = directLight.color;\n\t\t' + C[L].slice(re);
   swap(L, 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * ( AMBK )');
@@ -118,8 +118,8 @@ export class Sunset {
   constructor({ scene, renderer, Q, hemi, sun, sky, fog, car, head, spray, fall }) {
     Object.assign(this, { hemi, sun, sky, fog, car, fleet: null, head, spray, fall, shadows: Q.shadow > 0 }); this.on = false; this.t = 0; this.k = 0; this.b = 0; this.lit = 0; this.gain = 0; fill(TOD, 0, 0); if (PHONE) return; this.env = new Env(renderer, car);
     // Карта тіней одна: на заході її бере сонце, уночі фари
-    const n = Q.shadow, h = sun.shadow, c = h.camera; sun.castShadow = n > 0; h.mapSize.set(n > 1024 ? n * 1.5 : n * 2, n > 1024 ? n * 0.75 : n); h.autoUpdate = false; h.intensity = 0; h.radius = 1.6; h.bias = -0.0022; h.normalBias = 0.05;
-    this.half = [72, 32]; c.left = -this.half[0]; c.right = this.half[0]; c.bottom = -this.half[1]; c.top = this.half[1]; c.near = 1; c.far = 300; c.updateProjectionMatrix(); scene.add(sun.target); sun.position.copy(MOON); TOD[20] = 4.5 / 299; TOD[14] = 1 / 5;
+    const n = Q.shadow, h = sun.shadow, c = h.camera; sun.castShadow = n > 0; h.mapSize.set(n > 1024 ? n * 1.5 : n * 2, n > 1024 ? n * 0.75 : n); h.autoUpdate = false; h.intensity = 0; h.radius = 1.6; h.bias = -0.0022 * 299 / 364; h.normalBias = 0.05;
+    this.half = [72, 32]; c.left = -this.half[0]; c.right = this.half[0]; c.bottom = -this.half[1]; c.top = this.half[1]; c.near = 1; c.far = 365; c.updateProjectionMatrix(); scene.add(sun.target); sun.position.copy(MOON); TOD[20] = 4.5 / 364; TOD[14] = 1 / 5;
     this.right = new THREE.Vector3(SUN.z, 0, -SUN.x).normalize(); this.up = new THREE.Vector3().crossVectors(SUN, this.right); this.c = new THREE.Vector3();
   }
   set(on, quick) { if (PHONE) return; this.on = on; if (quick) this.t = on ? 1 : 0; }
@@ -135,11 +135,12 @@ export class Sunset {
     this.y0 = this.y0 === undefined || Math.abs(this.y0 - veh.p[1]) > 25 ? veh.p[1] : lerp(this.y0, veh.p[1], 0.02); TOD[12] = DUSK.low * k * (1 - tun); TOD[13] = this.y0; TOD[15] = tun; TOD[22] = lerp(1, 0.1 / DUSK.hs[1], k);
     const own = this.shadows ? 1 - smooth(0, 0.5, k) : 0; this.head.power = TOD[11]; for (const l of this.head.lamps) { l.shadow.intensity = own; l.shadow.autoUpdate = own > 0; } h.intensity = this.shadows ? Math.min(1, lit * 4) : 0; this.car.cast(h.intensity > 0);
     if (Math.abs(k - this.gain) > 0.03 || k !== this.gain && (k === 0 || k === 1)) { this.gain = k; this.car.day = k; this.car.shine(...(this.car.shone ?? [false, false])); } this.car.sky = k > 0 ? mul(DUSK.amb, k) : null; for (const m of this.fleet?.mats ?? []) m.envMapIntensity = (m.userData.env ??= m.envMapIntensity) * lerp(1, 0.38, k);
-    if (day) this.place(veh); else { sun.target.position.set(0, 0, 0); sun.position.copy(MOON); } sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); if (h.intensity > 0) h.needsUpdate = true;
+    if (day) this.place(veh); else { CAST.value[2] = 0; sun.target.position.set(0, 0, 0); sun.position.copy(MOON); } sun.updateMatrixWorld(); sun.target.updateMatrixWorld(); if (h.intensity > 0) h.needsUpdate = true;
   }
   // Карта тіней їде разом із машиною кроками в цілі точки, тож краї тіней не мерехтять
   place(veh) {
     const { right: r, up: u, c, sun, half: [a, b] } = this, m = sun.shadow.mapSize, f = Math.hypot(veh.F[0], veh.F[2]) || 1, k = 38; c.set(veh.p[0] + veh.F[0] / f * k, veh.p[1] + 2, veh.p[2] + veh.F[2] / f * k);
-    const px = 2 * a / m.x, py = 2 * b / m.y, x = Math.round(c.dot(r) / px) * px, y = Math.round(c.dot(u) / py) * py, z = c.dot(SUN); c.copy(r).multiplyScalar(x).addScaledVector(u, y).addScaledVector(SUN, z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 170);
+    const px = 2 * a / m.x, py = 2 * b / m.y, x = Math.round(c.dot(r) / px) * px, y = Math.round(c.dot(u) / py) * py, z = c.dot(SUN); c.copy(r).multiplyScalar(x).addScaledVector(u, y).addScaledVector(SUN, z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 235);
+    const F = veh.F, l = 60 / Math.hypot(SUN.x, SUN.z); CAST.value.set([veh.p[0] + SUN.x * l + F[0] / f * 30, veh.p[2] + SUN.z * l + F[2] / f * 30, 165]);
   }
 }

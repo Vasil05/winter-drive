@@ -70,6 +70,9 @@ function beam(high, fog) {
   const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat, THREE.HalfFloatType);
   t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
 }
+// Далекі відрізки світу тіней не кидають (world.js, detail), і вмикаються вони цілим шматком. Тож тінь від фар плавно зникає ще до тієї межі
+{ const L = 'lights_fragment_begin', C = THREE.ShaderChunk, a = 'spotLightShadow.shadowIntensity, spotLightShadow.shadowBias'; if (!C[L].includes(a)) console.warn('light.js: немає ' + a);
+  C[L] = C[L].replace(a, `spotLightShadow.shadowIntensity * ( 1.0 - smoothstep( ${PHONE ? '32.0, 56.0' : '52.0, 84.0'}, vSpotLightCoord[ i ].w ) ), spotLightShadow.shadowBias`); }
 export const HEAD = { // спільні uniform-и
   uHeadM: { value: new THREE.Matrix4() }, uHeadP: { value: new THREE.Vector3() }, uHeadC: { value: new THREE.Vector3() }, uHeadS: { value: new THREE.Vector3() }, uAirR: { value: new THREE.Vector3() }, uAirL: { value: new THREE.Vector3() }, uCookie: { value: null },
 };

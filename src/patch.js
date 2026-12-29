@@ -1,22 +1,26 @@
 // Дрібна сітка снігу навколо машини: вали, колії й розриті замети тут м'які, без граней. Далі лишається звичайна сітка (world.js).
 // Звичайна сітка поділена на блоки приблизно 3×4 м. Блок поруч із машиною отримує свою густу копію, а в самій сітці ці клітинки гаснуть.
 // Кожна вершина копії знає і висоту звичайної сітки, і справжню (aD); шейдер плавно переходить від однієї до другої за відстанню до машини,
-// тому на межі копія лежить точно на звичайних трикутниках: ні щілин, ні стрибків. Усі блоки лежать в одному буфері й малюються за один раз.
+// тому на межі копія лежить точно на звичайних трикутниках: ні щілин, ні стрибків.
+// Блоки лежать по PAGE штук в окремих невеликих буферах: колеса щокадру міняють сніг, а браузер (надто Safari) заради кількох чисел може копіювати весь буфер.
+// Тому один великий спільний буфер гальмував. До того ж сторінку, якої не видно, відеокарта не малює зовсім.
 import * as THREE from 'three';
 import { untouched, softTrace, isFresh } from './road.js';
 import { clamp } from './noise.js';
 import { PHONE } from './phone.js';
 
-const STEP = PHONE ? 0.24 : 0.16, VMAX = 1024, IMAX = 6 * 31 * 31, FADE = 3; // VMAX, IMAX — найбільше вершин та індексів у блоці
+const STEP = PHONE ? 0.24 : 0.16, VMAX = 1024, IMAX = 6 * 31 * 31, FADE = 3, PAGE = 4; // VMAX, IMAX — найбільше вершин та індексів у блоці
 const FS = 9, FD = 14; // чисел на вершину: незмінні (aP, aM, aL) і ті, що міняються від коліс (місце, aD, нормаль, aS)
 export class Patch {
   constructor(scene, material, reach) {
     this.reach = reach; this.on = new Map(); this.r = 0; this.job = null; this.spent = 0; this.U = material.userData.uNear.value; if (!reach) return;
-    const side = 2 * reach + 5, n = this.slots = Math.ceil(side * side / (PHONE ? 9 : 8)); this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
-    const buf = (k) => new THREE.InterleavedBuffer(new Float32Array(n * VMAX * k), k).setUsage(THREE.DynamicDrawUsage), S = this.S = buf(FS), D = this.D = buf(FD), g = this.geo = new THREE.BufferGeometry(), at = (name, b, size, off) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(b, size, off));
-    at('position', D, 3, 0); at('aD', D, 4, 3); at('normal', D, 3, 7); at('aS', D, 4, 10); at('aP', S, 4, 0); at('aM', S, 4, 4); at('aL', S, 1, 8);
-    g.setIndex(this.I = new THREE.BufferAttribute(new Uint32Array(n * IMAX), 1).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
-    const m = this.mesh = new THREE.Mesh(g, material); m.frustumCulled = false; m.receiveShadow = true; m.visible = false; scene.add(m);
+    const side = 2 * reach + 5, n = this.slots = Math.ceil(side * side / (PHONE ? 9 : 8) / PAGE) * PAGE; this.o = new THREE.Vector3();
+    this.pages = Array.from({ length: n / PAGE }, () => {
+      const buf = (k) => new THREE.InterleavedBuffer(new Float32Array(PAGE * VMAX * k), k).setUsage(THREE.DynamicDrawUsage), S = buf(FS), D = buf(FD), geo = new THREE.BufferGeometry(), at = (name, b, size, off) => geo.setAttribute(name, new THREE.InterleavedBufferAttribute(b, size, off));
+      at('position', D, 3, 0); at('aD', D, 4, 3); at('normal', D, 3, 7); at('aS', D, 4, 10); at('aP', S, 4, 0); at('aM', S, 4, 4); at('aL', S, 1, 8);
+      const I = new THREE.BufferAttribute(new Uint32Array(PAGE * IMAX), 1).setUsage(THREE.DynamicDrawUsage); geo.setIndex(I); geo.setDrawRange(0, 0); geo.boundingSphere = new THREE.Sphere();
+      const mesh = new THREE.Mesh(geo, material); mesh.receiveShadow = true; mesh.visible = false; scene.add(mesh); return { S, D, I, geo, mesh, free: Array.from({ length: PAGE }, (_, i) => PAGE - 1 - i), on: new Set() };
+    });
   }
   // Блоки відрізка: які ряди й стовпчики сітки, де середина й наскільки великий
   blocks(c) {
@@ -33,21 +37,31 @@ export class Patch {
   // На 30 км/год густа сітка повна, до 60 її немає: на ходу граней не видно, а час потрібен дорозі попереду
   update(chunks, x, z, vx, vz, dt, ms, force) {
     if (!this.reach) return; const sp = Math.hypot(vx, vz), R = this.reach * clamp((17 - sp) / 8, 0, 1), t0 = performance.now(), fx = x + vx * 0.3, fz = z + vz * 0.3;
-    if (this.mesh.visible && Math.hypot(x - this.mesh.position.x, z - this.mesh.position.z) > 400) this.shift(x, z);
+    if (this.on.size && Math.hypot(x - this.o.x, z - this.o.z) > 400) this.shift(x, z);
     for (const b of this.on.values()) if (b.dead || b.T !== b.c.ter || Math.hypot(b.x - x, b.z - z) - b.r > R + 2.5) this.drop(b);
-    if (this.job && (this.job.b.dead || this.job.b.T !== this.job.b.c.ter)) { this.free.push(this.job.b.slot); this.job = null; }
+    if (this.job && (this.job.b.dead || this.job.b.T !== this.job.b.c.ter)) { this.job.b.pg.free.push(this.job.b.slot); this.job = null; }
     if (R > 2) for (;;) {
       if (!this.job) { let best, bd = 1e9; for (const c of this.near(chunks, x, z)) for (const b of this.blocks(c)) { if (b.slot >= 0 || Math.hypot(b.x - x, b.z - z) - b.r > R) continue; const f = Math.hypot(b.x - fx, b.z - fz) - b.r; if (f < bd) { bd = f; best = b; } }
-        if (!best || !this.free.length) break; if (!this.on.size) this.shift(x, z); best.slot = this.free.pop(); this.job = { b: best, it: this.build(best) }; }
+        const pg = best && this.page(best); if (!pg) break; if (!this.on.size) this.shift(x, z); best.pg = pg; best.slot = pg.free.pop(); this.job = { b: best, it: this.build(best) }; }
       let s; do s = this.job.it.next(); while (!s.done && (force || performance.now() - t0 < ms)); if (!s.done) break;
-      const b = this.job.b; this.job = null; this.on.set(b, b); this.hide(b, true); if (!force && performance.now() - t0 >= ms) break;
+      const b = this.job.b; this.job = null; this.on.set(b, b); b.pg.on.add(b); this.bound(b.pg); this.hide(b, true); if (!force && performance.now() - t0 >= ms) break;
     }
     this.spent = force ? 0 : performance.now() - t0; let to = R; for (const c of this.near(chunks, x, z)) for (const b of this.blocks(c)) if (!this.on.has(b)) to = Math.min(to, Math.max(0, Math.hypot(b.x - x, b.z - z) - b.r)); // далі за перший незбудований блок копії не видно
-    this.r = force ? to : Math.min(to, this.r + dt * 9); this.U.set(x, z, Math.max(0, this.r - FADE), Math.max(0.01, this.r)); this.mesh.visible = this.on.size > 0;
+    this.r = force ? to : Math.min(to, this.r + dt * 9); this.U.set(x, z, Math.max(0, this.r - FADE), Math.max(0.01, this.r));
   }
   *near(chunks, x, z) { for (const c of chunks.values()) if (c.ter && Math.abs(c.cz - z) < 75 && (!c.p || c.fine && Math.abs(c.cx - x) < 75)) yield c; }
   // Числа в буфері рахуємо від місця сітки, щоб не втрачати точності далеко від нуля
-  shift(x, z) { const p = this.mesh.position, dx = Math.round(x) - p.x, dz = Math.round(z) - p.z, A = this.D.array; if (!dx && !dz) return; for (let i = 0; i < A.length; i += FD) { A[i] -= dx; A[i + 2] -= dz; } p.x += dx; p.z += dz; this.D.addUpdateRange(0, A.length); this.D.needsUpdate = true; this.mesh.updateMatrix(); this.mesh.updateMatrixWorld(true); }
+  shift(x, z) {
+    const o = this.o, dx = Math.round(x) - o.x, dz = Math.round(z) - o.z; if (!dx && !dz) return; o.x += dx; o.z += dz;
+    for (const g of this.pages) { const A = g.D.array; for (let i = 0; i < A.length; i += FD) { A[i] -= dx; A[i + 2] -= dz; } g.D.addUpdateRange(0, A.length); g.D.needsUpdate = true; g.mesh.position.copy(o); g.mesh.updateMatrix(); g.mesh.updateMatrixWorld(true); this.bound(g); }
+  }
+  // Сторінка для нового блока: та, де вже лежать його сусіди, щоб разом і зникали з очей
+  page(b) { let best = null, bd = 1e9; for (const g of this.pages) { if (!g.free.length) continue; let d = 7; if (g.on.size) { d = 0; for (const q of g.on) d = Math.max(d, Math.hypot(q.x - b.x, q.z - b.z)); } if (d < bd) { bd = d; best = g; } } return best; }
+  // Куля навколо блоків сторінки: за нею three вирішує, чи її видно
+  bound(g) {
+    g.mesh.visible = g.on.size > 0; if (!g.on.size) return; let x = 0, z = 0, lo = 1e9, hi = -1e9, r = 0; for (const b of g.on) { x += b.x / g.on.size; z += b.z / g.on.size; lo = Math.min(lo, b.lo); hi = Math.max(hi, b.hi); } for (const b of g.on) r = Math.max(r, Math.hypot(b.x - x, b.z - z) + b.r);
+    g.geo.boundingSphere.set(new THREE.Vector3(x - this.o.x, (lo + hi) / 2, z - this.o.z), Math.hypot(r, (hi - lo) / 2) + 1);
+  }
   touch(A, a, n) { A.addUpdateRange(a, n); A.needsUpdate = true; }
   // Погасити клітинки звичайної сітки під блоком або повернути їх
   hide(b, on) {
@@ -55,7 +69,7 @@ export class Patch {
     const A = I.array, F = full.array, inner = b.js === 1, w = off ? inner ? k1 - k0 : nu - 1 - (k1 - k0) : nu - 1, at0 = inner ? 0 : (rows - 1) * (k1 - k0), col = off ? inner ? b.k0 - k0 : b.k0 < k0 ? b.k0 : b.k0 - (k1 - k0) : b.k0, n = (b.k1 - b.k0) * 6;
     for (let j = b.j0; j < b.j1; j += b.js) { const q = (at0 + j / b.js * w + col) * 6; if (on) A.fill(0, q, q + n); else for (let i = q; i < q + n; i++) A[i] = F[i]; this.touch(I, q, n); }
   }
-  drop(b) { this.on.delete(b); const s = b.slot * IMAX, I = this.I; I.array.fill(0, s, s + b.ni); this.touch(I, s, b.ni); this.free.push(b.slot); b.slot = -1; b.G = null; if (!b.dead && b.T === b.c.ter) this.hide(b, false); }
+  drop(b) { this.on.delete(b); const g = b.pg, s = b.slot * IMAX, I = g.I; g.on.delete(b); this.bound(g); I.array.fill(0, s, s + b.ni); this.touch(I, s, b.ni); g.free.push(b.slot); b.slot = -1; b.G = null; if (!b.dead && b.T === b.c.ter) this.hide(b, false); }
   // Відрізок зникає або змінює сітку: його блоки більше не потрібні
   forget(T) { if (T.blk) for (const b of T.blk) { b.dead = true; if (this.on.has(b)) this.drop(b); } if (T.own) { T.own = null; } }
   *build(b) {
@@ -63,17 +77,17 @@ export class Patch {
     // Рядки й стовпчики копії: [клітинка сітки, частка в ній]; по одному зайвому з кожного боку, для нормалей
     const J = [], K = []; for (let j = j0; j < j1; j += js) for (let i = 0; i < fr; i++) J.push(j, i / fr); J.push(j1 - js, 1); J.unshift(j0 - js < -1 ? j0 : j0 - js, j0 - js < -1 ? -1 / fr : 1 - 1 / fr); J.push(j1 + js > T.rows ? j1 - js : j1, j1 + js > T.rows ? 1 + 1 / fr : 1 / fr);
     for (let k = k0; k < k1; k++) { const f = Math.max(1, Math.ceil((U[k + 1] - U[k]) / STEP - 0.05)); for (let i = 0; i < f; i++) K.push(k, i / f); } K.push(k1 - 1, 1); const e = 0.6 * STEP; K.unshift(k0 ? k0 - 1 : 0, k0 ? 1 - Math.min(1, e / (U[k0] - U[k0 - 1])) : -0.1); K.push(k1 < nu - 1 ? k1 : k1 - 1, k1 < nu - 1 ? Math.min(1, e / (U[k1 + 1] - U[k1])) : 1.1);
-    const nj = J.length / 2, nk = K.length / 2, rj = nj - 2, rk = nk - 2, n = nj * nk, G = b.G = { nj, nk, x: new Float32Array(n), z: new Float32Array(n), h: new Float32Array(n), y: new Float32Array(n), cell: new Int32Array(n), f: new Float32Array(n), g: new Float32Array(n) }, o = {}, A = this.S.array, s0 = b.slot * VMAX;
+    const nj = J.length / 2, nk = K.length / 2, rj = nj - 2, rk = nk - 2, n = nj * nk, G = b.G = { nj, nk, x: new Float32Array(n), z: new Float32Array(n), h: new Float32Array(n), y: new Float32Array(n), cell: new Int32Array(n), f: new Float32Array(n), g: new Float32Array(n) }, o = {}, A = b.pg.S.array, s0 = b.slot * VMAX;
     b.nv = rj * rk; for (let q = 0, m = 0; q < nj; q++) { const j = J[2 * q], t = J[2 * q + 1]; if (q % 2) yield;
       for (let p = 0; p < nk; p++, m++) { const k = K[2 * p], s = K[2 * p + 1], a = (j + 1) * nu + k, i1 = a + js * nu, i2 = a + 1, i3 = i1 + 1, up = t + s <= 1, wa = up ? 1 - t - s : 0, w1 = up ? t : 1 - s, w2 = up ? s : 1 - t, w3 = up ? 0 : t + s - 1; // трикутники ті самі, що малює звичайна сітка
         const x = X[a] * wa + X[i1] * w1 + X[i2] * w2 + X[i3] * w3, z = Z[a] * wa + Z[i1] * w1 + Z[i2] * w2 + Z[i3] * w3; G.x[m] = x; G.z[m] = z; G.cell[m] = a; G.f[m] = t; G.g[m] = s; G.h[m] = untouched(x, z, o).h;
         if (q && p && q <= rj && p <= rk) { const v = (s0 + (q - 1) * rk + p - 1) * FS, d = nu, c0 = a - d, c1 = i1 - d, c2 = i2 - d, c3 = i3 - d, mix = (B, w, at) => { for (let i = 0; i < w; i++) A[at + i] = B[c0 * w + i] * wa + B[c1 * w + i] * w1 + B[c2 * w + i] * w2 + B[c3 * w + i] * w3; }; mix(P, 4, v); mix(M, 4, v + 4); A[v + 8] = L[c0] * wa + L[c1] * w1 + L[c2] * w2 + L[c3] * w3; } } }
-    yield; this.pour(b, 0, nj - 1, 0, nk - 1); yield; const I = this.I, i0 = b.slot * IMAX; b.ni = (rj - 1) * (rk - 1) * 6; let i = i0; for (let q = 0; q < rj - 1; q++) for (let p = 0; p < rk - 1; p++) { const a = s0 + q * rk + p, d = a + rk; I.array[i++] = a; I.array[i++] = d; I.array[i++] = a + 1; I.array[i++] = a + 1; I.array[i++] = d; I.array[i++] = d + 1; }
-    this.touch(I, i0, b.ni); this.touch(this.S, s0 * FS, b.nv * FS); this.geo.setDrawRange(0, Math.max(this.geo.drawRange.count, i0 + b.ni));
+    yield; b.lo = 1e9; b.hi = -1e9; for (const h of G.h) { if (h < b.lo) b.lo = h; if (h > b.hi) b.hi = h; } this.pour(b, 0, nj - 1, 0, nk - 1); yield; const I = b.pg.I, geo = b.pg.geo, i0 = b.slot * IMAX; b.ni = (rj - 1) * (rk - 1) * 6; let i = i0; for (let q = 0; q < rj - 1; q++) for (let p = 0; p < rk - 1; p++) { const a = s0 + q * rk + p, d = a + rk; I.array[i++] = a; I.array[i++] = d; I.array[i++] = a + 1; I.array[i++] = a + 1; I.array[i++] = d; I.array[i++] = d + 1; }
+    this.touch(I, i0, b.ni); this.touch(b.pg.S, s0 * FS, b.nv * FS); geo.setDrawRange(0, Math.max(geo.drawRange.count, i0 + b.ni));
   }
   // Висоти з теперішніми слідами в рядках q0..q1 і стовпчиках p0..p1
   pour(b, q0, q1, p0, p1) {
-    const { T, G, js } = b, { Y, D, nu } = T, A = this.D.array, { nj, nk } = G, rk = nk - 2, s0 = b.slot * VMAX, ox = this.mesh.position.x, oz = this.mesh.position.z, S = T.geo.attributes.aS.array, N = T.geo.attributes.normal.array;
+    const { T, G, js } = b, { Y, D, nu } = T, A = b.pg.D.array, { nj, nk } = G, rk = nk - 2, s0 = b.slot * VMAX, ox = this.o.x, oz = this.o.z, S = T.geo.attributes.aS.array, N = T.geo.attributes.normal.array;
     for (let q = q0; q <= q1; q++) for (let p = p0, m = q * nk + p0; p <= p1; p++, m++) { const c = softTrace(G.x[m], G.z[m]); G.y[m] = G.h[m] - c.cut; if (q && p && q <= nj - 2 && p <= rk) A[(s0 + (q - 1) * rk + p - 1) * FD + 6] = -1 - Math.min(1, Math.max(c.pack, c.cut * 1.6, 0)); }
     const r0 = Math.max(1, q0 - 1), r1 = Math.min(nj - 2, q1 + 1); for (let q = r0; q <= r1; q++) for (let p = Math.max(1, p0 - 1); p <= Math.min(rk, p1 + 1); p++) {
       const m = q * nk + p, v0 = s0 + (q - 1) * rk + p - 1, v = v0 * FD, a = G.cell[m], t = G.f[m], s = G.g[m], i1 = a + js * nu, up = t + s <= 1, wa = up ? 1 - t - s : 0, w1 = up ? t : 1 - s, w2 = up ? s : 1 - t, w3 = up ? 0 : t + s - 1, y = Y[a] * wa + Y[i1] * w1 + Y[a + 1] * w2 + Y[i1 + 1] * w3, d = D[a] * wa + D[i1] * w1 + D[a + 1] * w2 + D[i1 + 1] * w3;
@@ -82,7 +96,7 @@ export class Patch {
       A[v] = px - ox; A[v + 1] = y; A[v + 2] = pz - oz; A[v + 3] = clamp(G.y[m] - y - d, -0.7, 0.7); A[v + 4] = nx * l; A[v + 5] = nz * l;
       const c0 = a - nu, c1 = i1 - nu; for (let i = 0; i < 3; i++) A[v + 7 + i] = N[c0 * 3 + i] * wa + N[c1 * 3 + i] * w1 + N[c0 * 3 + 3 + i] * w2 + N[c1 * 3 + 3 + i] * w3; for (let i = 0; i < 4; i++) A[v + 10 + i] = S[c0 * 4 + i] * wa + S[c1 * 4 + i] * w1 + S[c0 * 4 + 4 + i] * w2 + S[c1 * 4 + 4 + i] * w3;
     }
-    this.touch(this.D, (s0 + (r0 - 1) * rk) * FD, (r1 - r0 + 1) * rk * FD);
+    this.touch(b.pg.D, (s0 + (r0 - 1) * rk) * FD, (r1 - r0 + 1) * rk * FD);
   }
   // Сніг щойно прим'яли навколо точки
   imprint(x, z, reach) {

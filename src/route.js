@@ -25,6 +25,8 @@ export class Route {
   step() {
     const P = this.P, last = P.at(-1); let { road, dir } = this, s = this.s + dir * ST;
     if (road?.closed && road !== RING) { this.s = mod(s, road.len); P.push(axis(road, this.s, dir)); return; }
+    if (road === RING) return this.round(this.s + ST, this.pick());
+    if (road?.slip) { const a = ARMS.find((q) => q.in === road || q.out === road); if (s > road.len - 1) return road === a.in ? this.round(a.si, this.pick(a.q)) : this.hop(a.road, a.s, a.dir); this.s = s; P.push(axis(road, s, 1)); return; }
     if (!road) { // головна: кільце, кінці, з'їзд на об'їзну
       if (Math.abs(s - RING_Z) < CUT) return this.ring(dir > 0 ? 0 : 2); // на місці кільця головної немає: сюди лише по колу, навіть якщо шлях починається рівно на його межі
       if (dir > 0 && s > Z1) return this.hop(byName['Північна'], 0, 1); if (dir < 0 && s < Z0) return this.hop(HW, HW.len, -1);
@@ -43,9 +45,11 @@ export class Route {
   }
   hop(road, s, dir) { this.road = road; this.s = s; this.dir = dir; this.P.push(axis(road, s, dir)); }
   ring(q) { // в'їзд q: з'їзд, дуга кільцем, виїзд. Туди, звідки приїхав, майже ніхто не вертає. На стиках точки не ближче за метр: крок назад збивав би водія з кола
-    const A = ARMS[q], W = [[0, 0.25, 0.5, 0.25], [0.35, 0, 0.35, 0.3], [0.5, 0.2, 0, 0.3], [0.25, 0.2, 0.55, 0]][q]; let e = 0, r = Math.random(); for (; e < 3; e++) if ((r -= W[e]) <= 0 && e !== q) break; if (e === q) e = (q + 2) % 4; if (this.exit) { e = this.exit(q) ?? e; }
-    const B = ARMS[e], P = this.P; for (let s = ST; s < A.in.len - 1; s += ST) { const p = axis(A.in, s, 1); if (s > A.in.len - 12 && s <= A.in.len - 12 + ST) p.yield = q; P.push(p); }
-    const n = mod(B.so - A.si, RING.len); for (let s = 0; s < n - 1; s += ST) { const p = axis(RING, mod(A.si + s, RING.len), 1); p.out = B.so; P.push(p); }
+    const A = ARMS[q], P = this.P; for (let s = ST; s < A.in.len - 1; s += ST) { const p = axis(A.in, s, 1); if (s > A.in.len - 12 && s <= A.in.len - 12 + ST) p.yield = q; P.push(p); } this.round(A.si, this.pick(q));
+  }
+  pick(q) { const W = [[0, 0.25, 0.5, 0.25], [0.35, 0, 0.35, 0.3], [0.5, 0.2, 0, 0.3], [0.25, 0.2, 0.55, 0]][q ?? 1]; let e = 0, r = Math.random(); for (; e < 3; e++) if ((r -= W[e]) <= 0 && e !== q) break; if (e === q) e = (q + 2) % 4; return this.exit?.(q) ?? e; }
+  round(s0, e) { // колом від місця s0 до виїзду e
+    const B = ARMS[e], P = this.P, n = mod(B.so - s0, RING.len); for (let s = 0; s < n - 1; s += ST) { const p = axis(RING, mod(s0 + s, RING.len), 1); p.out = B.so; P.push(p); }
     for (let s = 0; s < B.out.len - 1; s += ST) P.push(axis(B.out, s, 1)); this.road = B.road; this.s = B.s; this.dir = B.dir; P.push(axis(B.road, B.s, B.dir));
   }
   // Просунутися: лишити позаду точки, які вже проїхали. Повертає частку між P[0] і P[1]

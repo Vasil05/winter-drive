@@ -3,6 +3,8 @@
 import { clamp, lerp } from './noise.js';
 import { VER } from './layers.js';
 import { squeal } from './skid.js';
+import { starter, clack } from './starter.js';
+import { PIPES } from './exhaust.js';
 
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
 const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
@@ -32,7 +34,7 @@ export class Sound {
     // Занос: вереск гуми на асфальті й шурхіт снігу, який гребуть шини боком
     this.skidG = this.G(0, this.cab); this.skidF = this.F('peaking', 1500, 0.8, this.skidG); this.skidF.gain.value = 5; const sq = squeal(C.sampleRate), sb = C.createBuffer(1, sq.length, C.sampleRate), sk = this.skid = C.createBufferSource(); sb.getChannelData(0).set(sq); sk.buffer = sb; sk.loop = true; sk.connect(this.skidF); sk.start();
     this.scrubF = this.F('highpass', 500, 0.6, this.cab); this.gritG = this.noiseChan('bandpass', 1700, 0.6);
-    this.ready = this.load();
+    this.crank(0); this.crank(2); this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
   F(type, f, q, to) { const b = this.c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; }
@@ -51,7 +53,7 @@ export class Sound {
       await this.c.audioWorklet.addModule('src/exhaust.js' + VER); this.exCar = this.car ?? 'bmw';
       const x = new AudioWorkletNode(this.c, 'exhaust', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { car: this.exCar } }); x.connect(this.exLp); this.ex = x; if (this.car && this.car !== this.exCar) this.engine(this.car);
     } catch (e) { console.warn(e); this.loaded = true; await this.engine(this.car ?? 'bmw'); }
-    this.loaded = true;
+    this.loaded = true; setTimeout(() => this.crank(1), 1500);
   }
   async engine(name) {
     this.car = name; if (this.ex) { if (this.exCar !== name) this.ex.port.postMessage({ car: this.exCar = name }); return; }
@@ -61,6 +63,14 @@ export class Sound {
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
+  // Стартер крутить рівно стільки, скільки у фізиці: реле, виття, і знову реле, коли мотор схопив або ключ відпустили
+  starter(sec, hard, inside) {
+    const C = this.c; this.unstart();
+    const t = C.currentTime, g = this.G(0, this.F('lowpass', inside ? 3400 : 9000, 0.5, this.own)), s = C.createBufferSource(), n = PIPES[this.car]?.fire.length ?? 6, tap = (at, k) => { const c = C.createBufferSource(), v = this.G(k, this.own); c.buffer = this.crank(2); c.connect(v); c.start(at); };
+    s.buffer = this.crank(hard ? 1 : 0); s.playbackRate.value = { 4: 1.07, 5: 1.03, 6: 1, 8: 0.93 }[n] ?? 1; s.connect(g); g.gain.setValueAtTime(inside ? 0.5 : 0.42, t + 0.05); g.gain.setTargetAtTime(0, t + sec, 0.035); s.start(t + 0.05); s.stop(t + sec + 0.3); tap(t, 0.5); tap(t + sec + 0.04, 0.28); this.st = { s, g };
+  }
+  crank(k) { this.stBuf ??= []; if (!this.stBuf[k]) { const fs = 24000, d = k === 2 ? clack(fs) : starter(fs, k ? 5.4 : 1.4, !!k), b = this.stBuf[k] = this.c.createBuffer(1, d.length, fs); b.getChannelData(0).set(d); } return this.stBuf[k]; }
+  unstart() { if (!this.st) return; const t = this.c.currentTime; this.st.g.gain.cancelScheduledValues(t); this.st.g.gain.setTargetAtTime(0, t, 0.02); this.st = null; }
   // Реле поворотів: сухе клацання, на вимиканні трохи нижче й тихіше
   relay(on, inside) {
     const C = this.c; this.tick ??= [2100, 1500].map((f) => { const n = Math.round(C.sampleRate * 0.03), b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / C.sampleRate; d[i] = (0.6 * Math.sin(6.2832 * f * t) + 0.35 * Math.sin(6.2832 * f * 2.7 * t) + 0.5 * (Math.random() * 2 - 1) * Math.exp(-t * 900)) * Math.exp(-t * 260); } return b; });
@@ -84,18 +94,17 @@ export class Sound {
     this.demoT = 0; S(this.out.gain, this.level('env')); S(this.own.gain, this.level('car'));
     S(this.cab.frequency, inside ? 1500 : 16000); S(this.engCab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
     // --- двигун
-    const rpm = clamp(v.rpm, 550, 7400), th = v.limiter ? 0 : (v.throttle ?? 0) * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
+    const rpm = clamp(v.rpm, v.run ? 550 : 0, 8600), th = v.limiter || !v.run ? 0 : (v.throttle ?? 0) * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
     const live = rpm * (1 + (rpm < 1100 ? 0.012 * Math.sin(t * 7.3) + 0.008 * Math.sin(t * 17.1) : 0)), x = clamp(live / 1000, 1, 7), a = Math.min(6, Math.floor(x)), f = x - a;
     this.eng.l?.forEach((e, i) => { if (!e) return; const k = i + 1, w = k === a ? Math.cos(f * 1.5708) : k === a + 1 ? Math.sin(f * 1.5708) : 0; S(e.r, live / (k * 1000), 0.018); S(e.g, w, 0.03); });
     const T = this.th, over = T < 0.08 && rpm > 1900 ? 1 : 0; // 1 — гальмування двигуном
     S(this.dry.gain, IDLE + 0.62 * T + 0.2 * (rpm / 7000)); S(this.drive.gain, T * T * 0.55 + (rpm > 4500 ? 0.12 : 0)); S(this.engLp.frequency, (inside ? 420 : 1100) + rpm * (0.18 + T * (inside ? 0.42 : 0.95)));
-    S(this.engBus.gain, inside ? 1.15 : 1);
-    if (!this.ex && over && Math.random() < 0.035 && rpm > 2600) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
+    S(this.engBus.gain, (inside ? 1.15 : 1) * (v.run ? 1 : 0));
+    const bang = o.pops?.out.bang ?? 0; if (!this.ex && (bang > 0.3 || over && Math.random() < 0.035 && rpm > 2600)) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
     if (this.ex) {
-      const X = (n, x, k) => S(this.ex.parameters.get(n), x, k), gas = v.gasWish < 0.05 ? 0 : v.throttle ?? 0, up = v.gear > this.lastGear && this.lastGear > 1;
-      if (v.limiter && v.gasWish > 0.3) this.cutT = t + 0.15; const cut = t < (this.cutT ?? 0) && v.shiftT <= 0 && v.gasWish > 0.3;
-      X('rpm', live, 0.012); X('load', gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); this.ex.parameters.get('cut').value = cut ? 1 : 0;
-      if (up && gas > 0.5 && rpm > v.spec.redline * 0.55) this.ex.port.postMessage({ bang: 0.45 + 0.4 * gas }); // постріл на перемиканні вгору
+      const X = (n, x, k) => S(this.ex.parameters.get(n), x, k), gas = v.gasWish < 0.05 || !v.run ? 0 : v.throttle ?? 0;
+      X('rpm', live, 0.012); X('load', gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); this.ex.parameters.get('cut').value = o.pops?.cut ?? 0; // відсічка
+      if (bang) this.ex.port.postMessage({ bang }); // коли стріляти, вирішує pops.js: разом із пострілом буває вогник
       S(this.exG.gain, (inside ? 1.25 : 1.3) * this.level('car')); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
     }
     if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }

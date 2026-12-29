@@ -14,26 +14,27 @@ import { bakeAO } from './ao.js';
 
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), DEG = Math.PI / 180;
 const curve = (pts) => (x) => { for (let i = 1; i < pts.length; i++) if (x <= pts[i][0] || i === pts.length - 1) { const [a, b] = [pts[i - 1], pts[i]]; return (b[1] + (a[1] - b[1]) * Math.max(0, Math.min(1, (b[0] - x) / (b[0] - a[0])))) * DEG; } return 0; };
+// pipes — вихлопні труби: [вліво, висота від центру мас, де кінчається], по одному запису на кожен отвір: з них іде пара й вогник
 // turn — де в моделі повороти, спереду й ззаду: [x від, x до, y від, y до], x від середини машини
 // drop і old прибирають двірники самої моделі: вони лежать нерухомо, а наші рухаються. drop — назви деталей, old — [y від, z від, z до]: цілі шматки гуми й пластику в цій смузі під склом
 export const MODELS = {
   bmw: { url: 'cars/bmw-m5-e28.glb', turn: [[0.56, 0.76, 0.195, 0.28], [0.47, 0.79, 0.505, 0.59]], drop: /hooda_plastic2/, old: [0.73, 0.85, 1.14], eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.42, 0.10],
-    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], pipes: [[-0.12, -0.27]], wipers: [[-0.52, 0.60], [0.10, 0.56]],
+    lamps: [0.61, 0.47, 2.2], tail: [0, 0.3, -3.1], pipes: [[-0.08, -0.28, -2.43], [-0.15, -0.28, -2.43]], wipers: [[-0.52, 0.60], [0.10, 0.56]],
     speed: curve([[20, 0], [140, 135], [280, 270]]), tach: curve([[0, 0], [8, 230]]) },
   audi: { url: 'cars/audi-s4-b5.glb', turnK: 5, turn: [[0.68, 0.87, 0.42, 0.59], [0.49, 0.7, 0.625, 0.7]], drop: /lod0_body_plastic2/, old: [0.77, 0.93, 1.15], eye: [0.35, 1.075, -0.10], pitch: -0.10, glow: [1.0, 0.10, 0.05],
-    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], pipes: [[0.43, -0.27]], wipers: [[-0.50, 0.56], [0.10, 0.52]],
+    lamps: [0.57, 0.50, 2.16], tail: [0, 0.3, -3.0], pipes: [[0.45, -0.27, -2.37], [0.375, -0.27, -2.37]], wipers: [[-0.50, 0.56], [0.10, 0.52]],
     speed: curve([[0, 0], [257, 265]]), tach: curve([[0, 0], [1, 28], [7, 242]]) },
   e34: { url: 'cars/bmw-m5-e34.glb', turn: [[0.65, 0.76, 0.36, 0.52], [0.6, 0.82, 0.665, 0.74]], drop: /weatherstrip/, old: [0.74, 0.78, 0.99], eye: [0.36, 1.07, -0.16], pitch: -0.10, glow: [1.0, 0.42, 0.10], paint: 0x7d0a0c,
-    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], pipes: [[0.62, -0.24]], wipers: [[-0.52, 0.58], [0.10, 0.54]],
+    lamps: [0.58, 0.44, 2.12], tail: [0, 0.3, -3.1], pipes: [[0.63, -0.205, -2.51], [0.545, -0.205, -2.51]], wipers: [[-0.52, 0.58], [0.10, 0.54]],
     speed: curve([[0, 0], [280, 270]]), tach: curve([[0, 0], [8, 240]]) },
   rs2: { url: 'cars/audi-rs2.glb', turn: [[0.575, 0.76, 0.27, 0.36], [0.65, 0.77, 0.555, 0.65]], drop: /weatherstrip/, old: [0.72, 0.89, 1.15], eye: [0.31, 1.045, -0.15], pitch: -0.10, glow: [1.0, 0.10, 0.05], paint: 0x0a2f86,
-    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], pipes: [[0.45, -0.27]], wipers: [[-0.50, 0.54], [0.10, 0.50]],
+    lamps: [0.55, 0.50, 2.13], tail: [0, 0.3, -2.9], pipes: [[0.465, -0.32, -2.44], [0.385, -0.325, -2.46]], wipers: [[-0.50, 0.54], [0.10, 0.50]],
     speed: curve([[0, 0], [300, 270]]), tach: curve([[0, 0], [8, 240]]) },
   s1: { url: 'cars/audi-quattro-s1.glb', turn: [[0.5, 0.75, 0.25, 0.35], [0.58, 0.77, 0.56, 0.68]], drop: /weatherstrip/, old: [0.68, 0.50, 0.72], eye: [0.30, 0.95, -0.30], pitch: -0.09, glow: [1.0, 0.35, 0.08], paint: 0xffffff,
-    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], pipes: [[-0.17, -0.16]], wipers: [[-0.48, 0.5], [0.08, 0.46]],
+    lamps: [0.6, 0.42, 1.9], tail: [0, 0.3, -2.7], pipes: [[-0.17, -0.165, -1.99]], wipers: [[-0.48, 0.5], [0.08, 0.46]],
     speed: curve([[0, 0], [260, 260]]), tach: curve([[0, 0], [9, 250]]) },
   a8: { url: 'cars/audi-a8-d2.glb', turn: [[0.71, 0.9, 0.56, 0.7], [0.68, 0.9, 0.64, 0.81]], cabin: [0.79, 1.1, 1.0, -1.6], seats: [-0.25, 0.1], fit: fitCabin, drop: /$^/, old: [0.875, 0.98, 1.18], eye: [0.43, 1.13, -0.13], pitch: -0.10, glow: [1.0, 0.12, 0.05], paint: 0x10131a, turnFrom: -120,
-    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], pipes: [[0.42, -0.26]], wipers: [[-0.55, 0.6], [0.10, 0.56]],
+    lamps: [0.58, 0.63, 2.28], tail: [0, 0.4, -3.2], pipes: [[0.438, -0.265, -2.55], [0.372, -0.265, -2.55]], wipers: [[-0.55, 0.6], [0.10, 0.56]],
     speed: curve([[0, 0], [260, 240]]), tach: curve([[0, 0], [8, 240]]) },
   p911: { url: 'cars/porsche-911-rs.glb', turn: [[9, 9, 9, 9], [9, 9, 9, 9]], fit: fitCabin, drop: /$^/, eye: [0.36, 1.08, -0.13], pitch: -0.10, glow: [1.0, 0.9, 0.7], paint: 0xc9b30c, turnFrom: -120,
     lamps: [0.6, 0.62, 1.86], tail: [0, 0.4, -2.8], wipers: [[-0.48, 0.5], [0.08, 0.48]],
@@ -283,7 +284,8 @@ export class Car {
     // Аварійка: реле клацає двічі за 0,72 с, нитка лампи розжарюється й гасне не миттю
     this.blinkT = this.hazard ? this.blinkT + dt : 0; this.flash = this.hazard && this.blinkT % 0.72 < 0.38; const T = this.turnU.uTurn; T.value += ((this.flash ? 1 : 0) - T.value) * (1 - Math.exp(-dt * 28));
     const br = veh.brake > 0.02, rev = veh.gear === 0; if (this.mTail) this.mTail.emissiveIntensity = br ? 10 : 2.2; if (this.mLens) this.mLens.emissiveIntensity = br ? 1.6 : 0.35; if (this.mRev) this.mRev.emissiveIntensity = rev ? 6 : 0; if (this.mHead) this.mHead.emissiveIntensity = lit ? 9 : 0;
-    this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 3.6 : 0.6; if (T.value > 0.01) { const a = this.tail.intensity, k = 3.2 * T.value; this.tail.color.multiplyScalar(a).add(AMBER.setRGB(k, k * 0.34, k * 0.03)).multiplyScalar(1 / (a + k)); this.tail.intensity = a + k; } this.bounce.intensity = lit ? 0.14 : 0.01;
+    this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 3.6 : 0.6; if (T.value > 0.01) { const a = this.tail.intensity, k = 3.2 * T.value; this.tail.color.multiplyScalar(a).add(AMBER.setRGB(k, k * 0.34, k * 0.03)).multiplyScalar(1 / (a + k)); this.tail.intensity = a + k; } if (this.fire > 0) { const a = this.tail.intensity, k = 8 * this.fire; this.tail.color.multiplyScalar(a).add(AMBER.setRGB(k, k * 0.42, k * 0.08)).multiplyScalar(1 / (a + k)); this.tail.intensity = a + k; } // спалах із труби освітлює сніг позаду тим самим світлом, що й ліхтарі
+    this.bounce.intensity = lit ? 0.14 : 0.01;
     const R = new THREE.Matrix3().setFromMatrix4(this.mount.matrixWorld); for (const m of this.mirrors) m.material.uniforms.uRot.value.copy(R);
   }
 }

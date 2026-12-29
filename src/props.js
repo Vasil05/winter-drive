@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { loadLayers, flat, BUMP } from './layers.js';
 import { noise } from './walls.js';
+import { INDOOR } from './sunset.js';
 import { noise2 } from './noise.js';
 
 export const PROP = { snow: 0, siding: 1, planks: 2, wood: 3, concrete: 4, metal: 5, steel: 6, tile: 7, brick: 8, plain: -1 };
@@ -68,7 +69,7 @@ void main() {`)
         float up = normalize(vPn).y; gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up)); c = mix(c, vec3(0.70, 0.76, 0.84), gS); gT *= 1.0 - gS * 0.8; }
       diffuseColor.rgb = c;`)
       .replace('#include <normal_fragment_maps>', 'vec3 flatN = normal; if (vKd > -0.5) normal = bumped(normal, gT, vMe);');
-    if (glow) s.fragmentShader = s.fragmentShader.replace('gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up));', '')
+    if (glow) s.fragmentShader = INDOOR + s.fragmentShader.replace('gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up));', '')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.5, 0.33) * clamp(1.0 + 1.5 * (inverseTransformDirection(normal, viewMatrix).y - inverseTransformDirection(flatN, viewMatrix).y), 0.4, 1.7);');
   };
   return m;

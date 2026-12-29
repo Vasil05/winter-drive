@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { HEAD, HEAD_GLSL } from './light.js';
 import { todU } from './sunset.js';
+import { dusky } from './phone.js';
 import { noise } from './walls.js';
 import { lerp, smooth } from './noise.js';
 
@@ -19,7 +20,7 @@ export class Snowfall {
     this.box = new THREE.Vector3(38, 15, 38); this.off = new THREE.Vector3(); this.wind = new THREE.Vector3(0.9, -1.35, -0.5);
     this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, // уночі сніжинки додають світла (непрозорість 0), удень ще й закривають те, що за ними
       uniforms: { uTod: todU, uOp: { value: 0 }, uBox: { value: this.box }, uOff: { value: new THREE.Vector3() }, uC: { value: new THREE.Vector3() }, uCam: { value: new THREE.Vector3() }, uRel: { value: new THREE.Vector3() }, ...SHARED, uAmb: { value: new THREE.Color(0.2, 0.25, 0.34) }, uPx: { value: 0.001 }, uT: { value: 0 }, uBig: { value: 1 }, uLampP: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) }, uLampC: { value: Array.from({ length: 3 }, () => new THREE.Color(0, 0, 0)) }, ...HEAD },
-      vertexShader: `attribute vec4 aR; uniform vec4 uTod[7]; uniform float uBig, uOp; varying float vA; uniform vec3 uLampP[3], uLampC[3]; uniform vec3 uBox, uOff, uC, uCam, uRel, uAmb; uniform float uPx, uT; varying vec2 vQ; varying vec3 vC, vL; ${ROOM} ${AXES} ${HEAD_GLSL}
+      vertexShader: `attribute vec4 aR; ${dusky('uniform vec4 uTod[7];')} uniform float uBig, uOp; varying float vA; uniform vec3 uLampP[3], uLampC[3]; uniform vec3 uBox, uOff, uC, uCam, uRel, uAmb; uniform float uPx, uT; varying vec2 vQ; varying vec3 vC, vL; ${ROOM} ${AXES} ${HEAD_GLSL}
         void main(){ vQ = position.xy;
           vec3 rel = mod(aR.xyz * uBox + uOff, uBox) - 0.5 * uBox; vec3 p = uC + rel;
           p.xz += vec2(sin(uT * (0.8 + aR.w) + aR.x * 40.0), cos(uT * (0.6 + aR.y) + aR.z * 40.0)) * 0.13;
@@ -31,7 +32,7 @@ export class Snowfall {
           float cover = (s / w) * (s / w) * (s / (s + L * 0.55));
           vec3 e = headAir(p) * 1.5 + uHeadC * halo(p) * 0.03 / (12.0 + dot(p - uHeadP, p - uHeadP)); e = e / (1.0 + e * 0.12);
           for (int i = 0; i < 3; i++) { vec3 q = p - uLampP[i]; e += uLampC[i] / (3.0 + dot(q, q)); } // біля ліхтаря сніг спалахує
-          if (uTod[0].w > 0.0) { float fs = pow(max(dot(normalize(p - uCam), uTod[0].xyz), 0.0), 20.0); e += uTod[4].rgb * (0.03 + 0.55 * fs + 1.6 * fs * step(0.93, fract(aR.w * 37.0 + uT * (0.7 + aR.x))) ); } // проти сонця сніжинки іскряться
+          ${dusky(`if (uTod[0].w > 0.0) { float fs = pow(max(dot(normalize(p - uCam), uTod[0].xyz), 0.0), 20.0); e += uTod[4].rgb * (0.03 + 0.55 * fs + 1.6 * fs * step(0.93, fract(aR.w * 37.0 + uT * (0.7 + aR.x))) ); }`)} // проти сонця сніжинки іскряться
           float show = cover * smoothstep(0.25, 1.1, d) * (1.0 - smoothstep(0.42, 0.5, length(rel.xz) / uBox.x)) * (1.0 - cut); vC = (e + uAmb) * show; vA = uOp * show;
           gl_Position = projectionMatrix * mv; if (cut > 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC, vL; varying float vA; ${ROOM} void main(){ if (room(vL, 0.03)) discard; float a = 1.0 - smoothstep(0.25, 1.0, length(vQ)); gl_FragColor = vec4(vC * a, min(1.0, vA * a)); }` });
@@ -56,15 +57,15 @@ export class Spray {
     for (const [k, a] of [['aP', this.p], ['aV', this.v], ['aA', this.a]]) { const b = new THREE.InstancedBufferAttribute(a, 4); b.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, b); }
     this.lampP = Array.from({ length: LAMPS }, () => new THREE.Vector3()); this.lampC = Array.from({ length: LAMPS }, () => new THREE.Color(0, 0, 0));
     this.m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uL: { value: new THREE.Vector3(1, 1, 1) }, uTod: todU, uPx: { value: 0.001 }, uMud: { value: 0 }, uT: { value: 0 }, uTail: { value: new THREE.Vector3() }, uTailR: { value: new THREE.Vector3() }, uTailC: { value: new THREE.Color() }, uLampP: { value: this.lampP }, uLampC: { value: this.lampC }, uMove: { value: new THREE.Vector3() }, uClear: { value: new THREE.Vector3(0.35, 1.5, 1) }, uChip: { value: new THREE.Vector2(0.35, 1) }, tN: { value: noise() }, ...SHARED, ...HEAD },
-      vertexShader: `attribute vec4 aP, aV, aA; uniform vec4 uTod[7]; uniform vec3 uL; uniform float uMud, uPx; uniform vec2 uChip; uniform vec3 uClear; uniform vec3 uTail, uTailR, uTailC, uMove, uLampP[${LAMPS}], uLampC[${LAMPS}]; varying vec4 vC; varying vec4 vQ; varying vec3 vL; ${ROOM} ${AXES} ${HEAD_GLSL}
+      vertexShader: `attribute vec4 aP, aV, aA; ${dusky('uniform vec4 uTod[7];')} uniform vec3 uL; uniform float uMud, uPx; uniform vec2 uChip; uniform vec3 uClear; uniform vec3 uTail, uTailR, uTailC, uMove, uLampP[${LAMPS}], uLampC[${LAMPS}]; varying vec4 vC; varying vec4 vQ; varying vec3 vL; ${ROOM} ${AXES} ${HEAD_GLSL}
         void main(){ vQ = vec4(position.xy, aA.z, aP.w); if (aA.x <= 0.001) { gl_Position = vec4(3.0, 3.0, 1.0, 1.0); vC = vec4(0.0); return; }
         bool chip = aP.w < -0.5, fire = aP.w > 2.5; vec4 mv = viewMatrix * vec4(aP.xyz, 1.0); vec3 dr = mat3(viewMatrix) * (aV.xyz - uMove); vec2 path = dr.xy - mv.xy * dr.z / min(-0.6, mv.z); float rate = length(path), R = aV.w, thin = 1.0; if (chip) { float px = -mv.z * uPx * 1.15; thin = min(1.0, 0.25 + R / px); R = max(R, px); } float len = chip ? min(0.05, rate * 0.0045) : fire ? min(1.6 * R, rate * 0.03) : min(0.35 * R, rate * 0.02);
         vec2 dir = rate > 0.01 ? path / rate : vec2(1.0, 0.0); if (!chip && !fire) { float t = aA.z * 6.283 + aA.y * (aA.z - 0.5) * 2.0; dir = normalize(mix(vec2(cos(t), sin(t)), dir, 0.35)); }
         vec2 to = dir * position.x * (R + len) + vec2(-dir.y, dir.x) * position.y * R; mv.xy += to; vL = (uCar * vec4(aP.xyz + to.x * right() + to.y * upper(), 1.0)).xyz; gl_Position = projectionMatrix * mv;
-        vec3 d = aP.xyz - uTail; d -= uTailR * clamp(dot(d, uTailR) / (dot(uTailR, uTailR) + 1e-4), -1.0, 1.0); vec3 l = vec3(0.060, 0.072, 0.098) * uL + min(headlight(aP.xyz) * 0.075, vec3(2.4)); if (aP.w > 1.5) l += vec3(0.105, 0.113, 0.133) * uL * (1.0 - 0.8 * uTod[0].w); for (int i = 0; i < ${LAMPS}; i++) { vec3 q = aP.xyz - uLampP[i]; l += uLampC[i] / (6.0 + dot(q, q)); }
+        vec3 d = aP.xyz - uTail; d -= uTailR * clamp(dot(d, uTailR) / (dot(uTailR, uTailR) + 1e-4), -1.0, 1.0); vec3 l = vec3(0.060, 0.072, 0.098) * uL + min(headlight(aP.xyz) * 0.075, vec3(2.4)); if (aP.w > 1.5) l += vec3(0.105, 0.113, 0.133) * uL${dusky(' * (1.0 - 0.8 * uTod[0].w)')}; for (int i = 0; i < ${LAMPS}; i++) { vec3 q = aP.xyz - uLampP[i]; l += uLampC[i] / (6.0 + dot(q, q)); }
         float snow = step(aP.w, 0.5), muddy = uMud * snow; l *= mix(vec3(1.0), vec3(0.42, 0.27, 0.15), muddy) * (0.82 + 0.36 * aA.z) * (chip ? 1.5 : 1.0);
         vC = vec4(l + uTailC / (0.5 + dot(d, d)), aA.x * (1.0 + 0.5 * muddy) * (chip ? smoothstep(uChip.x, uChip.y, -mv.z) : aP.w > 1.5 ? smoothstep(0.6, 2.0, -mv.z) * uClear.z : smoothstep(uClear.x, uClear.y, -mv.z) * uClear.z) * (chip ? clamp(R / (R + len) * 2.0, 0.35, 1.0) : smoothstep(-0.02, 0.22, aP.y - aA.w + R * 0.25)));
-        if (chip) { vC.rgb = vC.rgb * (1.8 + 1.8 * aA.z) + 0.03 * uL; if (uTod[0].w > 0.5) vC.rgb = min(vC.rgb, 0.11 * uL); vC.a *= thin * (0.6 + 0.4 * aA.z); } // дрібне зернятко снігу ловить світло, але не закриває собою дорогу
+        if (chip) { vC.rgb = vC.rgb * (1.8 + 1.8 * aA.z) + 0.03 * uL; ${dusky('if (uTod[0].w > 0.5) vC.rgb = min(vC.rgb, 0.11 * uL);')} vC.a *= thin * (0.6 + 0.4 * aA.z); } // дрібне зернятко снігу ловить світло, але не закриває собою дорогу
         if (fire) { float f = clamp(aP.w - 3.0 + aA.y * 0.7, 0.0, 1.0); vC = vec4(mix(vec3(0.5, 0.9, 3.4), vec3(5.0, 1.55, 0.2), smoothstep(0.08, 0.5, f)) * (1.0 - 0.55 * aA.y), aA.x); } }`, // сам світиться: біля труби синій, далі оранжевий
       fragmentShader: `varying vec4 vC, vQ; varying vec3 vL; uniform sampler2D tN; uniform float uT; ${ROOM} void main(){ float r = dot(vQ.xy, vQ.xy); if (r > 1.0 || room(vL, 0.05)) discard; float a;
         if (vQ.w < -0.5) a = 1.0 - smoothstep(0.25, 1.0, r + 0.22 * sin(vQ.x * 7.0 + vQ.z * 31.0) * cos(vQ.y * 6.0 + vQ.z * 18.0));

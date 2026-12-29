@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { loadLayers, loadImage, flat } from './layers.js';
 import { streetGround } from './walls.js';
-import { PHONE } from './phone.js';
+import { PHONE, dusky } from './phone.js';
 
 const COUNT = 6; // 0 сніг, 1 брили, 2 стоптаний, 3 асфальт, 4 латаний асфальт, 5 грязюка
 const G = { tGA: { value: null }, tGN: { value: null }, tTrk: { value: null }, tTrkN: { value: null } };
@@ -140,15 +140,15 @@ export function groundMaterial() {
     let pars = THREE.ShaderChunk.lights_physical_pars_fragment.replace('float dotNL = saturate( dot( geometryNormal, directLight.direction ) );', 'float dotNL = dot( geometryNormal, directLight.direction ); dotNL = saturate( mix( dotNL, mix( dot( snowG, directLight.direction ), dotNL, 0.52 ) + 0.02, snowW ) );')
       .replace('reflectedLight.directSpecular += irradiance * specularBRDF', 'reflectedLight.directSpecular += saturate( dot( geometryNormal, directLight.direction ) ) * directLight.color * specularBRDF');
     if (PHONE) pars = pars.replace(/vec3 specularBRDF = (BRDF_GGX\([^;]+\));/, 'vec3 specularBRDF = material.roughness < 0.86 ? $1 : vec3( 0.0 );');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n#define SNOWY\n#define AMBK mix( 1.0, uTod[ 5 ].z, smoothstep( 1.02, 1.1, vM.x ) )\n#define SUNK mix( uTod[ 5 ].y / ( 1.0 + uTod[ 0 ].w * saturate( dot( snowG, directLight.direction ) ) ), uTod[ 2 ].y, smoothstep( 1.02, 1.1, vM.x ) )\n' + (PHONE ? lite(HEAD) : HEAD)).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', PHONE ? liteColor(COLOR) : deep(COLOR))
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + dusky('#define AMBK mix( 1.0, uTod[ 5 ].z, smoothstep( 1.02, 1.1, vM.x ) )\n#define SUNK mix( uTod[ 5 ].y / ( 1.0 + uTod[ 0 ].w * saturate( dot( snowG, directLight.direction ) ) ), uTod[ 2 ].y, smoothstep( 1.02, 1.1, vM.x ) )\n') + (PHONE ? lite(HEAD) : HEAD)).replace('#include <lights_physical_pars_fragment>', pars).replace('#include <color_fragment>', PHONE ? liteColor(COLOR) : deep(COLOR))
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <normal_fragment_begin>', 'vec3 normal = snowN; vec3 nonPerturbedNormal = normal;')
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       { vec3 sd, sp; streetFar(inverseTransformDirection(snowN, viewMatrix), normalize(cameraPosition - vWp), wetK, sd, sp); reflectedLight.directDiffuse += diffuseColor.rgb * sd * 0.3183; reflectedLight.directSpecular += sp; }
       // Захід: кристали снігу спалахують, коли ловлять сонце до ока, і міняються, щойно зрушиш із місця
-      if (uTod[4].w > 0.0 && snowW > 0.1 && vD < 60.0 && sunLit.r > 0.2) { vec3 gV = normalize(vViewPosition), gL = (viewMatrix * vec4(uTod[0].xyz, 0.0)).xyz; float face = 0.22 + 0.78 * pow(max(dot(-gV, gL), 0.0), 2.0), lv = log2(clamp(${PHONE ? '700.0' : '900.0'} / max(vD, 1.0), 6.0, 260.0)), l0 = floor(lv), lf = lv - l0, sp = 0.0;
-        for (int i = 0; i < ${PHONE ? 1 : 2}; i++) { vec2 q = uvm * exp2(l0 + float(i)), id = floor(q); float r = h31(vec3(id, 5.0 + float(i))); if (r < 0.955) continue; vec2 o = fract(q) - 0.5; float ph = fract(r * 731.0 + dot(gV, vec3(7.0, 11.0, 5.0)) + dot(id, vec2(0.37, 0.61))); sp += smoothstep(0.5, 0.12, length(o)) * smoothstep(0.80, 1.0, ph) * (${PHONE ? '1.0' : 'i == 0 ? 1.0 - lf : lf'}); }
-        reflectedLight.directSpecular += sunLit * sp * face * snowW * (1.0 - 0.6 * rk) * 0.55 * smoothstep(60.0, 35.0, vD); }
+      ${dusky(`if (uTod[4].w > 0.0 && snowW > 0.1 && vD < 60.0 && sunLit.r > 0.2) { vec3 gV = normalize(vViewPosition), gL = (viewMatrix * vec4(uTod[0].xyz, 0.0)).xyz; float face = 0.22 + 0.78 * pow(max(dot(-gV, gL), 0.0), 2.0), lv = log2(clamp(900.0 / max(vD, 1.0), 6.0, 260.0)), l0 = floor(lv), lf = lv - l0, sp = 0.0;
+        for (int i = 0; i < 2; i++) { vec2 q = uvm * exp2(l0 + float(i)), id = floor(q); float r = h31(vec3(id, 5.0 + float(i))); if (r < 0.955) continue; vec2 o = fract(q) - 0.5; float ph = fract(r * 731.0 + dot(gV, vec3(7.0, 11.0, 5.0)) + dot(id, vec2(0.37, 0.61))); sp += smoothstep(0.5, 0.12, length(o)) * smoothstep(0.80, 1.0, ph) * (i == 0 ? 1.0 - lf : lf); }
+        reflectedLight.directSpecular += sunLit * sp * face * snowW * (1.0 - 0.6 * rk) * 0.55 * smoothstep(60.0, 35.0, vD); }`)}
       reflectedLight.directDiffuse *= 1.0 + glint * 9.0; reflectedLight.indirectDiffuse += diffuseColor.rgb * vM.x * vec3(1.0, 0.72, 0.42); // ліхтарі траси й тунелю запечено в сітку`);
     streetGround(s); // міські ліхтарі
   };

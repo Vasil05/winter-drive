@@ -1,9 +1,10 @@
 // Захід сонця: низьке тепле світло, довгі тіні, серпанок, небо з хмарами. Клавіша O або меню перемикають ніч і захід.
 // Ніч лишається такою, як була: усі надбавки цього файла тоді дорівнюють нулю, тож вона й коштує стільки ж.
+// На телефоні заходу немає зовсім: там шейдери без жодного його рядка, лише ніч.
 import * as THREE from 'three';
 import './light.js'; // спершу латки фар, потім наші
 import { noise } from './walls.js';
-import { PHONE } from './phone.js';
+import { PHONE, dusky } from './phone.js';
 import { clamp, lerp, smooth } from './noise.js';
 
 // Спільне для всіх шейдерів гри. 0: напрям на сонце; w: 0 — ніч, 1 — захід. 1: сяйво довкола сонця. 2: ліхтарі, ніч (1 − захід), —, фари.
@@ -12,7 +13,7 @@ export const TOD = new Float32Array(28), todU = { value: TOD };
 export const TOD_GLSL = /* glsl */`
 uniform vec4 uTod[7];
 vec3 haze(vec3 base, vec3 rd){ float c = dot(rd, uTod[0].xyz), p = max(c, 0.0), p4 = p * p * p * p, q = p4 * p4 * p4 * p4, r = q * q * q * q; return base * mix(1.0, 0.86 + 0.14 * c, uTod[0].w) + uTod[1].rgb * (0.28 * p4 + 0.55 * q + 0.9 * r); }`;
-{
+if (!PHONE) {
   const C = THREE.ShaderChunk, swap = (k, a, b) => { if (!C[k].includes(a)) console.warn('sunset.js: немає ' + a); C[k] = C[k].replace(a, b); };
   for (const k of ['lambert', 'standard', 'physical', 'basic', 'phong']) THREE.ShaderLib[k].uniforms.uTod = todU;
   C.common += TOD_GLSL;
@@ -57,7 +58,7 @@ vec3 geometryPosition = - vViewPosition;`);
   swap(L, 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal )', 'getHemisphereLightIrradiance( hemisphereLights[ i ], geometryNormal ) * ( AMBK )');
 }
 // У тунелі неба немає: там завжди так, як уночі
-export const INDOOR = '#define AMBK uTod[ 5 ].z\n#define SUNK uTod[ 2 ].y\n';
+export const INDOOR = dusky('#define AMBK uTod[ 5 ].z\n#define SUNK uTod[ 2 ].y\n');
 
 const mul = (a, k) => a.map((x) => x * k), rad = Math.PI / 180, mix = (a, b, k) => a.map((x, i) => lerp(x, b[i], k));
 const N = { hs: [0.62, 0.78, 1], hg: [0.5, 0.55, 0.62], sun: [0.6, 0.75, 1], fog: [0.0145, 0.0188, 0.0275], amb: [0.2, 0.25, 0.34], town: [0.034, 0.028, 0.026] }, MOON = new THREE.Vector3(-0.55, 0.6, 0.62);
@@ -65,23 +66,23 @@ const N = { hs: [0.62, 0.78, 1], hg: [0.5, 0.55, 0.62], sun: [0.6, 0.75, 1], fog
 const DUSK = { sun: [12, 5.2, 1.9], hs: [0.92, 0.86, 1.32], hg: [0.92, 0.62, 0.66], fog: [0.44, 0.30, 0.36], zen: [0.10, 0.145, 0.36], band: [0.95, 0.30, 0.10], lit: [1.35, 0.50, 0.28], shade: [0.24, 0.19, 0.32], amb: [0.52, 0.4, 0.42], spray: [5.4, 3.6, 2.8], glow: [1.75, 0.60, 0.17], D: 0.0044, low: 0.0026, head: 0.55, boost: 1.5, cab: 0.85, live: 0.62, el: 7.5, az: 17 };
 const SUN = new THREE.Vector3(Math.sin(DUSK.az * rad) * Math.cos(DUSK.el * rad), Math.sin(DUSK.el * rad), Math.cos(DUSK.az * rad) * Math.cos(DUSK.el * rad));
 
-const SKY = /* glsl */`varying vec3 vD; uniform float uL, uT, uTown, uEnv; uniform vec3 uFog, uZen, uBand, uLit, uShade, uGnd; uniform sampler2D tN; ${TOD_GLSL}
+const SKY = /* glsl */`varying vec3 vD; uniform float uL, uT, uTown, uEnv; uniform vec3 uFog, uZen, uBand, uLit, uShade, uGnd; uniform sampler2D tN; ${dusky(TOD_GLSL)}
   float h(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
   vec3 dark(vec3 d){ float y = max(d.y, 0.0); vec2 p = d.xz / (y + 0.22) + uT * 0.004; float c = n(p * 1.3) * 0.5 + n(p * 3.1) * 0.3 + n(p * 7.0) * 0.2;
     vec3 col = mix(vec3(0.021, 0.027, 0.040), vec3(0.0065, 0.0095, 0.0175), smoothstep(0.0, 0.5, y)) * (0.6 + 0.8 * c);
     float mo = max(dot(d, normalize(vec3(-0.55, 0.5, 0.62))), 0.0); col += vec3(0.05, 0.06, 0.075) * (pow(mo, 14.0) * 0.35 + pow(mo, 160.0) * 0.8) * (0.35 + c);
     col = mix(col, vec3(0.046, 0.036, 0.029) * (0.55 + 0.6 * c), uTown * (1.0 - 0.45 * smoothstep(0.0, 0.7, y))); // заграва міста на низьких хмарах
     return col * uL; }
-  vec3 dusk(vec3 d){ float y = max(d.y, 0.0), c = max(dot(d, uTod[0].xyz), 0.0), side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uTod[0].xz)), near = pow(c, 6.0);
+  ${dusky(`vec3 dusk(vec3 d){ float y = max(d.y, 0.0), c = max(dot(d, uTod[0].xyz), 0.0), side = 0.5 + 0.5 * dot(normalize(d.xz + 1e-4), normalize(uTod[0].xz)), near = pow(c, 6.0);
     vec3 col = mix(haze(uFog, d), uZen + uTod[1].rgb * 0.22 * near, 1.0 - exp(-y * 4.6)); col += uBand * exp(-y * 9.0) * smoothstep(0.0, 0.05, y) * (0.18 + 0.82 * side * side);
     // Довгі пасма хмар, знизу їх підсвічує низьке сонце
     vec2 p = d.xz / (y + 0.13); vec4 A = texture2D(tN, vec2(p.x * 0.021, p.y * 0.052) + uT * 0.0005), B = texture2D(tN, p * vec2(0.10, 0.19) + A.xy * 0.10 - uT * 0.0009);
     float a = smoothstep(0.47, 0.74, A.r * 0.62 + B.g * 0.38) * smoothstep(0.015, 0.14, y) * 0.92, thin = 1.0 - smoothstep(0.0, 0.9, a);
     col = mix(col, mix(uShade, uLit, clamp(0.18 + 0.55 * side * side + 0.7 * near + 0.5 * (B.a - 0.5), 0.0, 1.3)) + uTod[1].rgb * near * (0.25 + 1.3 * thin), a);
     if (uEnv < 0.5) col += (uTod[4].rgb * 3.4 * smoothstep(0.99982, 0.99994, c) + uTod[1].rgb * (5.0 * exp(-max(1.0 - c, 0.0) * 2600.0) + 1.2 * exp(-max(1.0 - c, 0.0) * 420.0))) * uTod[4].w * (1.0 - 0.8 * a);
-    return col; }
-  void main(){ vec3 d = normalize(vD), col; if (uEnv > 0.5 && d.y < 0.0) { gl_FragColor = vec4(mix(haze(uFog, normalize(vec3(d.x, 0.0, d.z))), uGnd, smoothstep(0.0, 0.12, -d.y)), 1.0); return; }
-    float w = uTod[0].w; if (w <= 0.0) col = dark(d); else { col = dusk(d); if (w < 1.0) col = mix(dark(d), col, w); } gl_FragColor = vec4(col, 1.0); }`;
+    return col; }`)}
+  void main(){ vec3 d = normalize(vD), col; ${PHONE ? 'col = dark(d);' : `if (uEnv > 0.5 && d.y < 0.0) { gl_FragColor = vec4(mix(haze(uFog, normalize(vec3(d.x, 0.0, d.z))), uGnd, smoothstep(0.0, 0.12, -d.y)), 1.0); return; }
+    float w = uTod[0].w; if (w <= 0.0) col = dark(d); else { col = dusk(d); if (w < 1.0) col = mix(dark(d), col, w); }`} gl_FragColor = vec4(col, 1.0); }`;
 function skyMat(tod) {
   const c = (a) => ({ value: new THREE.Color(...a) });
   return new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { uTod: tod, uL: { value: 1 }, uT: { value: 0 }, uTown: { value: 0 }, uEnv: { value: 0 }, tN: { value: noise() }, uGnd: c([0, 0, 0]), uFog: c(DUSK.fog), uZen: c(DUSK.zen), uBand: c(DUSK.band), uLit: c(DUSK.lit), uShade: c(DUSK.shade) },
@@ -115,15 +116,15 @@ class Env {
 
 export class Sunset {
   constructor({ scene, renderer, Q, hemi, sun, sky, fog, car, head, spray, fall }) {
-    Object.assign(this, { hemi, sun, sky, fog, car, fleet: null, head, spray, fall, shadows: Q.shadow > 0 }); this.on = false; this.t = 0; this.k = 0; this.b = 0; this.lit = 0; this.gain = 0; this.env = new Env(renderer, car); fill(TOD, 0, 0);
+    Object.assign(this, { hemi, sun, sky, fog, car, fleet: null, head, spray, fall, shadows: Q.shadow > 0 }); this.on = false; this.t = 0; this.k = 0; this.b = 0; this.lit = 0; this.gain = 0; fill(TOD, 0, 0); if (PHONE) return; this.env = new Env(renderer, car);
     // Карта тіней одна: на заході її бере сонце, уночі фари
-    const n = Q.shadow, h = sun.shadow, c = h.camera; sun.castShadow = n > 0; h.mapSize.set(PHONE ? n : n > 1024 ? n * 1.5 : n * 2, PHONE ? n / 2 : n > 1024 ? n * 0.75 : n); h.autoUpdate = false; h.intensity = 0; h.radius = PHONE ? 1.2 : 1.6; h.bias = -0.0022; h.normalBias = 0.05;
-    this.half = PHONE ? [48, 24] : [72, 32]; c.left = -this.half[0]; c.right = this.half[0]; c.bottom = -this.half[1]; c.top = this.half[1]; c.near = 1; c.far = 300; c.updateProjectionMatrix(); scene.add(sun.target); sun.position.copy(MOON); TOD[20] = 4.5 / 299; TOD[14] = 1 / 5;
+    const n = Q.shadow, h = sun.shadow, c = h.camera; sun.castShadow = n > 0; h.mapSize.set(n > 1024 ? n * 1.5 : n * 2, n > 1024 ? n * 0.75 : n); h.autoUpdate = false; h.intensity = 0; h.radius = 1.6; h.bias = -0.0022; h.normalBias = 0.05;
+    this.half = [72, 32]; c.left = -this.half[0]; c.right = this.half[0]; c.bottom = -this.half[1]; c.top = this.half[1]; c.near = 1; c.far = 300; c.updateProjectionMatrix(); scene.add(sun.target); sun.position.copy(MOON); TOD[20] = 4.5 / 299; TOD[14] = 1 / 5;
     this.right = new THREE.Vector3(SUN.z, 0, -SUN.x).normalize(); this.up = new THREE.Vector3().crossVectors(SUN, this.right); this.c = new THREE.Vector3();
   }
-  set(on, quick) { this.on = on; if (quick) this.t = on ? 1 : 0; }
+  set(on, quick) { if (PHONE) return; this.on = on; if (quick) this.t = on ? 1 : 0; }
   // Перехід на три секунди: спершу гасне нічне світло, далі спалахує сонце
-  step(dt) { const to = this.on ? 1 : 0; this.t += clamp(to - this.t, -dt / 3, dt / 3); this.k = smooth(0, 1, this.t); this.lit = smooth(0.5, 1, this.k); fill(TOD, this.k, this.lit); this.env.set(this.k); }
+  step(dt) { if (PHONE) return; const to = this.on ? 1 : 0; this.t += clamp(to - this.t, -dt / 3, dt / 3); this.k = smooth(0, 1, this.t); this.lit = smooth(0.5, 1, this.k); fill(TOD, this.k, this.lit); this.env.set(this.k); }
   // На заході сама собою хуртовина не здіймається, інакше сонця не видно. Хто вибрав її сам, той її й має
   weather(a, own) { const cap = (v, m) => lerp(v, Math.min(v, m), own ? 0 : this.k); return { snow: cap(a.snow, 0.3), wind: cap(a.wind, 0.6), fog: cap(a.fog, 0.7) }; }
   apply({ veh, air, hwy, tun, town, bright, t }) {
@@ -138,7 +139,7 @@ export class Sunset {
   }
   // Карта тіней їде разом із машиною кроками в цілі точки, тож краї тіней не мерехтять
   place(veh) {
-    const { right: r, up: u, c, sun, half: [a, b] } = this, m = sun.shadow.mapSize, f = Math.hypot(veh.F[0], veh.F[2]) || 1, k = PHONE ? 22 : 38; c.set(veh.p[0] + veh.F[0] / f * k, veh.p[1] + 2, veh.p[2] + veh.F[2] / f * k);
+    const { right: r, up: u, c, sun, half: [a, b] } = this, m = sun.shadow.mapSize, f = Math.hypot(veh.F[0], veh.F[2]) || 1, k = 38; c.set(veh.p[0] + veh.F[0] / f * k, veh.p[1] + 2, veh.p[2] + veh.F[2] / f * k);
     const px = 2 * a / m.x, py = 2 * b / m.y, x = Math.round(c.dot(r) / px) * px, y = Math.round(c.dot(u) / py) * py, z = c.dot(SUN); c.copy(r).multiplyScalar(x).addScaledVector(u, y).addScaledVector(SUN, z); sun.target.position.copy(c); sun.position.copy(c).addScaledVector(SUN, 170);
   }
 }

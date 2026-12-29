@@ -5,6 +5,7 @@ import { fitCabin } from './cabin.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { lerp } from './noise.js';
+import { PHONE } from './phone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GRIME_GLSL, soilNoise } from './grime.js';
 import { loadImage, get, BUMP, VER } from './layers.js';
@@ -137,7 +138,7 @@ export class Car {
     // Відблиски на лаку й хромі: темне небо, сніг унизу, теплий відсвіт фар попереду
     const s = new THREE.Scene(), box = (c, k, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
     box(0x9fb4d8, 0.05, 0, 0, 0, 40, 40, 40); box(0xbfd0ea, 0.12, -9, 14, 10, 12, 0.5, 12); box(0x8f9db4, 0.07, 0, -4, 0, 38, 0.5, 38); box(0xffb45a, 0.5, 0, -2.8, 15, 14, 1.2, 4); for (let i = 0; i < 14; i++) box(0x05070a, 1, Math.cos(i * 0.449) * 16, 2, Math.sin(i * 0.449) * 16, 4, 14, 4);
-    const pm = new THREE.PMREMGenerator(renderer); this.envRT = pm.fromScene(s, 0.03); this.envRT2 = pm.fromScene(s, 0.03); this.env = this.envRT.texture; pm.dispose(); // нічна панорама; другу копію sunset.js змішує з іншими порами доби
+    const pm = new THREE.PMREMGenerator(renderer); this.envRT = pm.fromScene(s, 0.03); if (!PHONE) this.envRT2 = pm.fromScene(s, 0.03); this.env = this.envRT.texture; pm.dispose(); // нічна панорама; другу копію sunset.js змішує з іншими порами доби
     this.mirrorRT = mirrorSize ? new THREE.WebGLRenderTarget(mirrorSize, mirrorSize >> 1, { type: THREE.HalfFloatType, samples: 2 }) : null;
     this.mirrorCam = new THREE.PerspectiveCamera(52, 2, 0.3, 250);
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
@@ -186,7 +187,7 @@ export class Car {
     // Посадка: колеса моделі збігаються з колесами фізики
     const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf); this.room.back = 0.2 - (spec.half?.[1] ?? 2.2) - this.mount.position.z;
     this.cabin.position.set(0.34 * this.hand, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
-    M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = true; o.frustumCulled = false; } }); this.casts = undefined; return this; // тінь на машині буває лише від сонця, на світанку й заході
+    M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = !PHONE; o.frustumCulled = false; } }); this.casts = undefined; return this; // тінь на машині буває лише від сонця, на світанку й заході
   }
   mat(src) {
     const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, lac = n === 'body' || n === 'body_2', m = new THREE[lac ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };

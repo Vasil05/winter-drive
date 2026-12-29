@@ -1,6 +1,7 @@
 // Живі відблиски: лак, хром і скло показують справжню вулицю довкола — ліхтарі, вікна, сніг, дорогу під фарами.
 // Навколо машини знімаємо маленьку панораму, по одній грані за кадр, а між знімками зсуваємо її в шейдері, тож відблиски пливуть кузовом без ривків.
 import * as THREE from 'three';
+import { dusky } from './phone.js';
 
 const ORDER = [0, 5, 1, 4, 2, 0, 5, 1, 4, 3]; // боки часто, небо й землю зрідка
 export const LIVE = { tLive: { value: null }, uCap: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, uLive: { value: 0 }, uGnd: { value: 0 } };
@@ -22,7 +23,7 @@ export class Live {
 export const LIVE_GLSL = /* glsl */`
 uniform samplerCube tLive; uniform vec3 uCap[6]; uniform float uLive, uGnd;
 vec3 live(vec3 w, vec3 d, float lod){ vec3 a = abs(d); int f = a.x >= a.y && a.x >= a.z ? (d.x > 0.0 ? 0 : 1) : a.y >= a.z ? (d.y > 0.0 ? 2 : 3) : (d.z > 0.0 ? 4 : 5);
-  float t = d.y < -0.02 ? min(9.0, max(0.06, w.y - uGnd) / -d.y) : 9.0; vec3 c = textureLod(tLive, d * t + w - uCap[f], lod).rgb; c += vec3(0.026, 0.034, 0.050) * (0.35 + smoothstep(-0.1, 0.45, d.y)); return min(c, vec3(12.0)) * uTod[6].w; } // доданок — слабке світло неба й снігу, щоб силует читався й у темному лісі
+  float t = d.y < -0.02 ? min(9.0, max(0.06, w.y - uGnd) / -d.y) : 9.0; vec3 c = textureLod(tLive, d * t + w - uCap[f], lod).rgb; c += vec3(0.026, 0.034, 0.050) * (0.35 + smoothstep(-0.1, 0.45, d.y)); return min(c, vec3(12.0))${dusky(' * uTod[6].w')}; } // доданок — слабке світло неба й снігу, щоб силует читався й у темному лісі
 vec3 toWorld(vec3 v, mat4 view){ return (vec4(v, 0.0) * view).xyz; }`;
 // kind: paint — лак поверх фарби, chrome — дзеркальний метал, rim — матовіший метал, glass — шибки й скло ліхтарів, trim — пластик
 const KIND = { paint: [0.075, 0.92, 0.0, 2.1], chrome: [0.62, 0.38, 0.4, 1.7], rim: [0.36, 0.45, 2.2, 1.8], glass: [0.09, 0.9, 0.0, 1.9], trim: [0.04, 0.38, 3.0, 1.6] };

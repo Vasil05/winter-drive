@@ -1,6 +1,6 @@
 // Світ шматками по 40 м: спершу поруч, потім далі; позаду зникають. Головна дорога дає широкі смуги землі, решта доріг — стрічки (paths з net.js).
 import * as THREE from 'three';
-import { PHONE } from './phone.js';
+import { PHONE, CAST } from './phone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { surface, softTrace, isFresh, settle, CUT, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
 import { gather, near, paths, byName, ringC, ARMS, at, field, fieldGrid } from './net.js';
@@ -151,9 +151,9 @@ export class World {
     const R = G.s * 1.45, x0 = G.x + (ci - h) * G.s, z0 = G.z + (cj - h) * G.s, W = (n - 1) * G.s; for (const p of paths) { const st = Math.max(1, Math.round(9 / p.ds)); for (let k = 0; k < p.n; k += st) { const X = p.X[k] - x0, Z = p.Z[k] - z0; if (X < -R || Z < -R || X > W + R || Z > W + R) continue; const y = p.Y[k] - 3; for (let j = Math.max(0, Math.ceil((Z - R) / G.s)); j <= Math.min(n - 1, (Z + R) / G.s); j++) for (let i = Math.max(0, Math.ceil((X - R) / G.s)); i <= Math.min(n - 1, (X + R) / G.s); i++) { const d = Math.hypot(i * G.s - X, j * G.s - Z); if (d < R && P.getY(j * n + i) > y) P.setY(j * n + i, y); } } }
     P.needsUpdate = M.needsUpdate = true; }
   mirror(on) { for (const c of this.chunks.values()) for (const m of c.group.children) { if (m.userData.full) m.visible = !on; if (m.userData.ghost) { m.userData.seen = on; m.count = on ? m.instanceMatrix.count : 0; } } if (!on) { this.near0 = null; this.detail(); } } // у дзеркалі вистачає силуетів
-  detail() { // далекі відрізки: рідша сітка снігу й без тіней, усе одно губляться в темряві
-    if (this.near0) return; this.near0 = true;
-    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72) * (PHONE ? 0.7 : 1); if (!c.p) c.ter.geo.setIndex(!far && c.ter.own || this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !far; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
+  detail() { // далекі відрізки: рідша сітка снігу й без тіней, усе одно губляться в темряві. На заході тінь від дерева тягнеться на сотню метрів, тож тіні кидає все, що в колі CAST
+    const [X, Z, R] = CAST.value; if (this.near0 && this.dusk === R > 0) return; this.near0 = true; this.dusk = R > 0;
+    for (const c of this.chunks.values()) { const dx = c.cx - this.px, dz = c.cz - this.pz, f = dx * this.fx + dz * this.fz, far = Math.hypot(dx, dz) > (f > 0 ? 112 : 72) * (PHONE ? 0.7 : 1), dim = R > 0 ? Math.hypot(c.cx - X, c.cz - Z) > R + 70 : far; if (!c.p) c.ter.geo.setIndex(!far && c.ter.own || this.index(c.ter.rows, c.ter.nu, far, c.ter.k0, c.ter.k1, c.ter.step)); for (const m of c.group.children) { m.userData.sh ??= m.castShadow; m.castShadow = m.userData.sh && !dim; if (m.userData.full) m.visible = !far; if (m.userData.ghost) m.userData.seen = far; } }
   }
   index(rows, nu, far, k0 = 0, k1 = nu - 1, step = 1) { // спільні для всіх відрізків
     const k = (far ? 'far' : 'full') + nu + '_' + rows + '_' + step; if (this[k]) return this[k];
@@ -244,7 +244,7 @@ export class World {
   plant(c, L) {
     // Зблизька справжні дерева, а тінь кидає їхній легкий силует; далі 80 м той самий силует стає видимим деревом
     for (const k in L) { const solo = !this.trees[k + 'Far']; for (const [g, m] of this.trees[k].parts) { const q = this.inst(c, g, m, L[k], solo && k === 'bush'); if (!solo) { q.userData.full = true; q.receiveShadow = true; } }
-      if (!solo) { const [g, m] = this.trees[k + 'Far'].parts[0], q = this.inst(c, g, m, L[k], true), n = q.count; q.computeBoundingSphere(); q.userData.ghost = true; q.onBeforeShadow = () => { q.count = n; }; q.onAfterShadow = q.onBeforeRender = () => { q.count = q.userData.seen ? n : 0; }; } }
+      if (!solo) { const [g, m] = this.trees[k + 'Far'].parts[0], q = this.inst(c, g, m, L[k], true), n = q.count; q.computeBoundingSphere(); q.userData.ghost = true; if (!PHONE) q.customDepthMaterial = this.trees[k + 'Far'].depth; q.onBeforeShadow = () => { q.count = n; }; q.onAfterShadow = q.onBeforeRender = () => { q.count = q.userData.seen ? n : 0; }; } }
   }
   props(c, i, z0, r) {
     const g = c.group, mesh = (geo, mat, x, y, z, ry = 0, sh = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = sh; g.add(m); return m; };

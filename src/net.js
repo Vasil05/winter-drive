@@ -13,7 +13,7 @@ const KIND = {
   snowy: { hw: 3.35, bare: 0.2, dry: 0, mud: 0, bank: 1, ice: 0.7, drift: 0.7, ext: 46, v: 17 },
   pass: { hw: 3.9, bare: 0.45, dry: 0, mud: 0, bank: 1.1, ice: 0.35, drift: 0.15, ext: 46, v: 16 },
   mud: { hw: 4.6, bare: 0, dry: 0, mud: 1, bank: 0.55, ice: 0, drift: 0, ext: 46, v: 18 },
-  link: { hw: 2.7, bare: 0, dry: 0, mud: 0.8, bank: 0.5, ice: 0, drift: 0, ext: 30, v: 9 },
+  link: { hw: 2.7, bare: 0, dry: 0, mud: 0.8, bank: 0.5, ice: 0, drift: 0, ext: 46, v: 9 },
   ring: { hw: RING_HALF, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 46, v: 9.5, one: true, light: 0.8 },
   slip: { hw: 2.5, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 12, v: 10, one: true, light: 0.8 },
   yard: { hw: 2.5, bare: 0.15, dry: 0, mud: 0, bank: 0.45, ice: 0.35, drift: 0, ext: 10, v: 5, yard: true },
@@ -61,21 +61,22 @@ function index(p) {
   const PIECE = 24; for (let a = 0; a < p.n - 1; a += PIECE) { const b = Math.min(p.n - 1, a + PIECE); let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = a; i <= b; i++) { x0 = Math.min(x0, p.X[i]); x1 = Math.max(x1, p.X[i]); z0 = Math.min(z0, p.Z[i]); z1 = Math.max(z1, p.Z[i]); }
     for (let cz = Math.floor((z0 - REACH - GZ) / CS); cz <= Math.floor((z1 + REACH - GZ) / CS); cz++) for (let cx = Math.floor((x0 - REACH - GX) / CS); cx <= Math.floor((x1 + REACH - GX) / CS); cx++) { if (cx < 0 || cz < 0 || cx >= GW || cz >= GH) continue; const mx = GX + (cx + 0.5) * CS, mz = GZ + (cz + 0.5) * CS; let ok = false; for (let i = a; i <= b && !ok; i += 2) ok = Math.hypot(p.X[i] - mx, p.Z[i] - mz) < REACH + CS * 0.72 + 4; if (ok) (cells[cz * GW + cx] ??= []).push([p, a, b]); } }
 }
-const pool = Array.from({ length: 12 }, () => ({ p: null, s: 0, i: 0, t: 0, u: 0, d: 0, e: 0, y: 0 })); export const near = { n: 0, c: pool };
-// Найближчі дороги до точки. c[0] — господар (та, чий край найближче). p === null означає головну. e — відстань до краю проїзної частини
+const pool = Array.from({ length: 12 }, () => ({ p: null, s: 0, i: 0, t: 0, u: 0, d: 0, e: 0, y: 0, out: 0 })); export const near = { n: 0, c: pool };
+// Найближчі дороги до точки. c[0] — господар (та, чий край найближче). p === null означає головну. e — відстань до краю проїзної частини,
+// out — на скільки метрів точка далі за кінець дороги (там її сітки вже немає)
 export function gather(x, z, main = true) {
   let n = 0; const C = pool;
-  if (main && z > Z0 - REACH && z < Z1 + REACH) { const u = roadU(x, z), a = Math.abs(u); if (a < 150) { let over = Math.max(Z0 - z, z - Z1, 0); if (Math.abs(z - RING_Z) < CUT) over = Math.max(over, CUT - Math.abs(z - RING_Z)); const c = C[n++]; c.p = null; c.s = z; c.u = u; c.d = over > 0 ? Math.hypot(a, over * 1.02) : a; c.e = c.d - ROAD_HALF - widen(z); c.y = roadY(z); c.over = over; } }
+  if (main && z > Z0 - REACH && z < Z1 + REACH) { const u = roadU(x, z), a = Math.abs(u); if (a < 150) { let over = Math.max(Z0 - z, z - Z1, 0); if (Math.abs(z - RING_Z) < CUT) over = Math.max(over, CUT - Math.abs(z - RING_Z)); const c = C[n++]; c.p = null; c.s = z; c.u = u; c.d = over > 0 ? Math.hypot(a, over * 1.02) : a; c.e = c.d - ROAD_HALF - widen(z); c.y = roadY(z); c.over = c.out = over; } }
   const cx = Math.floor((x - GX) / CS), cz = Math.floor((z - GZ) / CS), L = cx < 0 || cz < 0 || cx >= GW || cz >= GH ? null : cells[cz * GW + cx];
   if (L) for (let q = 0; q < L.length && n < 12; q++) {
     const [p, a, b] = L[q], X = p.X, Z = p.Z; let bi = a, bd = 1e12; for (let i = a; ; i += 4) { if (i > b) i = b; const dx = X[i] - x, dz = Z[i] - z, d = dx * dx + dz * dz; if (d < bd) { bd = d; bi = i; } if (i === b) break; }
     if (bd > (REACH + 9) * (REACH + 9)) continue; for (let i = Math.max(a, bi - 3), e = Math.min(b, bi + 3); i <= e; i++) { const dx = X[i] - x, dz = Z[i] - z, d = dx * dx + dz * dz; if (d < bd) { bd = d; bi = i; } }
     // проєкція на сусідній відрізок
     let i = bi, t = 0; const pr = (j) => { const ex = X[j + 1] - X[j], ez = Z[j + 1] - Z[j]; return ((x - X[j]) * ex + (z - Z[j]) * ez) / (ex * ex + ez * ez); };
-    if (bi < p.n - 1) t = pr(bi); if ((t <= 0 || bi === p.n - 1) && bi > 0) { const k = pr(bi - 1); if (k < 1 || bi === p.n - 1) { i = bi - 1; t = Math.min(k, 1); } else t = 0; } t = t < 0 ? 0 : t > 1 ? 1 : t;
+    if (bi < p.n - 1) t = pr(bi); if ((t <= 0 || bi === p.n - 1) && bi > 0) { const k = pr(bi - 1); if (k < 1 || bi === p.n - 1) { i = bi - 1; t = bi === p.n - 1 ? k : Math.min(k, 1); } else t = 0; } const out = p.closed ? 0 : i === 0 && t < 0 ? -t * p.ds : i === p.n - 2 && t > 1 ? (t - 1) * p.ds : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
     const px = X[i] + (X[i + 1] - X[i]) * t, pz = Z[i] + (Z[i + 1] - Z[i]) * t, nx = p.NX[i] + (p.NX[i + 1] - p.NX[i]) * t, nz = p.NZ[i] + (p.NZ[i + 1] - p.NZ[i]) * t, d = Math.hypot(x - px, z - pz); if (d > REACH) continue; const s = (i + t) * p.ds, side = (x - px) * nx + (z - pz) * nz;
-    let dup = false; for (let k = 0; k < n; k++) { const c = C[k]; if (c.p === p) { let g = Math.abs(c.s - s); if (p.closed) g = Math.min(g, p.len - g); if (g < 50) { dup = true; if (d < c.d) { c.s = s; c.i = i; c.t = t; c.d = d; c.u = side < 0 ? -d : d; c.e = d - (p.hw[i] + (p.hw[i + 1] - p.hw[i]) * t); c.y = p.Y[i] + (p.Y[i + 1] - p.Y[i]) * t; } break; } } } if (dup) continue;
-    const c = C[n++]; c.p = p; c.s = s; c.i = i; c.t = t; c.d = d; c.u = side < 0 ? -d : d; c.e = d - (p.hw[i] + (p.hw[i + 1] - p.hw[i]) * t); c.y = p.Y[i] + (p.Y[i + 1] - p.Y[i]) * t; c.over = 0;
+    let dup = false; for (let k = 0; k < n; k++) { const c = C[k]; if (c.p === p) { let g = Math.abs(c.s - s); if (p.closed) g = Math.min(g, p.len - g); if (g < 50) { dup = true; if (d < c.d) { c.s = s; c.i = i; c.t = t; c.d = d; c.out = out; c.u = side < 0 ? -d : d; c.e = d - (p.hw[i] + (p.hw[i + 1] - p.hw[i]) * t); c.y = p.Y[i] + (p.Y[i + 1] - p.Y[i]) * t; } break; } } } if (dup) continue;
+    const c = C[n++]; c.p = p; c.s = s; c.i = i; c.t = t; c.d = d; c.u = side < 0 ? -d : d; c.e = d - (p.hw[i] + (p.hw[i + 1] - p.hw[i]) * t); c.y = p.Y[i] + (p.Y[i + 1] - p.Y[i]) * t; c.over = 0; c.out = out;
   }
   for (let k = 1; k < n; k++) if (C[k].e < C[0].e) { const c = C[0]; C[0] = C[k]; C[k] = c; } near.n = n; return near;
 }

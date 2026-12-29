@@ -1,7 +1,7 @@
 // Поверхня світу: висота, пухкий сніг, колії, лід, грязюка в будь-якій точці. Фізика й графіка беруть усе звідси,
 // тому колесо їде точно по тій колії, яку видно. Де які дороги, знають base.js (головна) і net.js (решта).
 import { noise1, noise2, smooth, clamp, lerp } from './noise.js';
-import { ROAD_HALF, LANE_W, WILD_Z, wild, roadY, roadU, widen, sideU, drift, city, clean, village, iceAt } from './base.js';
+import { ROAD_HALF, LANE_W, WILD_Z, wild, roadY, roadU, roadDX, widen, sideU, drift, city, clean, village, iceAt } from './base.js';
 import { gather, field, ringC, at } from './net.js';
 export * from './base.js';
 
@@ -108,21 +108,25 @@ function attrs(c, z) {
   const i = c.t > 0.5 ? c.i + 1 : c.i, s = c.s; A.bare = p.bare[i]; A.dry = p.dry[i]; A.mud = p.mud[i]; A.bank = p.bank[i]; A.ct = A.vil = 0; const n = p.long ? noise1(s / 27, 11 + p.id) : 0;
   A.dr = p.drift[i] > 0 ? p.drift[i] * smooth(0.65, 0.84, n) : 0; A.ice = p.ice[i] > 0 ? p.ice[i] * smooth(0.66, 0.84, noise1(s / 31, 29 + p.id)) : 0; A.ditch = p.yard || p.one ? 0 : 1 - 0.7 * A.mud; if (p.yard) { A.ct = city(z); A.vil = village(z); A.bare = Math.max(A.bare, 0.35 * A.ct); } if (p.tun[i]) A.bank = A.ditch = 0; return A;
 }
+// Наскільки дві дороги йдуть навскоси: 0 — одна продовжує другу, 1 — перетинаються
+const nrmX = (c, z) => (c.p ? c.p.NX[c.i] : 1 / Math.hypot(1, roadDX(z))), nrmZ = (c, z) => (c.p ? c.p.NZ[c.i] : -roadDX(z) / Math.hypot(1, roadDX(z))), askew = (a, b, z) => smooth(0.12, 0.45, Math.abs(nrmX(a, z) * nrmZ(b, z) - nrmZ(a, z) * nrmX(b, z)));
+// На трасі є розчищене узбіччя; цей вал шуму належить самій дорозі
+const apron = (c) => (c.p && !c.p.tun[c.i] && c.p.hw[c.i] > 5.5 ? 2 * smooth(0.3, 0.7, c.p.dry[c.i]) * smooth(5.5, 6.4, c.p.hw[c.i]) : 0), ridge = (c, z) => { const s = (c.p ? c.s : z) / 6, id = 5 + (c.p ? c.p.id : 0); if (c.out > 0 && c.u > -1 && c.u < 1) return lerp(noise1(s, id), noise1(s + 50, id), smooth(-1, 1, c.u)); return noise1(s + (c.u > 0 ? 50 : 0), id); };
 const past = (c) => (c.p ? !c.p.closed && (c.s <= 0.01 || c.s >= c.p.len - 0.01) : c.over > 0);
 const NARROW = [-0.78, 0.78], narrow = (u) => { let m = 0; for (const r of NARROW) { const d = (u - r) / 0.27; if (d > -3 && d < 3) m = Math.max(m, Math.exp(-d * d)); } return m; };
 export function untouched(x, z, o) {
   const N = gather(x, z), n = N.n; o.trail = o.rut = o.mud = o.dry = o.bare = o.ice = o.drift = 0; o.mark = 1; o.tun = 0;
   if (!n) { const h = (noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5; o.h = field(x, z) + h + 0.12; o.depth = 0.45; o.u = o.s = o.e = 60; o.own = undefined; return o; }
-  const C = N.c, c0 = C[0], e0 = c0.e, soft = 1 / (1.2 + 0.5 * Math.max(0, e0)); let W = 0, y = 0, bare = 0, dry = 0, mud = 0, ice = 0, dr = 0, bk = 0, ct = 0, vil = 0, dt = 0, e = e0; const q0 = n > 1 && past(c0);
+  const C = N.c, c0 = C[0], e0 = c0.e, soft = 1 / (1.2 + 0.5 * Math.max(0, e0)); let W = 0, y = 0, bare = 0, dry = 0, mud = 0, ice = 0, dr = 0, bk = 0, ct = 0, vil = 0, dt = 0, ap = 0, rg = 0, e = e0; const q0 = n > 1 && past(c0);
   for (let k = 0; k < n; k++) {
-    const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w;
+    const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w; ap += apron(c) * w; if (e0 > -0.5 && e0 < 8) rg += ridge(c, z) * w;
     if (k && !q0 && !past(c)) { // кути перехресть заокруглені
-      const R = c.p?.one || c0.p?.one ? 2 : c.p?.yard || c0.p?.yard ? 3.5 : 7, h = 1 - Math.abs(c.e - e0) / R; if (h > 0) e = Math.min(e, e0 - h * h * R * 0.25); if (c.e < 0.3 && e0 < 0.3) o.mark = Math.min(o.mark, smooth(-1.2, 0.3, c.e)); }
+      const R = c.p?.one || c0.p?.one ? 2 : c.p?.yard || c0.p?.yard ? 3.5 : 7, h = 1 - Math.abs(c.e - e0) / R; if (h > 0) e = Math.min(e, e0 - h * h * R * 0.25 * askew(c0, c, z)); if (c.e < 0.3 && e0 < 0.3) o.mark = Math.min(o.mark, smooth(-1.2, 0.3, c.e)); }
   }
-  W = 1 / W; y *= W; bare *= W; dry *= W; mud *= W; ice *= W; dr *= W; bk *= W; ct *= W; vil *= W; dt *= W;
-  if (c0.p && dry > 0.5 && c0.p.hw[c0.i] > 6 && !c0.p.tun[c0.i]) e = Math.min(e, Math.max(-0.35, e - 2)); // на трасі є розчищене узбіччя: зачепив край і не вилетів
+  W = 1 / W; y *= W; bare *= W; dry *= W; mud *= W; ice *= W; dr *= W; bk *= W; ct *= W; vil *= W; dt *= W; ap *= W; rg *= W;
+  if (ap > 0) e = Math.min(e, Math.max(-0.35, e - ap)); // на трасі є розчищене узбіччя: зачепив край і не вилетів
   const p = c0.p, u0 = c0.u, tun = p ? p.tun[c0.i] : 0, a = Math.max(0, e + ROAD_HALF), u = u0 < 0 ? -a : a, wd = p ? 0 : wild(z), wl = a > 3 ? wd : 0, us = wl > 0 ? sideU(x, z) : u, gate = wl > 0 ? 1 - wl * (1 - smooth(2.6, 4.4, trailDist(us, z))) : 1; // gate: з'їзд на ґрунтівку, валу там немає
-  o.tun = tun; const k = tun ? 0 : smooth(4, 24, e0) * (1 - wd), base = k > 0 ? lerp(y, field(x, z), k) : y;
+  o.tun = tun; const K = p ? p.K[c0.i] * u0 : 0, k = tun ? 0 : Math.max(smooth(4, 24, e0) * (1 - wd), K > 0.28 ? smooth(0.28, 0.55, K) * smooth(1, 5, e0) : 0), base = k > 0 ? lerp(y, field(x, z), k) : y;
   // Почищена дорога: асфальт, місцями сіра каша й тонкий сніг біля країв; суха траса чиста від краю до краю
   const b0 = bare > 0 && a < 4.6 ? bare * (1 - 0.85 * (1 - 0.8 * ct) * (1 - dry) * smooth(0.62, 0.78, noise2(x * 0.35, z * 0.16))) * (1 - smooth(2.7, 3.4, dry > 0.5 ? a - 0.3 : a)) : 0; o.bare = b0; o.dry = dry; o.mud = mud * (1 - smooth(3.3, 5, a));
   const off = tun ? 0 : smooth(ROAD_HALF - 0.25, ROAD_HALF + 0.75, a);
@@ -136,11 +140,11 @@ export function untouched(x, z, o) {
   } else { depth = 0.2; h = -0.06; }
   if (off > 0) {
     // Вал від грейдера, далі кювет і поле/ліс
-    const n1 = noise1((p ? c0.s : z) / 6 + (u0 > 0 ? 50 : 0), 5 + (p ? p.id : 0));
+    const n1 = rg;
     const bank = gate * bk * (0.28 + 0.34 * n1) * Math.exp(-Math.pow((a - 4.15) / 0.62, 2));
     const ditch = -0.42 * gate * dt * Math.exp(-Math.pow((a - 5.9) / 1.0, 2));
     const far = smooth(5.5, 11, a) * (1 - 0.96 * ct);
-    const hills = far > 0 ? far * ((noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5 * smooth(9, 50, a) * (1 - 0.8 * vil)) : 0;
+    const hills = far > 0 ? far * ((noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5 * smooth(9, 42, a) * (1 - 0.8 * vil)) : 0;
     const lumps = (noise2(x * 0.9, z * 0.9) - 0.5) * 0.16 + (noise2(x * 2.7, z * 2.7) - 0.5) * 0.05 * (1 - 0.4 * ct);
     h = h * (1 - off) + off * (bank + ditch + hills + lumps + 0.12);
     // Тверда земля лежить під валом рівно, тож увесь вал пухкий: у нього можна врізатись і просісти

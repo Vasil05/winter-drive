@@ -13,7 +13,7 @@ let st = 0; const hold = (v) => { const L = Math.max(12, v.speed * 1.1), s = rai
 function sprint(car) { const v = put(car), T = {}; let t = 0, top = 0; for (let i = 0; i < 240; i++) v.update(DT, { throttle: 0, brake: 0, handbrake: 0, steer: 0 }); st = 0; for (; t < 45; t += DT) { v.update(DT, { ...hold(v), throttle: foot(v), brake: 0 }); const k = v.speed * 3.6; top = Math.max(top, k); for (const q of [50, 100, 160, 200]) if (k >= q) T[q] ??= t; } return { T, top }; }
 function stop(car, kmh) { const v = put(car, kmh / 3.6 + 1.5); st = 0; for (let i = 0; i < 40; i++) v.update(DT, { ...hold(v), throttle: 0.1, brake: 0 }); let d = 0; const v0 = v.speed; for (let t = 0; t < 12 && v.speed > 0.3; t += DT) { v.update(DT, { ...hold(v), throttle: 0, brake: 1 }); d += Math.max(0, v.speed) * DT; } return d * (kmh / 3.6 / v0) ** 2; }
 // Числа з картки машини в меню (CARD у src/main.js): розгін до сотні, с, і найвища швидкість, км/год
-const CARD = { bmw: [6.4, 229], e34: [6.2, 240], audi: [5.7, 236], rs2: [5.8, 242], s1: [4, 231], a8: [6.8, 241] };
+const CARD = { bmw: [6.4, 229], e34: [6.2, 240], audi: [5.7, 236], rs2: [5.8, 242], s1: [4, 231], a8: [6.8, 241], e39: [5.6, 252], r34: [5.6, 245], s22b: [4.8, 241], mark2: [6.4, 237], e36: [5.9, 246] };
 for (const c of process.argv[2]?.split(',') ?? Object.keys(CARD)) {
   const r = sprint(c), [a, top] = CARD[c]; check(`${c}: 0–100`, r.T[100] ?? 99, a - 0.15, a + 0.15, ' с'); check(`${c}: найвища швидкість`, r.top, top - 3, top + 3, ' км/год');
   check(`${c}: гальмування зі 100`, stop(c, 100), 30, 42, ' м'); console.log('    ', Object.entries(r.T).map(([k, t]) => `0–${k}: ${t.toFixed(1)} с`).join(', '));

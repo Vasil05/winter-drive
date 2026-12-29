@@ -8,7 +8,8 @@ import { PIPES } from './exhaust.js';
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
 const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift', 'tick-on', 'tick-off'];
 // Запуск двигуна, справжні записи: [довге прокручування, запис зі схопленням, чи грати його цілим у звичайному запуску, темп першого, темп другого]
-const START = { bmw: ['crank-4', 'start-6', 0, 1.06, 1.04], e34: ['crank-4', 'start-6', 0, 1.1, 1.1], audi: ['crank-6', 'start-6', 1, 1, 1], rs2: ['crank-6', 'start-6', 1, 0.95, 0.95], s1: ['crank-6', 'start-6', 1, 1.05, 1.06], a8: ['crank-8', 'start-8', 1, 1, 1], p911: ['crank-6', 'start-6', 0, 1.12, 1.16] };
+const START = { bmw: ['crank-4', 'start-6', 0, 1.06, 1.04], e34: ['crank-4', 'start-6', 0, 1.1, 1.1], audi: ['crank-6', 'start-6', 1, 1, 1], rs2: ['crank-6', 'start-6', 1, 0.95, 0.95], s1: ['crank-6', 'start-6', 1, 1.05, 1.06], a8: ['crank-8', 'start-8', 1, 1, 1], p911: ['crank-6', 'start-6', 0, 1.12, 1.16],
+  e39: ['crank-8', 'start-8', 1, 1.05, 1.06], r34: ['crank-6', 'start-6', 1, 1.04, 1.03], s22b: ['crank-4', 'start-6', 0, 0.96, 0.93], mark2: ['crank-6', 'start-6', 1, 0.97, 0.98], e36: ['crank-4', 'start-6', 0, 1.08, 1.07] };
 const CATCH = { 'start-6': 0.855, 'start-8': 0.905 }; // на якій секунді запису мотор схоплює
 const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3${VER}`); if (!r.ok) throw new Error(n); return c.decodeAudioData(await r.arrayBuffer()); };
 

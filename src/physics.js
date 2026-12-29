@@ -112,8 +112,8 @@ export class Vehicle {
 
   shift(d) { const g = clamp(this.gear + d, 0, this.spec.gears.length - 1); if (g !== this.gear) { this.gear = g; this.shiftT = this.spec.quick ?? this.spec.swap ?? 0.32; this.cool = this.spec.quick ? 0.6 : 1.1; } }
 
-  // Двигун: ключ крутить стартер, часом довго. crank — скільки ще крутити, late — чи цього разу заводиться важко
-  start(late = false, r = Math.random()) { if (this.run || this.crank > 0) return false; this.late = late; this.crankAll = this.crank = late ? 3.9 + r * 0.9 : 0.75 + r * 0.35; return true; }
+  // Двигун: ключ крутить стартер, часом довго. crank — скільки ще крутити, late — чи цього разу заводиться важко, dabs — скільки разів підгазували, sec — скільки триває звичайний запуск
+  start(late = false, r = Math.random(), sec = 0.75 + r * 0.35) { if (this.run || this.crank > 0) return false; this.late = late; this.dabs = this.sinceDab = 0; this.dabOn = true; this.crankAll = this.crank = late ? 3.9 + r * 0.9 : sec; return true; }
   stop() { this.run = false; this.crank = 0; }
   // Обертів на хвилину на цій передачі, якби колеса котилися без буксування
   revs(g, v = this.speed) { return Math.abs(v) / this.spec.r * Math.abs(this.spec.gears[g]) * this.spec.final * 9.5493; }
@@ -122,6 +122,8 @@ export class Vehicle {
     const s = this.spec, sp = Math.hypot(this.v[0], this.v[2]), gas = this.gear === 0 && this.auto ? inp.brake : inp.throttle, near = (x, to, k) => x + (to - x) * (1 - Math.exp(-dt * k));
     if (this.crank > 0 && (this.crank -= dt) <= 0) { this.crank = 0; this.run = true; this.flare = 1; this.cold = 1; }
     if (this.crank > 0 && this.late && this.crankAll - this.crank > 1 && (this.nextCough = (this.nextCough ?? 0.4) - dt) < 0) { this.cough = 1; this.nextCough = 0.6 + Math.random() * 0.9; } this.cough = Math.max(0, this.cough - dt * 5); // важко заводиться: схопить і знову глухне
+    // Важко заводиться: кожен короткий натиск газу підкидає пального, мотор підхоплює й заводиться раніше. Просто тримати газ не допоможе
+    this.sinceDab += dt; if (gas < 0.12) this.dabOn = false; else if (gas > 0.3 && !this.dabOn) { this.dabOn = true; if (this.crank > 0 && this.late && this.sinceDab > 0.16) { const cut = clamp(Math.min(this.crank - 0.12, this.crankAll - 1.3), 0, 0.62); this.crank -= cut; this.crankAll -= cut; this.cough = 1.7; this.dabs++; this.sinceDab = 0; this.nextCough = 0.7; } }
     this.flare = Math.max(0, this.flare - dt * 2.4); this.cold = Math.max(0, this.cold - dt / 9);
     // Пробіл і газ на місці: зчеплення вижате. Відпустив пробіл на високих обертах — колеса зриваються, доки не зачепляться
     const was = this.free; this.free = this.run && inp.handbrake > 0.5 && sp < 1.5 && this.gear > 0 ? 1 : 0; const wet = this.wheels.reduce((a, w) => a + (w.bare ? w.bare * (w.dry ?? 0) : 0), 0) / 4, ice = this.wheels.reduce((a, w) => a + (w.ice ?? 0), 0) / 4, bare = this.wheels.reduce((a, w) => a + (w.bare ?? 0), 0) / 4;

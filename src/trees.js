@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rng } from './noise.js';
+import { PHONE, CAST } from './phone.js';
 import { loadCut, loadImage } from './layers.js';
 
 // Гілки не затуляють камеру: тануть біля самого ока і в конусі між камерою та машиною. uEye — камера, uAim — машина (або точка просто перед камерою, коли вид із салону)
@@ -96,6 +97,12 @@ export function foliage([map, nrm], o = {}, flat = false, shoot = false) {
   };
   m.customProgramCacheKey = () => 'foliage' + flat + shoot; return m;
 }
+// Силует для карти тіней. На заході дерево на краю кола CAST виростає від землі, тож його довга тінь підповзає плавно, а не вискакує
+function shade() {
+  const m = new THREE.MeshDepthMaterial(); m.onBeforeCompile = (s) => { s.uniforms.uCast = CAST;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uCast;').replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n if (uCast.z > 0.0) transformed.y *= 1.0 - smoothstep(uCast.z - 40.0, uCast.z, distance(instanceMatrix[3].xz, uCast.xy));\n#endif'); };
+  m.customProgramCacheKey = () => 'shade'; return m;
+}
 // Кора з рельєфом; з одного боку до неї прилип сніг
 function barkMat(map, normalMap, v = 1) {
   map.repeat.set(1, v); normalMap.repeat.set(1, v); const m = new THREE.MeshLambertMaterial({ map, normalMap, vertexColors: true });
@@ -133,7 +140,7 @@ export async function makeTrees(renderer, q) {
       const rt = new THREE.WebGLRenderTarget(n / 2, n, { type: nrm ? THREE.UnsignedByteType : THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, samples: 4 });
       renderer.setRenderTarget(rt); renderer.setClearColor(nrm ? 0x8080ff : 0x0c1210, 0); renderer.clear(); renderer.render(s, cam); return rt.texture;
     });
-    kinds[k + 'Far'].parts = [[cross(w, H * 1.04, 2), foliage(shots, { alphaTest: 0.34 }, true)]];
+    kinds[k + 'Far'].parts = [[cross(w, H * 1.04, 2), foliage(shots, { alphaTest: 0.34 }, true)]]; if (!PHONE) kinds[k + 'Far'].depth = shade();
   }
   renderer.setRenderTarget(old); renderer.setClearColor(cc, ca); renderer.shadowMap.enabled = sh;
   return kinds;

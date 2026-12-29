@@ -5,7 +5,7 @@ import { hash2 } from './noise.js';
 
 const TAU = Math.PI * 2, FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif';
 // Значки місць: контур у квадраті 16×16 із центром у нулі
-const ICON = Object.fromEntries(Object.entries({
+export const ICON = Object.fromEntries(Object.entries({
   hill: 'M-7 5L-2 -4L1 1L3 -2L7 5Z', lake: 'M-6 -2q1.5 -2 3 0t3 0t3 0t3 0M-6 3q1.5 -2 3 0t3 0t3 0t3 0', town: 'M-5.5 6V-6H1V6M1 -1H5.5V6M-7 6H7', pass: 'M-5 6C-5 1 5 2 5 -1S-4 -2 -4 -6',
   race: 'M-4 7V-6H5L2.5 -2.5L5 1H-4', tun: 'M-6 6V0A6 6 0 0 1 6 0V6M-2.5 6V1.5A2.5 2.5 0 0 1 2.5 1.5V6', home: 'M-6 0L0 -6L6 0M-4 -1V6H4V-1',
 }).map(([k, d]) => [k, new Path2D(d)]));

@@ -27,7 +27,7 @@ export class Slide {
 export function row(box, o, onPick) {
   if (o.toggle || o.act) {
     const b = el('button', 'line ' + (o.toggle ? 'toggle' : 'act')), sync = () => { if (o.toggle) b.setAttribute('aria-checked', !!o.get()); };
-    b.append(el('span', null, o.name)); if (o.key) b.append(el('kbd', null, o.key)); if (o.toggle) { b.setAttribute('role', 'switch'); b.append(el('i')); } b.onclick = () => { (o.toggle ?? o.act)(); sync(); }; box.append(b); sync(); return { sync };
+    b.append(el('span', null, o.name)); if (o.key) { const k = el('kbd', null, o.key); k.dataset.k = (/\d/.test(o.key) ? 'Digit' : 'Key') + o.key; b.append(k); } if (o.toggle) { b.setAttribute('role', 'switch'); b.append(el('i')); } b.onclick = () => { (o.toggle ?? o.act)(); sync(); }; box.append(b); sync(); return { sync };
   }
   const r = el('div', 'line'), c = el('div'); r.append(el('span', null, o.name), c); box.append(r); return new (o.options ? Choice : Slide)(c, o, onPick);
 }

@@ -19,6 +19,7 @@ import { progress, get } from './layers.js';
 import { ASSETS } from './assets.js';
 import { Sound } from './audio.js';
 import { hear } from './place.js';
+import { lampsNear, keepIn, depthIn } from './tunnel.js';
 import { Pops } from './pops.js';
 import { Radio } from './radio.js';
 import { Traffic } from './traffic.js';
@@ -64,7 +65,7 @@ async function boot() {
   const walls = loadWalls(Q.tex * 2, Q.an ?? (Q.msaa ? 8 : 2));
   const world = new World(scene, trees, Q);
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.62, 0.78, 1), new THREE.Color(0.5, 0.55, 0.62), 0.11), moon = new THREE.DirectionalLight(new THREE.Color(0.6, 0.75, 1), 0.13); moon.position.set(-0.55, 0.6, 0.62); scene.add(hemi, moon);
-  const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
+  const TUBE = 150, pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
   const sky = makeSky(scene), car = new Car(renderer, Q.mirror), head = new Headlights(scene, Q.shadow); scene.add(car.root); head.attach(car.mount); car.lamps = pool;
   const fall = new Snowfall(scene, Q.snow), spray = new Spray(scene, Math.round(900 + Q.snow / 11)), post = new Post(renderer, Q), live = new Live(renderer, Q.live);
   const tod = new Sunset({ scene, renderer, Q, hemi, sun: moon, sky, fog, car, head, spray, fall }); post.sun = moon; // захід сонця
@@ -315,7 +316,7 @@ async function boot() {
         S.floor = lerp(chaseInit ? S.floor : 0, Math.max(0, height(cam.position.x, cam.position.z) + 0.55 - cam.position.y), chaseInit ? 1 - Math.exp(-dt * 12) : 1); cam.position.y += S.floor;
         la = 2.6 * Math.max(0, Math.cos(S.yaw)) * Math.cos(el); tmp.set(veh.p[0] + dx * la, S.lift + 0.45, veh.p[2] + dz * la);
       }
-      chaseInit = true; cam.lookAt(tmp); cam.fov = (cam.aspect < 0.8 ? 68 : 55) + (fly ? 0 : 9 * smooth(12, 34, sp));
+      if (S.near?.p) keepIn(S.near, cam.position); chaseInit = true; cam.lookAt(tmp); cam.fov = (cam.aspect < 0.8 ? 68 : 55) + (fly ? 0 : 9 * smooth(12, 34, sp));
     }
     cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
@@ -378,8 +379,9 @@ async function boot() {
     car.update(dt, S.t, veh, head.on); camera(dt);
     CLEAR.uEye.value.copy(cam.position); CLEAR.uAim.value.set(veh.p[0], veh.p[1] + 0.3, veh.p[2]); if (view() === 0 || CLEAR.uAim.value.distanceTo(cam.position) > 22) cam.getWorldDirection(CLEAR.uAim.value).multiplyScalar(0.01).add(cam.position);
     POOL.value.set(veh.p[0] + veh.F[0] * 8, veh.p[2] + veh.F[2] * 8);
-    const L = world.lamps.map((l) => [Math.hypot(l.x - veh.p[0] - veh.F[0] * 8, l.z - veh.p[2] - veh.F[2] * 8), l]).sort((a, b) => a[0] - b[0]); pool.forEach((p, i) => { const l = L[i]?.[1]; if (l) { p.position.set(l.x, l.y - 0.15, l.z); p.color.setRGB(...lampTint(l)); p.intensity = (l.sod ? 170 : l.lone ? 240 : l.fire ? 95 * world.wilds.flick : l.tree ? 60 : 42) * (1 - smooth(l.sod ? 32 : 70, l.sod ? 48 : 110, L[i][0])); } else p.intensity = 0; });
-    { const near = world.lamps.filter((l) => !l.tun && !l.tree).map((l) => [Math.hypot(l.x - cam.position.x, l.z - cam.position.z) - (l.lone ? 25 : 0), l]).sort((a, b) => a[0] - b[0]), u = post.vol.uniforms; // сяйво в сніговому повітрі
+    const L = world.lamps.map((l) => [Math.hypot(l.x - veh.p[0] - veh.F[0] * 8, l.z - veh.p[2] - veh.F[2] * 8), l]).sort((a, b) => a[0] - b[0]); const nr0 = S.near?.p?.tun ? S.near : null, q0 = nr0 && onPath(nr0.p, nr0.s), tl = S.tl ??= [], deep = nr0 ? lampsNear(nr0, (veh.p[0] - q0.x) * q0.nx + (veh.p[2] - q0.z) * q0.nz, tl) : (tl.length = 0); // у тунелі світять його лампи: три найближчі
+    pool.forEach((p, i) => { const q = tl[i], l = L[i - tl.length]?.[1]; p.decay = q ? 2 : 1.8; if (q) { p.position.set(q.x, q.y, q.z); p.color.setRGB(1, 0.72, 0.4); p.intensity = TUBE * q.k; } else if (l) { p.position.set(l.x, l.y - 0.15, l.z); p.color.setRGB(...lampTint(l)); p.intensity = (l.sod ? 170 : l.lone ? 240 : l.fire ? 95 * world.wilds.flick : l.tree ? 60 : 42) * (1 - smooth(l.sod ? 32 : 70, l.sod ? 48 : 110, L[i - tl.length][0])) * (1 - deep); } else p.intensity = 0; });
+    { const near = world.lamps.filter((l) => !l.tree).map((l) => [Math.hypot(l.x - cam.position.x, l.z - cam.position.z) - (l.lone ? 25 : 0), l]).sort((a, b) => a[0] - b[0]), u = post.vol.uniforms; // сяйво в сніговому повітрі
       u.uLampP.value.forEach((v, i) => { const [d, l] = near[i] ?? []; if (!l) { v.w = 0; return; } v.set(l.x, l.y - 0.1, l.z, (l.sod ? 0.55 : l.fire ? 0.5 * world.wilds.flick : 1) * (1 - smooth(110, 170, d))); u.uLampC.value[i].set(...lampTint(l)); });
       const F = post.fin.uniforms, fl = F.uFl.value, fc = F.uFlC.value; u.uLampP.value.forEach((v, i) => { fl[i].copy(v); fc[i].copy(u.uLampC.value[i]); });
       const on = traffic.beams(cam.position); for (let i = 0; i < 4; i++) { const b = on[i]; fl[6 + i].set(b?.[0] ?? 0, b?.[1] ?? 0, b?.[2] ?? 0, b ? 0.9 * b[3] : 0); fc[6 + i].set(1, 0.78, 0.5); } u.uAir.value = 0.15 * (0.45 + 0.55 * Math.min(2, air.fog)) * (1 - 0.5 * hwy); }
@@ -392,7 +394,7 @@ async function boot() {
     fall.lamps(pool);
     shelter(inv, car.room, view() === 0); fall.update(dt, S.t, cam.position, fwd, veh.v, renderer.domElement.height * 0.9); spray.m.uniforms.uPx.value = fall.m.uniforms.uPx.value;
     car.tail.getWorldPosition(spray.m.uniforms.uTail.value); spray.m.uniforms.uTailR.value.set(veh.R[0], veh.R[1], veh.R[2]).multiplyScalar(car.tail.decay); spray.m.uniforms.uTailC.value.copy(car.tail.color).multiplyScalar(0.018); spray.m.uniforms.uClear.value.set(view() < 2 ? 0.35 : 2.2, view() < 2 ? 1.5 : S.dist + 0.8, 1); spray.m.uniforms.uChip.value.set(view() === 0 ? 1 : 0.35, view() === 0 ? 2.4 : 1); spray.pipes = car.cfg?.pipes ?? spray.pipes; spray.update(dt, veh, pool, S.t);
-    tod.apply({ veh, air, hwy, tun, town, bright: S.bright, t: S.t });
+    tod.apply({ veh, air, hwy, tun, town, bright: S.bright, t: S.t, cave: smooth(10, 90, depthIn(nr0)) });
     if (sound && !sound.quiet && (S.hear = (S.hear ?? 1) + dt) > 0.15) { S.hear = 0; const m = cam.matrixWorld.elements, q = Math.hypot(m[0], m[2]) || 1; S.place = hear(world.chunks.values(), cam.position.x, cam.position.z, m[0] / q, m[2] / q, S.near); } // що довкола: ліс, будинки, тунель
     sound?.update(veh, view() === 0, car.ph, car.wiper, { playing: S.playing, place: S.place, wind: air.wind, horn: S.horn && S.playing, flash: car.flash, pops });
     crowd(); map.draw(S.playing ? dt : 0, veh, traffic.cars, S.t, lampColor()); if (sound) radio.update(S.cam === 0, S.playing, sound.muted);
@@ -404,7 +406,7 @@ async function boot() {
   // Чужі машини й світні точки збираємо щокадру в кілька спільних сіток
   function crowd() {
     fleet.begin(cam.position); glows.begin(); traffic.draw(fleet, glows, cam.position, S.t); for (const c of world.chunks.values()) { for (const o of c.parked ?? []) fleet.add(o.free ? { ...o, pit: (o.pit ?? 0) + (o.sp ?? 0), rol: (o.rol ?? 0) + (o.sr ?? 0) } : o); if (c.beacon && world.wilds.on) glows.add(...c.beacon, 6, 0.25, 0.12, 3.2); }
-    for (const l of world.lamps) { const D = Math.hypot(l.x - veh.p[0], l.z - veh.p[2]); if (D > (l.dbl ? 330 : 190) || l.tun) continue; if (l.dbl) { for (const e of [-1, 1]) glows.add(l.x + l.dbl[0] * e, l.y, l.z + l.dbl[1] * e, 2.1, 1.15, 0.4, 3); continue; } if (l.fire) glows.add(l.x, l.y - 0.4, l.z, 3 * world.wilds.flick, 1.15 * world.wilds.flick, 0.25, 3.4); else if (l.lone || !l.sod && !l.tree && !l.warm) glows.add(l.x, l.y - 0.1, l.z, ...(l.cool ? [1.5, 1.8, 2.3] : [2.1, 1.1, 0.36]), 3.4); else if (l.sod) glows.add(l.x, l.y - 0.1, l.z, 1.9, 0.92, 0.26, 3.6 * (0.6 + 0.4 * (S.town ?? 0))); }
+    for (const l of world.lamps) { const D = Math.hypot(l.x - veh.p[0], l.z - veh.p[2]); if (D > (l.dbl ? 330 : 190)) continue; if (l.dbl) { for (const e of [-1, 1]) glows.add(l.x + l.dbl[0] * e, l.y, l.z + l.dbl[1] * e, 2.1, 1.15, 0.4, 3); continue; } if (l.fire) glows.add(l.x, l.y - 0.4, l.z, 3 * world.wilds.flick, 1.15 * world.wilds.flick, 0.25, 3.4); else if (l.lone || !l.sod && !l.tree && !l.warm) glows.add(l.x, l.y - 0.1, l.z, ...(l.cool ? [1.5, 1.8, 2.3] : [2.1, 1.1, 0.36]), 3.4); else if (l.sod) glows.add(l.x, l.y - 0.1, l.z, 1.9, 0.92, 0.26, 3.6 * (0.6 + 0.4 * (S.town ?? 0))); }
     if (view() > 1 && head.on) for (const [e, l] of head.lamps.entries()) { if (car.beamAt) tmp.set(car.beamAt[0] * (e ? -1 : 1), car.beamAt[1], car.beamAt[2]).applyMatrix4(car.mount.matrixWorld); else tmp.set(head.pos[0] * (e ? -1 : 1), head.pos[1], head.pos[2]).applyMatrix4(car.mount.matrixWorld); const dx = cam.position.x - tmp.x, dy = cam.position.y - tmp.y, dz = cam.position.z - tmp.z, d = Math.hypot(dx, dy, dz), f = Math.max(0, (dx * veh.F[0] + dy * veh.F[1] + dz * veh.F[2]) / d), I = f ** 4 * (head.isHigh ? 1.7 : 1); if (f > 0) glows.add(tmp.x, tmp.y, tmp.z, 0.5 + 5 * I, 0.31 + 3.1 * I, 0.14 + 1.3 * I, 0.45 + 1.3 * I * Math.min(1, d / 15)); }
     if (view() > 1 && car.rear) for (const e of [1, -1]) for (const [at, k, r, g, b] of [[car.rear.tail, 1 + 2 * car.stop, 1, 0.045, 0.02], [car.rear.rev, veh.gear === 0 ? 1.5 : 0, 1, 0.68, 0.32]]) { // сяйво навколо скла задніх ліхтарів
       if (!k) continue; tmp.set(at[0] * e, at[1], at[2] - 0.03).applyMatrix4(car.mount.matrixWorld); const dx = cam.position.x - tmp.x, dy = cam.position.y - tmp.y, dz = cam.position.z - tmp.z, d = Math.hypot(dx, dy, dz) || 1, f = -(dx * veh.F[0] + dy * veh.F[1] + dz * veh.F[2]) / d; if (f > 0.02) glows.add(tmp.x, tmp.y, tmp.z, r * k * f, g * k * f, b * k * f, 0.7 + 0.12 * k); }

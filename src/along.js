@@ -7,6 +7,7 @@ import { taken } from './world.js';
 import { ctex, canvas } from './textures.js';
 import { noise2, hash2 } from './noise.js';
 import { PROP, SNOW, block, paint, propMaterial, strip, stripAs } from './props.js';
+import { Tunnel } from './tunnel.js';
 
 const FONT = '"Arial Narrow", Arial, sans-serif';
 const box = block, cyl = (a, b, h, x, y, z, c, s = 8) => paint(new THREE.CylinderGeometry(a, b, h, s).translate(x, y, z), c);
@@ -17,11 +18,10 @@ const warn = (t) => ctex(canvas(512, 256, (g, w, h) => { g.fillStyle = '#f5c518'
 export class Along {
   constructor(W) {
     this.W = W; this.mat = propMaterial({ side: THREE.DoubleSide });
-    this.mIn = propMaterial({ side: THREE.DoubleSide, glow: true }); // у тунелі світло всюди однакове
-    this.mSod = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 5.2, 1.6) }); this.mTube = new THREE.MeshBasicMaterial({ color: new THREE.Color(7, 5.4, 3.2) });
+    this.tube = new Tunnel(this);
+    this.mSod = new THREE.MeshBasicMaterial({ color: new THREE.Color(10, 5.2, 1.6) });
     // Подвійний ліхтар на розділювачі
     this.mast = mergeGeometries([cyl(0.1, 0.18, 10.2, 0, 5, 0, 0x8b8f92), ...[-1, 1].flatMap((s) => [paint(new THREE.CylinderGeometry(0.045, 0.06, 3.3, 6).rotateZ(Math.PI / 2 - s * 0.13).translate(s * 1.6, 10.2, 0), 0x8b8f92), box(0.95, 0.15, 0.34, s * 3.3, 10.4, 0, 0x565b60)])]); this.mastGlow = mergeGeometries([-1, 1].map((s) => new THREE.BoxGeometry(0.75, 0.04, 0.26).translate(s * 3.3, 10.31, 0)));
-    this.tube = mergeGeometries([-1, 1].map((s) => new THREE.BoxGeometry(0.28, 0.1, 3.4).translate(s * 2.9, 6.05, 0))); this.fan = mergeGeometries([-1, 1].flatMap((s) => [paint(new THREE.CylinderGeometry(0.45, 0.45, 2.6, 12, 1, true).rotateX(Math.PI / 2).translate(s * 1.0, 6.0, 0), 0x767b80), box(0.08, 0.5, 0.08, s, 6.55, 0.8, 0x444a50), box(0.08, 0.5, 0.08, s, 6.55, -0.8, 0x444a50)]));
     this.chev = mergeGeometries([0, 1, 2, 3].map((i) => box(0.5, 0.75, 0.05, (i - 1.5) * 0.52, 1.0, 0, i % 2 ? 0xe9ecef : 0xb3191d)).concat([box(0.08, 1.4, 0.08, -0.9, 0.3, -0.06, 0x6d7276), box(0.08, 1.4, 0.08, 0.9, 0.3, -0.06, 0x6d7276)]));
     this.legs = (w, h) => mergeGeometries([cyl(0.06, 0.07, h + 0.4, -w * 0.36, h / 2 - 0.2, 0, 0x8a8f94, 6), cyl(0.06, 0.07, h + 0.4, w * 0.36, h / 2 - 0.2, 0, 0x8a8f94, 6), box(w + 0.08, 0.1, 0.16, 0, h + 0.04, 0, SNOW)]);
     // Ралі: стоси шин, прапорці, стартова арка, намет
@@ -49,7 +49,7 @@ export class Along {
     const p = c.p, k = p.kind[c.m], s0 = c.s0, s1 = s0 + p.cl, mid = (s0 + s1) / 2, W = this.W, tun = p.tun[c.m], hw = p.hw[c.m], ob = (m, q) => c.obs.push([m.position.x, m.position.z, q]);
     if (tun) this.tunnel(c); else if (!p.yard && !p.one) { this.forest(c, r, k); yield; }
     // розділювач і ліхтарі
-    if (p.med[c.m] || p.med[Math.floor(s0 / p.ds) + 1]) { let a = 0, b = p.cl; const on = (s) => p.med[Math.min(p.n - 1, Math.round(s / p.ds))]; while (a < b && !on(s0 + a)) a += 2; while (b > a && !on(s0 + b)) b -= 2; if (b - a > 3) this.strip(c, this.sweep(c, [[-0.27, 0], [-0.2, 0.28], [-0.1, 0.82], [0.1, 0.82], [0.2, 0.28], [0.27, 0]], tun ? [0x77756f] : [0x8f8d86, 0x8f8d86, SNOW, 0x8f8d86, 0x8f8d86], 5, null, a, b), tun ? this.mIn : this.mat, !tun); }
+    if (!tun && (p.med[c.m] || p.med[Math.floor(s0 / p.ds) + 1])) { let a = 0, b = p.cl; const on = (s) => p.med[Math.min(p.n - 1, Math.round(s / p.ds))]; while (a < b && !on(s0 + a)) a += 2; while (b > a && !on(s0 + b)) b -= 2; if (b - a > 3) this.strip(c, this.sweep(c, [[-0.27, 0], [-0.2, 0.28], [-0.1, 0.82], [0.1, 0.82], [0.2, 0.28], [0.27, 0]], [0x8f8d86, 0x8f8d86, SNOW, 0x8f8d86, 0x8f8d86], 5, null, a, b), this.mat, true); }
     if (p.light[c.m] > 0.9 && !tun) { const m = this.mesh(c, this.mast, this.mat, mid, p.med[c.m] ? 0 : hw + 1.8, 0); this.mesh(c, this.mastGlow, this.mSod, mid, p.med[c.m] ? 0 : hw + 1.8, 0, 0, false); if (!p.med[c.m]) ob(m, 0.2); const q = at(p, mid); W.lamps.push({ c, x: m.position.x, y: q.y + 10.2, z: m.position.z, sod: true, dbl: [q.nx * 3.3, q.nz * 3.3] }); }
     // відбійники
     for (const e of [0, 1]) { const on = (s) => p.rail[e][Math.min(p.n - 1, Math.max(0, Math.round(s / p.ds)))]; let a = 0; while (a < p.cl) { while (a < p.cl && !on(s0 + a)) a += 2; let b = a; while (b < p.cl && on(s0 + b)) b += 2; b = Math.min(b, p.cl); if (b - a > 2) { const u = (e ? 1 : -1) * (railAt(p, c.m) + 0.1), d = e ? 1 : -1; this.strip(c, this.sweep(c, [[u, 0.42], [u - d * 0.07, 0.52], [u, 0.6], [u - d * 0.07, 0.7], [u, 0.8], [u + d * 0.12, 0.83]], [0x9aa0a6, 0x7d8388, 0x9aa0a6, 0x7d8388, SNOW], 2.5, null, a, b), this.mat, false); const L = []; for (let s = a + 1; s < b; s += 4) { const q = at(p, s0 + s, u + d * 0.1); L.push(new THREE.Matrix4().makeTranslation(q.x, q.y + 0.2, q.z)); } W.inst(c, this.gPost ??= box(0.1, 1.2, 0.1, 0, 0, 0, 0x6b7074), this.mat, L, false); } a = Math.max(b, a + 2); } }
@@ -67,13 +67,8 @@ export class Along {
     W.plant(c, L);
   }
   tunnel(c) {
-    const p = c.p, W = p.hw[c.m] + 0.7, s0 = c.s0, s1 = s0 + p.cl, mid = (s0 + s1) / 2, T = TUNNELS.find((t) => mid > t.a && mid < t.b), tile = [0x9d9887, PROP.tile], red = [0x8a2b22, PROP.tile], con = 0x5f5c55, prof = [[-W, -0.3], [-W - 0.05, 1.15], [-W - 0.05, 1.4], [-W, 3.1], [-W * 0.86, 4.7], [-W * 0.55, 6.1], [0, 6.75], [W * 0.55, 6.1], [W * 0.86, 4.7], [W, 3.1], [W + 0.05, 1.4], [W + 0.05, 1.15], [W, -0.3]];
-    this.strip(c, this.sweep(c, prof, [tile, red, tile, con, con, con, con, con, con, tile, red, tile], 5), this.mIn);
-    for (let s = s0 + p.cl / 8; s < s1; s += p.cl / 4) this.mesh(c, this.tube, this.mTube, s, 0, 0, 0, false); if (c.i % 3 === 0) this.mesh(c, this.fan, this.mIn, mid, 0, 0, 0, false);
-    this.W.lamps.push({ c, ...(({ x, y, z }) => ({ x, y: y + 5.8, z }))(at(p, mid)), sod: true, tun: true });
-    // земля над тунелем і портали
+    this.tube.build(c); // земля над тунелем
     const cap = [-46, -30, -19, -11, 0, 11, 19, 30, 46].map((u) => [u, Math.abs(u) > 40 ? -1.5 : 0]); this.strip(c, this.sweep(c, cap, [[0xb9c3cf, PROP.snow]], 10, (x, z, y, u) => Math.max(field(x, z), Math.abs(u) < 14 ? y + 7.6 : Math.abs(u) < 22 ? y + 5.5 : -1e3)), this.mat);
-    for (const [s, d] of [[T.a, 1], [T.b, -1]]) if (s > s0 - 1 && s < s1 + 1 && Math.abs(mid - s) < p.cl) { const H = 8.2, key = Math.round(W * 10); this.portal ??= {}; const g = this.portal[key] ??= mergeGeometries([box(3.4, H + 1, 1.8, -W - 1.6, H / 2 - 0.5, 0, 0x7d7a72), box(3.4, H + 1, 1.8, W + 1.6, H / 2 - 0.5, 0, 0x7d7a72), box(W * 2 + 6.6, 1.9, 1.8, 0, H - 0.4, 0, 0x7d7a72), box(W * 2 + 7.2, 0.35, 2.3, 0, H + 0.7, 0, SNOW), ...[-1, 1].flatMap((e) => [paint(new THREE.BoxGeometry(1.6, 1.4, 1.5).translate(e * (W - 0.7), 6.55, 0), 0x7d7a72), paint(new THREE.BoxGeometry(17, H + 5, 1).translate(e * (W + 11.4), H / 2 - 4.2, -1.2), 0x6d6a63)])]); this.mesh(c, g, this.mat, s, 0, 0, d > 0 ? Math.PI : 0); }
   }
   rally(c) {
     const p = c.p, R = RALLY, inC = (s) => s >= c.s0 && s < c.s0 + p.cl; if (inC(R.start)) { const m = this.mesh(c, this.arch, this.mat, R.start, 0, 0); this.gArch ??= mergeGeometries([new THREE.PlaneGeometry(9, 1.05).translate(0, 5.3, 0.27), new THREE.PlaneGeometry(9, 1.05).rotateY(Math.PI).translate(0, 5.3, -0.27)]); this.mArch ??= new THREE.MeshBasicMaterial({ map: ctex(canvas(1024, 120, (g, w, h) => { g.fillStyle = '#16181b'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffd24a'; g.font = `800 96px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('СТАРТ · ФІНІШ', w / 2, h / 2 + 6); })), color: new THREE.Color(1.6, 1.6, 1.6) }); this.mesh(c, this.gArch, this.mArch, R.start, 0, 0, 0, false); for (const e of [-5.7, 5.7]) { const q = at(p, R.start, e); c.obs.push([q.x, q.z, 0.35]); } void m; for (const [s, u] of [[R.start + 9, 10], [R.start - 8, 10.5]]) { const t = this.mesh(c, this.tent, this.mat, s, u, 0, Math.PI / 2, true, true); c.obs.push([t.position.x, t.position.z, 1.9]); this.W.lamps.push({ c, x: t.position.x, y: t.position.y + 2.2, z: t.position.z, warm: true }); } }

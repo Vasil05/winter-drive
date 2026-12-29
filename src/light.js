@@ -12,6 +12,14 @@ import { PHONE } from './phone.js';
   // Точкове світло номер 3 — задні ліхтарі машини гравця (car.tail). Воно світить із двох місць, від лівого й правого скла, і лише назад, тож відсвіт на снігу
   // починається під самими ліхтарями й гасне далі від бампера. Рахується за один раз, як звичайна лампа: distance у ньому — курс машини, decay — піввідстань між ліхтарями
   C[k] = C[k].replace(/(getPointLightInfo\([^;]+;)/, `$1
+    #if UNROLLED_LOOP_INDEX < 3 && defined( TUBED )
+    if ( pointLight.decay > 1.9 ) directLight.color *= 1.0 - TUBED; // лампи тунелю (tunnel.js) дорога вже має у вершинах: живі лампи лише для машин
+    #endif
+    #if UNROLLED_LOOP_INDEX < 3 && defined( CABIN )
+    // Світло ламп тунелю входить у салон крізь скло, а дах його спиняє: ідемо від точки до лампи й дивимося, чи не потрапили в дах. Тому смуги світла біжать по торпедо й сидіннях
+    if ( pointLight.decay > 1.9 ) { float cH = pointLights[ 3 ].distance; vec3 cL = ( vec4( directLight.direction, 0.0 ) * viewMatrix ).xyz; vec3 cD = vec3( cL.x * cos( cH ) - cL.z * sin( cH ), max( cL.y, 0.06 ), cL.x * sin( cH ) + cL.z * cos( cH ) );
+      vec2 cR = vMp.xz + cD.xz * max( 1.27 - vMp.y, 0.02 ) / cD.y; directLight.color *= 4.0 - 3.94 * smoothstep( 0.80, 0.60, abs( cR.x ) ) * smoothstep( - 1.30, - 1.05, cR.y ) * smoothstep( 0.44, 0.24, cR.y ); }
+    #endif
     #if UNROLLED_LOOP_INDEX == 3
     { vec3 tB = - ( viewMatrix * vec4( sin( pointLight.distance ), 0.0, cos( pointLight.distance ), 0.0 ) ).xyz, tR = ( viewMatrix * vec4( cos( pointLight.distance ), 0.0, - sin( pointLight.distance ), 0.0 ) ).xyz * pointLight.decay, tP = pointLight.position - geometryPosition;
       #ifdef CAR

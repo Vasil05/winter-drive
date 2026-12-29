@@ -3,11 +3,13 @@
 import { clamp, lerp } from './noise.js';
 import { VER } from './layers.js';
 import { squeal } from './skid.js';
-import { starter, clack } from './starter.js';
 import { PIPES } from './exhaust.js';
 
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
 const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
+// Запуск двигуна, справжні записи: [довге прокручування, запис зі схопленням, чи грати його цілим у звичайному запуску, темп першого, темп другого]
+const START = { bmw: ['crank-4', 'start-6', 0, 1.06, 1.04], e34: ['crank-4', 'start-6', 0, 1.1, 1.1], audi: ['crank-6', 'start-6', 1, 1, 1], rs2: ['crank-6', 'start-6', 1, 0.95, 0.95], s1: ['crank-6', 'start-6', 1, 1.05, 1.06], a8: ['crank-8', 'start-8', 1, 1, 1], p911: ['crank-6', 'start-6', 0, 1.12, 1.16] };
+const CATCH = { 'start-6': 0.855, 'start-8': 0.905 }; // на якій секунді запису мотор схоплює
 const fetchBuf = async (c, n) => { const r = await fetch(`sounds/${n}.mp3${VER}`); if (!r.ok) throw new Error(n); return c.decodeAudioData(await r.arrayBuffer()); };
 
 export class Sound {
@@ -34,7 +36,7 @@ export class Sound {
     // Занос: вереск гуми на асфальті й шурхіт снігу, який гребуть шини боком
     this.skidG = this.G(0, this.cab); this.skidF = this.F('peaking', 1500, 0.8, this.skidG); this.skidF.gain.value = 5; const sq = squeal(C.sampleRate), sb = C.createBuffer(1, sq.length, C.sampleRate), sk = this.skid = C.createBufferSource(); sb.getChannelData(0).set(sq); sk.buffer = sb; sk.loop = true; sk.connect(this.skidF); sk.start();
     this.scrubF = this.F('highpass', 500, 0.6, this.cab); this.gritG = this.noiseChan('bandpass', 1700, 0.6);
-    this.crank(0); this.crank(2); this.ready = this.load();
+    this.keys = Promise.all(['start-6', 'crank-4', 'crank-6', 'start-8', 'crank-8'].map(async (n) => { this.buf[n] = await fetchBuf(this.c, n).catch(() => null); })); this.ready = this.load();
   }
   G(v, to) { const g = this.c.createGain(); g.gain.value = v; if (to) g.connect(to); return g; }
   F(type, f, q, to) { const b = this.c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (to) b.connect(to); return b; }
@@ -53,7 +55,7 @@ export class Sound {
       await this.c.audioWorklet.addModule('src/exhaust.js' + VER); this.exCar = this.car ?? 'bmw';
       const x = new AudioWorkletNode(this.c, 'exhaust', { numberOfInputs: 0, outputChannelCount: [1], processorOptions: { car: this.exCar } }); x.connect(this.exLp); this.ex = x; if (this.car && this.car !== this.exCar) this.engine(this.car);
     } catch (e) { console.warn(e); this.loaded = true; await this.engine(this.car ?? 'bmw'); }
-    this.loaded = true; setTimeout(() => this.crank(1), 1500);
+    this.loaded = true;
   }
   async engine(name) {
     this.car = name; if (this.ex) { if (this.exCar !== name) this.ex.port.postMessage({ car: this.exCar = name }); return; }
@@ -63,14 +65,21 @@ export class Sound {
   }
   resume() { this.c.resume(); }
   mute() { this.muted = !this.muted; return this.muted; }
-  // Стартер крутить рівно стільки, скільки у фізиці: реле, виття, і знову реле, коли мотор схопив або ключ відпустили
-  starter(sec, hard, inside) {
-    const C = this.c; this.unstart();
-    const t = C.currentTime, g = this.G(0, this.F('lowpass', inside ? 3400 : 9000, 0.5, this.own)), s = C.createBufferSource(), n = PIPES[this.car]?.fire.length ?? 6, tap = (at, k) => { const c = C.createBufferSource(), v = this.G(k, this.own); c.buffer = this.crank(2); c.connect(v); c.start(at); };
-    s.buffer = this.crank(hard ? 1 : 0); s.playbackRate.value = { 4: 1.07, 5: 1.03, 6: 1, 8: 0.93 }[n] ?? 1; s.connect(g); g.gain.setValueAtTime(inside ? 0.5 : 0.42, t + 0.05); g.gain.setTargetAtTime(0, t + sec, 0.035); s.start(t + 0.05); s.stop(t + sec + 0.3); tap(t, 0.5); tap(t + sec + 0.04, 0.28); this.st = { s, g };
+  // Скільки секунд крутити звичайний запуск, щоб запис дійшов до схоплення без жодного шва; де цілого запису немає, вирішує фізика
+  crankTime() { const [, take, whole, , k] = START[this.car] ?? START.bmw; this.turn = k * (0.97 + 0.07 * Math.random()); return whole ? CATCH[take] / this.turn : undefined; }
+  play(name, rate, from, k, inside) { const C = this.c, t = C.currentTime, s = C.createBufferSource(), lp = this.F('lowpass', inside ? 2600 : 14000, 0.5, this.own), g = this.G(0, lp); s.buffer = this.buf[name]; s.playbackRate.value = rate; s.connect(g); g.gain.linearRampToValueAtTime(k, t + 0.012); s.start(t, Math.max(0, from)); return { s, g: g.gain, rate }; }
+  // Стартер крутить, доки крутить фізика: update щокадру звіряється з нею, тож підгазував — і мотор схоплює раніше
+  starter(v, inside) {
+    const [crank, take, whole, kc, kt] = START[this.car] ?? START.bmw, solo = whole && !v.late, name = solo ? take : crank, rate = solo ? this.turn ?? kt : kc; if (!this.buf[name] || !this.buf[take]) return;
+    this.st = { ...this.play(name, rate, solo ? CATCH[take] - v.crank * rate : (v.crankAll - v.crank) * rate, inside ? 0.62 : 0.6, inside), solo, take, kt };
   }
-  crank(k) { this.stBuf ??= []; if (!this.stBuf[k]) { const fs = 24000, d = k === 2 ? clack(fs) : starter(fs, k ? 5.4 : 1.4, !!k), b = this.stBuf[k] = this.c.createBuffer(1, d.length, fs); b.getChannelData(0).set(d); } return this.stBuf[k]; }
-  unstart() { if (!this.st) return; const t = this.c.currentTime; this.st.g.gain.cancelScheduledValues(t); this.st.g.gain.setTargetAtTime(0, t, 0.02); this.st = null; }
+  // Мотор схопив: запис «схоплення» за пів секунди розчиняється в живому вихлопі
+  caught(inside) {
+    let q = this.st; const t = this.c.currentTime, cut = (x, at, k) => { x.g.cancelScheduledValues(t); x.g.setValueAtTime(inside ? 0.62 : 0.6, t); x.g.setTargetAtTime(0, t + at, k); x.s.stop(t + at + k * 7); };
+    if (!q.solo) { cut(q, 0, 0.03); q = this.play(q.take, q.kt, CATCH[q.take] - 0.02, inside ? 0.62 : 0.6, inside); q.g.setTargetAtTime(0, t + 0.24, 0.2); q.s.stop(t + 1.7); } else cut(q, 0.24, 0.2);
+    this.st = null; this.tail = q; this.woke = t;
+  }
+  unstart() { const t = this.c.currentTime; for (const x of [this.st, this.tail]) if (x) { x.g.cancelScheduledValues(t); x.g.setTargetAtTime(0, t, 0.025); } this.st = this.tail = null; }
   // Реле поворотів: сухе клацання, на вимиканні трохи нижче й тихіше
   relay(on, inside) {
     const C = this.c; this.tick ??= [2100, 1500].map((f) => { const n = Math.round(C.sampleRate * 0.03), b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / C.sampleRate; d[i] = (0.6 * Math.sin(6.2832 * f * t) + 0.35 * Math.sin(6.2832 * f * 2.7 * t) + 0.5 * (Math.random() * 2 - 1) * Math.exp(-t * 900)) * Math.exp(-t * 260); } return b; });
@@ -94,6 +103,7 @@ export class Sound {
     this.demoT = 0; S(this.out.gain, this.level('env')); S(this.own.gain, this.level('car'));
     S(this.cab.frequency, inside ? 1500 : 16000); S(this.engCab.frequency, inside ? 1500 : 16000); S(this.boom.gain, inside ? 6 : 1);
     // --- двигун
+    if (o.playing && v.crank > 0 && !this.st) this.starter(v, inside); else if (this.st && !(v.crank > 0)) { if (v.run) this.caught(inside); else this.unstart(); } else if (this.st && !this.st.solo) S(this.st.s.playbackRate, this.st.rate * (1 + 0.17 * Math.min(1, v.cough)), 0.03); // підхоплює: стартерові на мить легше
     const rpm = clamp(v.rpm, v.run ? 550 : 0, 8600), th = v.limiter || !v.run ? 0 : (v.throttle ?? 0) * (v.shiftT > 0 ? 0.25 : 1); this.th = lerp(this.th ?? 0, th, 0.25);
     const live = rpm * (1 + (rpm < 1100 ? 0.012 * Math.sin(t * 7.3) + 0.008 * Math.sin(t * 17.1) : 0)), x = clamp(live / 1000, 1, 7), a = Math.min(6, Math.floor(x)), f = x - a;
     this.eng.l?.forEach((e, i) => { if (!e) return; const k = i + 1, w = k === a ? Math.cos(f * 1.5708) : k === a + 1 ? Math.sin(f * 1.5708) : 0; S(e.r, live / (k * 1000), 0.018); S(e.g, w, 0.03); });
@@ -103,9 +113,10 @@ export class Sound {
     const bang = o.pops?.out.bang ?? 0; if (!this.ex && (bang > 0.3 || over && Math.random() < 0.035 && rpm > 2600)) this.pop = 1; S(this.popG.gain, this.pop * (inside ? 0.12 : 0.3), 0.004); this.pop *= 0.55; // «прострілює» на скиданні газу
     if (this.ex) {
       const X = (n, x, k) => S(this.ex.parameters.get(n), x, k), gas = v.gasWish < 0.05 || !v.run ? 0 : v.throttle ?? 0;
-      X('rpm', live, 0.012); X('load', gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); this.ex.parameters.get('cut').value = o.pops?.cut ?? 0; // відсічка
+      X('rpm', live, 0.012); X('load', v.crank > 0 ? 0.55 * Math.min(1, v.cough) : gas * (v.shiftT > 0 ? 0.2 : 1), 0.015); // стартер крутить: чути, як мотор підхоплює, коли підгазовують
+      this.ex.parameters.get('cut').value = o.pops?.cut ?? 0; // відсічка
       if (bang) this.ex.port.postMessage({ bang }); // коли стріляти, вирішує pops.js: разом із пострілом буває вогник
-      S(this.exG.gain, (inside ? 1.25 : 1.3) * this.level('car')); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
+      S(this.exG.gain, (inside ? 1.25 : 1.3) * this.level('car') * (this.woke ? clamp(0.3 + (t - this.woke) * 1.5, 0, 1) : 1)); S(this.exLp.frequency, inside ? 3000 : 12000); S(this.exLow.gain, inside ? 4 : 3);
     }
     if (this.turbo) { const b = v.spec.turbo ? v.boost * clamp((rpm - 1300) / 2500, 0, 1) : 0; S(this.turbo.r, 0.5 + 0.75 * b + rpm / 16000, 0.08); S(this.turbo.g, b * b * (inside ? 0.05 : 0.11), 0.06); }
     if (v.gear !== this.lastGear && v.gear !== 1) this.hit('shift', 0.35, 0.9 + Math.random() * 0.2, this.own); this.lastGear = v.gear;

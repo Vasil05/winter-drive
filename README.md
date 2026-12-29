@@ -37,7 +37,7 @@
 - `src/traffic.js` потік машин: дистанція, світлофори, об'їзд, гальмування перед гравцем. За гравцем, що став, збирається колона: сигналить, часом блимає дальнім, у нього не врізається (`nag`, `toMe`), а як довго стоїть, по одній обережно об'їжджає. `src/fleet.js` малює потік і припарковані авто: зблизька детальна модель із салоном і водієм, далі дві простіші (відстані в `reach`), номери для всіх одним викликом. У кадрі відблисків усі машини найпростіші (`simple`).
 - `src/ao.js` м'які тіні в салоні: рахуються один раз, коли машина завантажилась.
 - `src/minimap.js` мапа: тонкі лінії на прозорому полотні, без рамки, `src/wild.js` знаки, міст, багаття, хатинка рибалки.
-- `src/starter.js` звук стартера, порахований у коді: звичайний запуск близько секунди, важкий на 3–4 с довший.
+- Стартер і запуск двигуна в `src/audio.js`: справжні записи (див. «Звуки»); звичайний запуск близько секунди, важкий на 3–4 с довший, а з підгазовуванням коротший.
 - `src/grime.js` сніг і бруд, що налипають на машини. Скільки їх на машині гравця, вирішує `weather()` у `src/car.js`; клавіша 5 очищає.
 - `src/ring.js` кільце на в'їзді в місто: стела, ліхтарі, знаки. Саме полотно й плавні з'їзди описує `net.js`.
 - `src/crash.js` удари: машини мають масу й обертання, припарковані теж зсуваються й штовхають сусідні.
@@ -130,6 +130,12 @@
 
 - Вихлоп машини гравця не запис: його рахує `src/exhaust.js`.
 - `bmw-*`: (чужі машини й запасний варіант) петлі рядної шістки 1000–7000 об/хв, автор CryHam, гра Stunt Rally 3 (https://github.com/stuntrally/stuntrally3), CC BY 4.0. Записано в симуляторі двигунів engine-sim, це не запис живої машини.
+- Запуск двигуна, справжні записи з Freesound (вирізано, вирівняно гучність, довге прокручування подовжено):
+  - `crank-4`: BMW кінця 90-х, що не заводиться, Ika.Komura (https://freesound.org/s/520773/, CC0);
+  - `crank-6`: High performance car engine turning over, mrrap4food (https://freesound.org/s/618984/, CC0);
+  - `crank-8`: Engine Turning Over v8, conleec (https://freesound.org/s/274460/, CC BY 4.0);
+  - `start-6`: Audi A4 1998, mcweigert (https://freesound.org/s/390744/, CC0);
+  - `start-8`: Aston Martin V8 Vantage start-up, lmartins (https://freesound.org/s/547057/, CC BY 4.0).
 - `turbo`: CryHam зі звуку shimsewn (https://freesound.org/people/shimsewn/sounds/87606/), CC BY 4.0.
 - `hit-*`, `thump`, `shift`: Stunt Rally 3 зі звуків Artninja, Halleck, CGEffex (CC BY 4.0), barrigan, The_Matt_Freeman (CC BY 3.0) з Freesound.
 - `snow-*`: справжні кроки по снігу, lwdickens (263490, 263501, CC0) і soundmary (194981, CC BY), Freesound через ESC-50 (https://github.com/karolpiczak/ESC-50, набір загалом CC BY-NC 3.0).

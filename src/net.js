@@ -64,7 +64,10 @@ function index(p) {
 const pool = Array.from({ length: 12 }, () => ({ p: null, s: 0, i: 0, t: 0, u: 0, d: 0, e: 0, y: 0, out: 0 })); export const near = { n: 0, c: pool };
 // Найближчі дороги до точки. c[0] — господар (та, чий край найближче). p === null означає головну. e — відстань до краю проїзної частини,
 // out — на скільки метрів точка далі за кінець дороги (там її сітки вже немає)
+// Ту саму точку питають кілька разів поспіль (висота, хазяїн землі, світло), тож останню відповідь не рахуємо вдруге
+let lx = NaN, lz = NaN, lm = false, built = false; // поки дороги ще будуються, відповідь може змінитися
 export function gather(x, z, main = true) {
+  if (x === lx && z === lz && main === lm && built) return near; lx = x; lz = z; lm = main;
   let n = 0; const C = pool;
   if (main && z > Z0 - REACH && z < Z1 + REACH) { const u = roadU(x, z), a = Math.abs(u); if (a < 150) { let over = Math.max(Z0 - z, z - Z1, 0); if (Math.abs(z - RING_Z) < CUT) over = Math.max(over, CUT - Math.abs(z - RING_Z)); const c = C[n++]; c.p = null; c.s = z; c.u = u; c.d = over > 0 ? Math.hypot(a, over * 1.02) : a; c.e = c.d - ROAD_HALF - widen(z); c.y = roadY(z); c.over = c.out = over; } }
   const cx = Math.floor((x - GX) / CS), cz = Math.floor((z - GZ) / CS), L = cx < 0 || cz < 0 || cx >= GW || cz >= GH ? null : cells[cz * GW + cx];
@@ -179,3 +182,4 @@ export const nearestS = (p, x, z) => { let b = 0, d = 1e18; for (let i = 0; i < 
 // Рівні стінки поруч із точкою (тунель, розділювач, відбійники) як площини [nx, nz, d] для фізики. Повертає найближчу дорогу
 const WL = [null, null, false], NR = { p: null, s: 0, i: 0, e: 0 };
 export function rails(x, z, L) { L.length = 0; const N = gather(x, z, false); for (let k = 0; k < N.n; k++) { const c = N.c[k]; if (k === 0) { NR.p = c.p; NR.s = c.s; NR.i = c.i; NR.e = c.e; } if (!c.p.rail || c.d > 13) continue; walls(c.p, c.s, WL); if (WL[0] === null && WL[1] === null && !WL[2]) continue; const q = at(c.p, c.s, 0), m = q.x * q.nx + q.z * q.nz; if (WL[0] !== null && c.u > WL[0] - 0.5) L.push([q.nx, q.nz, m + WL[0]]); if (WL[1] !== null && c.u < WL[1] + 0.5) L.push([-q.nx, -q.nz, -m - WL[1]]); if (WL[2]) L.push(c.u < 0 ? [-q.nx, -q.nz, -m + 0.28] : [q.nx, q.nz, m + 0.28]); } return N.n ? NR : null; }
+built = true;

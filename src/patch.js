@@ -11,7 +11,7 @@ const STEP = PHONE ? 0.24 : 0.16, VMAX = 1024, IMAX = 6 * 31 * 31, FADE = 3; // 
 const FS = 9, FD = 14; // чисел на вершину: незмінні (aP, aM, aL) і ті, що міняються від коліс (місце, aD, нормаль, aS)
 export class Patch {
   constructor(scene, material, reach) {
-    this.reach = reach; this.on = new Map(); this.r = 0; this.job = null; this.U = material.userData.uNear.value; if (!reach) return;
+    this.reach = reach; this.on = new Map(); this.r = 0; this.job = null; this.spent = 0; this.U = material.userData.uNear.value; if (!reach) return;
     const side = 2 * reach + 5, n = this.slots = Math.ceil(side * side / (PHONE ? 9 : 8)); this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
     const buf = (k) => new THREE.InterleavedBuffer(new Float32Array(n * VMAX * k), k).setUsage(THREE.DynamicDrawUsage), S = this.S = buf(FS), D = this.D = buf(FD), g = this.geo = new THREE.BufferGeometry(), at = (name, b, size, off) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(b, size, off));
     at('position', D, 3, 0); at('aD', D, 4, 3); at('normal', D, 3, 7); at('aS', D, 4, 10); at('aP', S, 4, 0); at('aM', S, 4, 4); at('aL', S, 1, 8);
@@ -30,8 +30,9 @@ export class Patch {
     } return L;
   }
   // Щокадру: добудувати найближчі блоки (не довше ms), прибрати далекі, пересунути межу переходу
+  // На 30 км/год густа сітка повна, до 60 її немає: на ходу граней не видно, а час потрібен дорозі попереду
   update(chunks, x, z, vx, vz, dt, ms, force) {
-    if (!this.reach) return; const sp = Math.hypot(vx, vz), R = this.reach * clamp((21 - sp) / 11, 0, 1), t0 = performance.now(), fx = x + vx * 0.3, fz = z + vz * 0.3;
+    if (!this.reach) return; const sp = Math.hypot(vx, vz), R = this.reach * clamp((17 - sp) / 8, 0, 1), t0 = performance.now(), fx = x + vx * 0.3, fz = z + vz * 0.3;
     if (this.mesh.visible && Math.hypot(x - this.mesh.position.x, z - this.mesh.position.z) > 400) this.shift(x, z);
     for (const b of this.on.values()) if (b.dead || b.T !== b.c.ter || Math.hypot(b.x - x, b.z - z) - b.r > R + 2.5) this.drop(b);
     if (this.job && (this.job.b.dead || this.job.b.T !== this.job.b.c.ter)) { this.free.push(this.job.b.slot); this.job = null; }
@@ -41,7 +42,7 @@ export class Patch {
       let s; do s = this.job.it.next(); while (!s.done && (force || performance.now() - t0 < ms)); if (!s.done) break;
       const b = this.job.b; this.job = null; this.on.set(b, b); this.hide(b, true); if (!force && performance.now() - t0 >= ms) break;
     }
-    let to = R; for (const c of this.near(chunks, x, z)) for (const b of this.blocks(c)) if (!this.on.has(b)) to = Math.min(to, Math.max(0, Math.hypot(b.x - x, b.z - z) - b.r)); // далі за перший незбудований блок копії не видно
+    this.spent = force ? 0 : performance.now() - t0; let to = R; for (const c of this.near(chunks, x, z)) for (const b of this.blocks(c)) if (!this.on.has(b)) to = Math.min(to, Math.max(0, Math.hypot(b.x - x, b.z - z) - b.r)); // далі за перший незбудований блок копії не видно
     this.r = force ? to : Math.min(to, this.r + dt * 9); this.U.set(x, z, Math.max(0, this.r - FADE), Math.max(0.01, this.r)); this.mesh.visible = this.on.size > 0;
   }
   *near(chunks, x, z) { for (const c of chunks.values()) if (c.ter && Math.abs(c.cz - z) < 75 && (!c.p || c.fine && Math.abs(c.cx - x) < 75)) yield c; }
@@ -67,7 +68,7 @@ export class Patch {
       for (let p = 0; p < nk; p++, m++) { const k = K[2 * p], s = K[2 * p + 1], a = (j + 1) * nu + k, i1 = a + js * nu, i2 = a + 1, i3 = i1 + 1, up = t + s <= 1, wa = up ? 1 - t - s : 0, w1 = up ? t : 1 - s, w2 = up ? s : 1 - t, w3 = up ? 0 : t + s - 1; // трикутники ті самі, що малює звичайна сітка
         const x = X[a] * wa + X[i1] * w1 + X[i2] * w2 + X[i3] * w3, z = Z[a] * wa + Z[i1] * w1 + Z[i2] * w2 + Z[i3] * w3; G.x[m] = x; G.z[m] = z; G.cell[m] = a; G.f[m] = t; G.g[m] = s; G.h[m] = untouched(x, z, o).h;
         if (q && p && q <= rj && p <= rk) { const v = (s0 + (q - 1) * rk + p - 1) * FS, d = nu, c0 = a - d, c1 = i1 - d, c2 = i2 - d, c3 = i3 - d, mix = (B, w, at) => { for (let i = 0; i < w; i++) A[at + i] = B[c0 * w + i] * wa + B[c1 * w + i] * w1 + B[c2 * w + i] * w2 + B[c3 * w + i] * w3; }; mix(P, 4, v); mix(M, 4, v + 4); A[v + 8] = L[c0] * wa + L[c1] * w1 + L[c2] * w2 + L[c3] * w3; } } }
-    this.pour(b, 0, nj - 1, 0, nk - 1); const I = this.I, i0 = b.slot * IMAX; b.ni = (rj - 1) * (rk - 1) * 6; let i = i0; for (let q = 0; q < rj - 1; q++) for (let p = 0; p < rk - 1; p++) { const a = s0 + q * rk + p, d = a + rk; I.array[i++] = a; I.array[i++] = d; I.array[i++] = a + 1; I.array[i++] = a + 1; I.array[i++] = d; I.array[i++] = d + 1; }
+    yield; this.pour(b, 0, nj - 1, 0, nk - 1); yield; const I = this.I, i0 = b.slot * IMAX; b.ni = (rj - 1) * (rk - 1) * 6; let i = i0; for (let q = 0; q < rj - 1; q++) for (let p = 0; p < rk - 1; p++) { const a = s0 + q * rk + p, d = a + rk; I.array[i++] = a; I.array[i++] = d; I.array[i++] = a + 1; I.array[i++] = a + 1; I.array[i++] = d; I.array[i++] = d + 1; }
     this.touch(I, i0, b.ni); this.touch(this.S, s0 * FS, b.nv * FS); this.geo.setDrawRange(0, Math.max(this.geo.drawRange.count, i0 + b.ni));
   }
   // Висоти з теперішніми слідами в рядках q0..q1 і стовпчиках p0..p1

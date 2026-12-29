@@ -3,15 +3,17 @@
 import { noise1, smooth, clamp } from './noise.js';
 
 export const ROAD_HALF = 3.35, START_Z = 185, Z0 = 60, Z1 = 4300; // Z0..Z1 — де головна дорога є; далі її підхоплюють дороги з net.js
+// Сітка рахує цілий ряд точок з однаковим z, тому дві останні відповіді тримаємо напоготові
+const memo = (f) => { const M = new Float64Array([NaN, 0, NaN, 0]); let n = 0; return (z) => { if (z === M[0]) { n = 2; return M[1]; } if (z === M[2]) { n = 0; return M[3]; } const k = n; n = 2 - k; M[k + 1] = f(z); M[k] = z; return M[k + 1]; }; };
 // Вісь дороги: сума синусоїд. Повороти від плавних до R≈90 м.
 const W = [[72, 0.0083, 0.4], [6.5, 0.029, 1.7], [30, 0.0046, 2.1]]; export const AXIS = W;
 const X0 = W.reduce((s, [a, k, p]) => s + a * Math.sin(p), 0);
-export function roadX(z) { let x = -X0; for (const [a, k, p] of W) x += a * Math.sin(k * z + p); return x; }
-export function roadDX(z) { let d = 0; for (const [a, k, p] of W) d += a * k * Math.cos(k * z + p); return d; }
+export const roadX = memo((z) => { let x = -X0; for (const [a, k, p] of W) x += a * Math.sin(k * z + p); return x; });
+export const roadDX = memo((z) => { let d = 0; for (const [a, k, p] of W) d += a * k * Math.cos(k * z + p); return d; });
 export function roadDDX(z) { let d = 0; for (const [a, k, p] of W) d -= a * k * k * Math.sin(k * z + p); return d; }
 export function curvature(z) { const d = roadDX(z); return roadDDX(z) / Math.pow(1 + d * d, 1.5); }
 const hill0 = (z) => 2.8 * Math.sin(z * 0.0113 + 2.2) + 0.6 * Math.sin(z * 0.041 + 1) - 2.8 * Math.sin(2.2) - 0.6 * Math.sin(1);
-export function roadY(z) { return hill0(z) * (1 - 0.75 * wild(z)); }
+export const roadY = memo((z) => hill0(z) * (1 - 0.75 * wild(z)));
 export function roadU(x, z) { const d = roadDX(z); return (x - roadX(z)) / Math.sqrt(1 + d * d); }
 export function toWorldX(u, z) { const d = roadDX(z); return roadX(z) + u * Math.sqrt(1 + d * d); }
 // 4 смуги: у місті (вся Соборна) і на широкій ділянці біля гори. widen — на скільки ширша кожна половина (0 або 3.36 м). Узбіччя, ліс і з'їзди відсуваються разом із краєм
@@ -19,7 +21,7 @@ export const LANE_W = 3.36;
 // Соборна по кварталах: [від, до, смуг]. Квартал — 40 м, 0 — майдан. Щоб десь звузити до двох смуг, розбий рядок, наприклад [-12, -6, 4], [-6, -3, 2], [-3, 13, 4]
 export const SOBORNA = [[-13, 14, 4]];
 const four = (z) => { let k = 0; for (const [a, b, n] of SOBORNA) if (n > 2) { const p = CITY_Z + a * 40, q = CITY_Z + b * 40; k = Math.max(k, smooth(p - 18, p + 20, z) * (1 - smooth(q - 50, q, z))); } return k; };
-export function widen(z) { return LANE_W * Math.max(four(z), smooth(WILD_Z - 545, WILD_Z - 480, z) * (1 - smooth(WILD_Z - 20, WILD_Z + 45, z))); }
+export const widen = memo((z) => LANE_W * Math.max(four(z), smooth(WILD_Z - 545, WILD_Z - 480, z) * (1 - smooth(WILD_Z - 20, WILD_Z + 45, z))));
 // s — відстань від осі, ніби дорога звичайна: з неї беруть вал, кювет, ліс, гору й озеро
 export function sideX(s, z) { return toWorldX(s + Math.sign(s) * widen(z), z); }
 export function sideU(x, z) { const u = roadU(x, z), a = Math.abs(u) - widen(z); return a > 0 ? Math.sign(u) * a : 0; }

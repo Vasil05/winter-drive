@@ -266,9 +266,11 @@ async function boot() {
     { const dx = p.x - veh.p[0], dz = p.z - veh.p[2], d = Math.hypot(dx, dz); if (d > 110) { p.x = veh.p[0] + dx / d * 110; p.z = veh.p[2] + dz / d * 110; } } const g = height(p.x, p.z); p.y = clamp(p.y, g + 0.35, g + 40);
     cam.position.copy(p); cam.quaternion.setFromEuler(e1.set(free.pitch, free.yaw, 0)); cam.fov = cam.aspect < 0.8 ? 70 : 58; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
   }
-  function resize() { const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = coarse ? Math.min(devicePixelRatio || 1, Q.scale) : Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
+  // Нова роздільність стирає полотно. Тож лише просимо її тут, а міняємо на початку кадру, перед малюванням: інакше на мить видно чорний екран
+  const resize = () => { S.fit = true; };
+  function fit() { S.fit = false; const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = coarse ? Math.min(devicePixelRatio || 1, Q.scale) : Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
   function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761 && w <= h) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
-  await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; resize(); addEventListener('resize', resize); addEventListener('orientationchange', () => { for (const t of [150, 600]) setTimeout(resize, t); }); // iPhone повідомляє новий розмір із запізненням
+  await useCar(carName); { const c = +store.get('cam', 0); setCam([1, 2, 3].includes(c) ? c : 0); } S.dyn = 1; fit(); addEventListener('resize', resize); addEventListener('orientationchange', () => { for (const t of [150, 600]) setTimeout(resize, t); }); // iPhone повідомляє новий розмір із запізненням
 
   let acc = 0; const H = 1 / 120, O = {};
   // Стінки дороги поруч: тунель, розділювач, відбійники. Для фізики це рівні площини
@@ -338,7 +340,7 @@ async function boot() {
   // Телефон: кадр малює щось одне додаткове по черзі: тіні, відблиски чи дзеркала. Тіні нерухомі відносно світу, тож пропущений кадр не видно
   if (coarse) renderer.shadowMap.autoUpdate = false;
   const draw = () => { const odd = coarse && turn++ % 2 === 1; if (coarse ? view() === 0 && turn % 4 === 2 : view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, k = spray.m.uniforms.uChip.value, was = [c.x, c.y, c.z], near = [k.x, k.y]; c.set(4, 14, 0.22); k.set(3, 8); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); k.set(...near); } if (coarse && view() > 1 && LIVE.uLive.value && !odd) { /* відблиски лишаються з минулого кадру */ } else if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; if (coarse) renderer.shadowMap.needsUpdate = !odd; post.render(scene, cam, S.t, S.dt); };
-  window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize, sky };
+  window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize: fit, sky };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди
   // Матеріали складаються всі разом (compileAsync), а не по одному на кадр
   const compile = (o = scene, to = null) => Promise.race([renderer.compileAsync(o, cam, to), new Promise((r) => setTimeout(r, 15000))]).catch(console.warn);
@@ -351,6 +353,7 @@ async function boot() {
     // На екранах 120 Гц малюємо кожен другий кадр: рівні 60 кращі за рвані 120, і Mac не гріється
     if (now - last < 1000 / 75) return;
     const gap = (now - last) / 1000, dt = Math.min(0.1, gap); last = now;
+    if (S.fit) { fit(); if (!S.playing) draw(); }
     if (!S.playing) { if ((S.idle = (S.idle ?? 0) + dt) > 0.15) { S.idle = 0; syncDeck(); if (sound) { sound.hush(); radio.update(S.cam === 0, false, sound.muted); } } slow = n = 0; return; } // у меню 3D стоїть
     tick(dt); draw();
     if (!S.playing || !document.hasFocus() || gap > 0.25) { slow = n = 0; return; }

@@ -59,7 +59,7 @@ export const MODELS = {
 };
 // Кольори кузова. null — як у моделі
 export const COLORS = [['Заводський', null], ['Білий', 0xe9e9e4], ['Срібний', 0x8d9299], ['Графіт', 0x23262b], ['Чорний', 0x07080a], ['Червоний', 0x9c0d0f], ['Вишневий', 0x3d060c], ['Помаранчевий', 0xb8430a], ['Жовтий', 0xc9a106], ['Зелений', 0x0d3a20], ['Мʼятний', 0x4f9d86], ['Блакитний', 0x3d7fae], ['Синій', 0x0b2a82], ['Фіолетовий', 0x35155c], ['Бежевий', 0x9a8a68], ['Рожевий', 0xb8557c]];
-const AMBER = new THREE.Color(), hexColor = (h) => new THREE.Color(h);
+const hexColor = (h) => new THREE.Color(h);
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), cache = {};
 // Деякі хостинги не віддають .glb: тоді беремо ту саму модель текстом (base64) з .glb.json
 async function fetchModel(url) {
@@ -125,7 +125,7 @@ export class Car {
   constructor(renderer, mirrorSize) {
     this.root = new THREE.Group(); this.body = new THREE.Group(); this.root.add(this.body); // root — центр мас, body — рівень землі
     this.mount = new THREE.Group(); this.body.add(this.mount); // координати моделі
-    this.tail = new THREE.PointLight(0xff1a08, 1.5, 14, 2); this.cabin = new THREE.PointLight(0xff8a3c, 0.15, 1.9, 2); this.bounce = new THREE.PointLight(0xffc98a, 0.05, 2.8, 2); this.mount.add(this.tail, this.cabin, this.bounce);
+    this.tail = new THREE.PointLight(0xff1a08, 1); /* що в ньому distance й decay, пояснює light.js */ this.cabin = new THREE.PointLight(0xff8a3c, 0.15, 1.9, 2); this.bounce = new THREE.PointLight(0xffc98a, 0.05, 2.8, 2); this.mount.add(this.tail, this.cabin, this.bounce);
     this.wiper = 1; this.ph = 0; this.eye = V3(); this.parts = {}; this.wheels = [];
     // Відблиски на лаку й хромі: темне небо, сніг унизу, теплий відсвіт фар попереду
     const s = new THREE.Scene(), box = (c, k, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
@@ -136,13 +136,13 @@ export class Car {
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
     this.pane = new Glass(renderer, mirrorSize ? 1024 : 512); this.lit = new THREE.Color(); this.road = new THREE.Color(); this.lamps = []; this.hit = 0;
     this.soilU = { uSoil: { value: new THREE.Vector2(0.04, 0.08) }, uCab: { value: new THREE.Vector4(0, 0, 0, 0) } }; // uCab: де в моделі салон, там снігу немає
-    this.turnU = { uTurn: { value: 0 }, uTurnF: { value: new THREE.Vector4() }, uTurnR: { value: new THREE.Vector4() }, uTurnK: { value: 1 } }; this.hazard = this.flash = false; this.blinkT = 0;
+    this.turnU = { uRev: { value: 0 }, uTurn: { value: 0 }, uTurnF: { value: new THREE.Vector4() }, uTurnR: { value: new THREE.Vector4() }, uTurnK: { value: 1 } }; this.hazard = this.flash = false; this.blinkT = 0;
     this.glowU = { uGlow: { value: new THREE.Color() }, uDash: { value: 2.0 } };
     this.dome = new THREE.PointLight(new THREE.Color(1, 0.78, 0.5), 0, 3.2, 1.6); this.dome.position.set(0, 1.18, 0.1); this.mount.add(this.dome); this.domeOn = false;
   }
   async load(key, spec) {
     const C = MODELS[key], file = await load(C.url), gltf = C.fit ? C.fit(key, file) : file; if (this.model) this.model.traverse((o) => { if (o.isMesh) o.geometry.dispose(); }), this.mount.remove(this.model);
-    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.hand = C.eye[0] < 0 ? -1 : 1; /* праве кермо: скло зі щітками віддзеркалене */ this.turnU.uTurnF.value.set(...C.turn[0]); this.turnU.uTurnR.value.set(...C.turn[1]); this.turnU.uTurnK.value = C.turnK ?? 1; this.soilU.uCab.value.set(...(C.cabin ?? [0, 0, 0, 0])); this.mats = {}; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
+    const M = this.model = new THREE.Group(); this.mount.add(M); this.cfg = C; this.key = key; this.hand = C.eye[0] < 0 ? -1 : 1; /* праве кермо: скло зі щітками віддзеркалене */ this.turnU.uTurnF.value.set(...C.turn[0]); this.turnU.uTurnR.value.set(...C.turn[1]); this.turnU.uTurnK.value = C.turnK ?? 1; this.soilU.uCab.value.set(...(C.cabin ?? [0, 0, 0, 0])); this.mats = {}; this.mRev = this.mLens = this.mTail = null; this.wheels = [0, 1, 2, 3].map(() => { const hub = new THREE.Group(), spin = new THREE.Group(); hub.add(spin); hub.spin = spin; M.add(hub); return hub; });
     gltf.scene.updateMatrixWorld(true);
     const stat = {}, wheel = [0, 1, 2, 3].map(() => ({ spin: {}, fix: {} })), dyn = { steer: {}, speed: {}, tach: {} }, tyre = [], put = (o, m, g) => (o[m.name] ??= { m, l: [] }).l.push(g);
     let glassF = null, glassM; const mirrors = [];
@@ -173,9 +173,12 @@ export class Car {
       fragmentShader: `varying vec3 w; uniform sampler2D tM; uniform mat4 uVP; uniform vec3 uN; uniform mat3 uRot; uniform float uOn; void main(){ vec3 d = reflect(normalize(w - cameraPosition), normalize(uRot * uN)); vec4 q = uVP * vec4(d, 0.0); vec2 uv = q.xy / q.w * 0.5 + 0.5; vec3 c = vec3(0.008, 0.011, 0.018); if (uOn > 0.5 && q.w > 0.0 && uv.x > 0.0 && uv.x < 1.0 && uv.y > 0.0 && uv.y < 1.0) c = texture2D(tM, uv).rgb * 0.8; gl_FragColor = vec4(c, 1.0); }` }); const q = new THREE.Mesh(g, m); q.layers.set(1); M.add(q); return q; });
     this.makeGlass(glassF, C, glassM); { const b = new THREE.Box3(), v = V3(), L = []; let top = 0; this.beamAt = null; M.traverse((o) => { if (o.isMesh && o.material.name === 'head_light') { const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) if (v.fromBufferAttribute(p, i).x > 0.3) top = Math.max(top, v.y), L.push(v.clone()); } }); for (const q of L) if (q.y > top - 0.165) b.expandByPoint(q); if (!b.isEmpty()) this.beamAt = [b.min.x * 0.35 + b.max.x * 0.65, (b.min.y + b.max.y) / 2, b.max.z]; }
     { const v = V3(); this.turnAt = [1.9, -2]; M.traverse((o) => { if (!o.isMesh || !/^(detail_glass_\w+|lights_glass|lens_\w+)$/.test(o.material.name)) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const f = v.z > 0 ? 0 : 1, b = C.turn[f], x = Math.abs(v.x); if (x > b[0] && x < b[1] && v.y > b[2] && v.y < b[3]) this.turnAt[f] = f ? Math.min(this.turnAt[f], v.z) : Math.max(this.turnAt[f], v.z); } }); }
+    // Де в моделі задні ліхтарі: середина скла габаритів, поворотів і заднього ходу [від середини машини, висота, вздовж]. Звідси йде світло на сніг
+    { const spot = (re, to = 9) => { const v = V3(), s = [0, 0, 9]; let n = 0; M.traverse((o) => { if (!o.isMesh || !re.test(o.material.name)) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); if (v.z > -1 || Math.abs(v.x) < 0.3 || Math.abs(v.x) > to) continue; n++; s[0] += Math.abs(v.x); s[1] += v.y; s[2] = Math.min(s[2], v.z); } }); return n ? [s[0] / n, s[1] / n, s[2]] : null; };
+      const t = spot(/^tail_light_lod0$/) ?? spot(/^(detail_glass_red|lens_red|lights_glass)$/) ?? [0.6, C.tail[1] + 0.3, C.tail[2] + 0.75], r = C.turn[1]; this.rear = { tail: t, turn: r[0] < 2 ? [(r[0] + r[1]) / 2, (r[2] + r[3]) / 2, this.turnAt[1]] : t, rev: spot(/^reverse_light_lod0$/) ?? spot(/^lens_clear$/, 0.46) ?? t }; }
     // Посадка: колеса моделі збігаються з колесами фізики
     const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf); this.room.back = 0.2 - (spec.half?.[1] ?? 2.2) - this.mount.position.z;
-    this.tail.position.fromArray(C.tail); this.cabin.position.set(0.34 * this.hand, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
+    this.cabin.position.set(0.34 * this.hand, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
     M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = false; o.frustumCulled = false; } }); return this;
   }
   mat(src) {
@@ -196,7 +199,7 @@ export class Car {
     if (n === 'head_light') { m.emissive.setRGB(1, 0.72, 0.36); m.emissiveMap = C.lampMap ? m.map : null; m.emissiveIntensity = 9; this.mHead = m; }
     if (n === 'tail_light_lod0') { m.emissive.setRGB(1, 0.03, 0.01); if (C.lampMap) m.emissiveMap = m.map; m.emissiveIntensity = 2; this.mTail = m; }
     if (n === 'detail_glass_red' || n === 'lights_glass' || n === 'lens_red') { m.emissive.setRGB(1, 0.05, 0.02); m.emissiveMap = m.map; m.emissiveIntensity = 0.3; this.mLens = m; }
-    if (n === 'reverse_light_lod0') { m.emissive.setRGB(1, 0.9, 0.75); m.emissiveIntensity = 0; this.mRev = m; }
+    if (n === 'reverse_light_lod0') { m.emissive.setRGB(1, 0.72, 0.36); m.emissiveIntensity = 0; /* той самий відтінок, що в передніх фар */ this.mRev = m; }
     if (/chrome|metal/.test(n)) m.envMapIntensity = 0.55; if (/cloth|headliner|mottled|leather|plastic|rubber|solid/.test(n)) m.envMapIntensity = 0.45;
     // Салон: тканина, шкіра чи пластик; вид зерна, сторона плитки в метрах, глибина рельєфу, найтемніший колір (чорне з моделі зовсім не ловить світла)
     const g = /cloth|headliner|floor|belt/.test(n) ? [1, 0.17, 0.9, 0.034] : /leather/.test(n) ? [0, 0.15, 0.85, 0.030] : /plastic(?!2)|mottled|console|^dash|^interior$|^solid$|^misc$|^trim_(tex|box|cap|misc)/.test(n) ? [2, 0.11, 0.8, 0.024] : null; if (g) this.grain(m, ...g);
@@ -205,10 +208,10 @@ export class Car {
   }
   // Повороти: скло й відбивач лампи в межах turn спалахують бурштиновим
   signal(m) {
-    const was = m.onBeforeCompile, key = m.customProgramCacheKey, U = this.turnU; m.customProgramCacheKey = () => key.call(m) + 'turn';
+    const was = m.onBeforeCompile, key = m.customProgramCacheKey, U = this.turnU; m.customProgramCacheKey = () => key.call(m) + 'turn' + (m.name === 'lens_clear');
     m.onBeforeCompile = (s) => { was.call(m, s); Object.assign(s.uniforms, U);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvTp = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp; uniform float uTurn, uTurnK; uniform vec4 uTurnF, uTurnR;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vTp; uniform float uTurn, uTurnK, uRev; uniform vec4 uTurnF, uTurnR;').replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${m.name === 'lens_clear' ? '\n if (uRev > 0.5 && vTp.z < 0.0 && abs(vTp.x) < 0.46) totalEmissiveRadiance += vec3(1.0, 0.72, 0.36) * 1.6 / clamp(diffuseColor.a, 0.12, 1.0);' : ''}
       if (uTurn > 0.002) { vec4 b = vTp.z > 0.0 ? uTurnF : uTurnR; vec2 p = vec2(abs(vTp.x), vTp.y), c = (b.xz + b.yw) * 0.5; if (all(greaterThan(p, b.xz)) && all(lessThan(p, b.yw))) { float r = length(p - c); totalEmissiveRadiance = mix(totalEmissiveRadiance, vec3(1.0, 0.27, 0.012) * (1.6 + 9.0 * exp(-r * r * 700.0)) * (vTp.z > 0.0 ? uTurnK : 1.0) / clamp(diffuseColor.a, 0.12, 1.0), uTurn); } }`); };
   }
   // Відблиски вулиці поверх решти: під брудом і снігом їх немає
@@ -302,8 +305,13 @@ export class Car {
     veh.wheels.forEach((w, i) => { const o = this.wheels[i], h = this.hubs[i]; o.position.set(h.x, h.y + (veh.spec.strut ?? 0.2) - (w.hub ?? 0.2), h.z); o.rotation.y = w.steer; o.spin.rotation.x = w.rot; });
     // Аварійка: реле клацає двічі за 0,72 с, нитка лампи розжарюється й гасне не миттю
     this.blinkT = this.hazard ? this.blinkT + dt : 0; this.flash = this.hazard && this.blinkT % 0.72 < 0.38; const T = this.turnU.uTurn; T.value += ((this.flash ? 1 : 0) - T.value) * (1 - Math.exp(-dt * 28));
-    const br = veh.brake > 0.02, rev = veh.gear === 0; if (this.mTail) this.mTail.emissiveIntensity = br ? 10 : 2.2; if (this.mLens) this.mLens.emissiveIntensity = (br ? 1.6 : 0.35) * (this.cfg.lens ?? 1); if (this.mRev) this.mRev.emissiveIntensity = rev ? 6 : 0; if (this.mHead) this.mHead.emissiveIntensity = lit ? 9 : 0;
-    this.tail.color.setRGB(1, rev ? 0.75 : 0.07, rev ? 0.55 : 0.03); this.tail.intensity = rev ? 9 : br ? 3.6 : 0.6; if (T.value > 0.01) { const a = this.tail.intensity, k = 3.2 * T.value; this.tail.color.multiplyScalar(a).add(AMBER.setRGB(k, k * 0.34, k * 0.03)).multiplyScalar(1 / (a + k)); this.tail.intensity = a + k; } if (this.fire > 0) { const a = this.tail.intensity, k = 8 * this.fire; this.tail.color.multiplyScalar(a).add(AMBER.setRGB(k, k * 0.42, k * 0.08)).multiplyScalar(1 / (a + k)); this.tail.intensity = a + k; } // спалах із труби освітлює сніг позаду тим самим світлом, що й ліхтарі
+    const br = veh.brake > 0.02, rev = veh.gear === 0; if (this.mTail) this.mTail.emissiveIntensity = br ? 10 : 2.2; if (this.mLens) this.mLens.emissiveIntensity = (br ? 1.6 : 0.35) * (this.cfg.lens ?? 1); if (this.mRev) this.mRev.emissiveIntensity = rev ? 2.6 : 0; this.turnU.uRev.value = rev && !this.mRev ? 1 : 0; /* де окремої лампи немає (A8), світиться прозоре скло */ if (this.mHead) this.mHead.emissiveIntensity = lit ? 9 : 0;
+    // Усе заднє світло складається в одну подвійну лампу: колір і місце беремо від того, що зараз горить і наскільки сильно
+    { const L = this.tail, P = L.position.set(0, 0, 0), Z = this.rear, c = L.color.setRGB(0, 0, 0); let sum = 0, half = 0; const mix = (k, r, g, b, x, y, z, w) => { if (k < 0.01) return; c.r += r * k; c.g += g * k; c.b += b * k; P.x += x * k; P.y += y * k; P.z += z * k; half += w * k; sum += k; };
+      this.stop = (this.stop ?? 0) + ((br ? 1 : 0) - (this.stop ?? 0)) * (1 - Math.exp(-dt * 30)); mix(2.6 + 7.4 * this.stop, 1, 0.055, 0.025, 0, Z.tail[1], Z.tail[2], Z.tail[0]);
+      if (rev) mix(4.5, 0.95, 0.78, 0.26, 0, Z.rev[1], Z.rev[2], Z.rev[0]); /* разом із червоним габаритом виходить відтінок передніх фар */ mix(9 * T.value, 1, 0.34, 0.03, 0, Z.turn[1], Z.turn[2], Z.turn[0]);
+      if (this.fire > 0) { const E = this.cfg.pipes ?? [[0, -0.27, -2.2]], m = this.mount.position, x = E.map((e) => e[0]), a = Math.min(...x), b = Math.max(...x); mix(14 * this.fire, 1, 0.42, 0.08, (a + b) / 2, E[0][1] + veh.spec.cg - m.y + 0.1, E[0][2] - m.z - 0.1, (b - a) / 2); } // спалах із труби
+      P.multiplyScalar(1 / sum); L.decay = half / sum; L.distance = Math.atan2(veh.F[0], veh.F[2]); }
     this.bounce.intensity = lit ? 0.14 : 0.01;
     const R = new THREE.Matrix3().setFromMatrix4(this.mount.matrixWorld); for (const m of this.mirrors) m.material.uniforms.uRot.value.copy(R);
   }

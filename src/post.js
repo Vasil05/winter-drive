@@ -22,7 +22,7 @@ export class Post {
         float zv = uNear * uFar / (uFar - d * (uFar - uNear)); float far = zv / max(dot(rd, uFwd), 0.05), L = min(far, 55.0);
         float j = ign(gl_FragCoord.xy + fract(uT) * 64.0); vec3 s = vec3(0.0);
         // Кроки рівні за кутом, під яким їх видно від фари: де світла більше, там і кроків більше. Тому без зерна, що лягало на сніг дрібною сіткою
-        vec3 hr = uHeadP - uCam; float ha = dot(hr, rd), hh = sqrt(max(dot(hr, hr) - ha * ha, 0.0) + 6.0), a0 = atan(-ha / hh), da = (atan((L - ha) / hh) - a0) / float(STEPS);
+        vec3 hr = uHeadP + 0.5 * (uAirR + uAirL) - uCam; float ha = dot(hr, rd), hh = sqrt(max(dot(hr, hr) - ha * ha, 0.0) + 6.0), a0 = atan(-ha / hh), da = (atan((L - ha) / hh) - a0) / float(STEPS);
         for (int i = 0; i < STEPS; i++) { float x = hh * tan(a0 + (float(i) + j) * da); vec3 p = uCam + rd * (ha + x);
           float den = 0.45 + 1.1 * ns(p * vec3(0.35, 0.6, 0.35) + vec3(uT * 0.7, uT * 0.5, 0.0));
           s += headAir(p) * den * (hh + x * x / hh); }

@@ -103,7 +103,7 @@ export class Headlights {
   update(t, dt = 1 / 60) {
     this.tilt += (this.level * STEP - this.tilt) * Math.min(1, dt * 5); if (this.pos) for (const l of this.lamps) l.target.position.y = this.pos[1] + this.tilt; // моторчики коректора
     for (const l of this.lamps) l.target.updateMatrixWorld();
-    const I = this.on ? 15000 * (1 + 0.012 * Math.sin(t * 31)) : 0;
+    const I = this.on ? 15000 * this.power * (1 + 0.012 * Math.sin(t * 31)) : 0;
     const l = this.lamps[0], m = this.lamps[1];
     for (const k of this.lamps) k.intensity = PHONE ? 2 * I : I;
     const p = HEAD.uHeadP.value.setFromMatrixPosition(l.matrixWorld).add(new THREE.Vector3().setFromMatrixPosition(m.matrixWorld)).multiplyScalar(0.5);

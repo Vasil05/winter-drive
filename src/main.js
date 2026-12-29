@@ -11,7 +11,8 @@ import { loadGround } from './ground.js';
 import { loadProps } from './props.js';
 import { makeTrees, CLEAR } from './trees.js';
 import { Headlights } from './light.js';
-import { Snowfall, Spray, makeSky, shelter } from './fx.js';
+import { Sunset, makeSky } from './sunset.js';
+import { Snowfall, Spray, shelter } from './fx.js';
 import { Post } from './post.js';
 import { Car, MODELS, COLORS, loadCabin, fetchCar } from './car.js';
 import { progress, get } from './layers.js';
@@ -61,8 +62,9 @@ async function boot() {
   const hemi = new THREE.HemisphereLight(new THREE.Color(0.62, 0.78, 1), new THREE.Color(0.5, 0.55, 0.62), 0.11), moon = new THREE.DirectionalLight(new THREE.Color(0.6, 0.75, 1), 0.13); moon.position.set(-0.55, 0.6, 0.62); scene.add(hemi, moon);
   const pool = [0, 1, 2].map(() => { const l = new THREE.PointLight(new THREE.Color(1, 0.55, 0.2), 0, 38, 1.8); scene.add(l); return l; });
   const sky = makeSky(scene), car = new Car(renderer, Q.mirror), head = new Headlights(scene, Q.shadow); scene.add(car.root); head.attach(car.mount); car.lamps = pool;
-  const fall = new Snowfall(scene, Q.snow), spray = new Spray(scene, Math.round(900 + Q.snow / 11)), post = new Post(renderer, Q), live = new Live(renderer, Q.live);
-  const veh = new Vehicle(CARS[carName]); const traffic = new Traffic(scene, Q.cars); traffic.world = world; const fleet = new Fleet(scene, car.env, Q.cars), glows = new Glows(scene), map = new MiniMap($('map'));
+  const fall = new Snowfall(scene, Q.snow), spray = new Spray(scene, Math.round(900 + Q.snow / 11)), post = new Post(renderer, Q),  live = new Live(renderer, Q.live);
+  const tod = new Sunset({ scene, renderer, Q, hemi, sun: moon, sky, fog, car, head, spray, fall }); post.sun = moon; // захід сонця
+  const veh = new Vehicle(CARS[carName]); const traffic = new Traffic(scene, Q.cars); traffic.world = world; const fleet = tod.fleet = new Fleet(scene, car.env, Q.cars), glows = new Glows(scene), map = new MiniMap($('map'));
   // Перешкоди в радіусі кількох метрів; список оновлюється раз на крок гри, а не 600 разів на секунду
   const look = (force) => { const h = Math.hypot(veh.F[0], veh.F[2]) || 1; world.update(veh.p[0], veh.p[2], force, veh.F[0] / h, veh.F[2] / h); };
   let obs = []; veh.obstacles = () => obs; const gather = () => { const x = veh.p[0], z = veh.p[2]; obs = [...world.near(x, z).filter((o) => Math.abs(o[0] - x) < 7 && Math.abs(o[1] - z) < 7), ...traffic.circles(x, z)]; }; veh.reset(START_Z);
@@ -86,6 +88,7 @@ async function boot() {
   // Погода: сама поволі змінюється, або обираєш клавішею K
   const SKIES = [{ name: 'Тихо, ледь сніжить', snow: 0.3, wind: 0.5, fog: 0.62 }, { name: 'Снігопад', snow: 0.72, wind: 1, fog: 1 }, { name: 'Хуртовина', snow: 1, wind: 4.2, fog: 2.5 }];
   const setSky = (i, own) => { S.sky = i; if (own) { S.skyAuto = false; toast(SKIES[i].name); } };
+  const setDay = (dusk) => { tod.set(dusk); store.set('dusk', dusk ? 1 : 0); toast(dusk ? 'Захід сонця' : 'Ніч'); }; // пора доби: клавіша O або меню
   const level = (d) => { const n = head.setLevel(head.level + d); toast(n === 0 ? 'Фари: заводське положення' : `Фари ${n > 0 ? 'вище' : 'нижче'}: ${Math.abs(n)}`); };
   // Повернення: на ґрунтівку, якщо заїхали далеко від траси, інакше на свою смугу
   const toRoad = () => { const x = veh.p[0], z = veh.p[2], s = Math.sign(sideU(x, z)) || 1, z0 = clamp(z + 1, Z0, Z1), t = trailU(z0, s); S.steer = 0; if (!S.tour && Math.abs(roadU(x, z)) < 130 && wild(z0) > 0.5 && Math.abs(sideU(x, z)) > 14 && Math.abs(t) > 9) { const k = sideX(trailU(z0 + 1, s), z0 + 1) - sideX(t, z0); veh.place(sideX(t, z0), z0, Math.atan(k)); return toast('Повернули на ґрунтівку'); }
@@ -106,7 +109,7 @@ async function boot() {
     KeyC: () => { setCam(CYCLE[(CYCLE.indexOf(S.cam) + 1) % CYCLE.length]); store.set('cam', S.cam); toast(S.cam !== FREE ? 'Камера: ' + CAMS[S.cam].toLowerCase() : coarse ? 'Вільна камера: газ і гальмо рухають, палець дивиться' : 'Вільна камера: WASD летіти, E Q вгору-вниз. Машина на стрілках'); }, Digit2: full, KeyR: toRoad, KeyF: () => { head.toggleHigh(); car.highOn = head.isHigh; toast(head.isHigh ? 'Дальнє світло' : 'Ближнє світло'); }, KeyJ: () => { head.toggleFog(); toast(head.fog ? 'Протитуманки увімкнено' : 'Протитуманки вимкнено'); }, KeyX: () => level(1), KeyZ: () => level(-1), KeyK: () => setSky((S.sky + 1) % 3, true),
     KeyI: () => { car.domeOn = !car.domeOn; toast(car.domeOn ? 'Світло в салоні' : 'Світло в салоні вимкнено'); }, KeyB: () => { wake(); radio.toggle(); }, Period: () => { wake(); radio.next(1); }, Comma: () => { wake(); radio.next(-1); },
     KeyH: () => { head.on = !head.on; toast(head.on ? 'Фари увімкнено' : 'Фари вимкнено'); },
-    KeyV: () => { car.wiper = (car.wiper + 1) % 3; toast(['Двірники вимкнено', 'Двірники', 'Двірники швидко'][car.wiper]); }, KeyL: () => { S.bright = !S.bright; toast(S.bright ? 'Світліша ніч: видно всю трасу' : 'Звичайна ніч'); },
+    KeyV: () => { car.wiper = (car.wiper + 1) % 3; toast(['Двірники вимкнено', 'Двірники', 'Двірники швидко'][car.wiper]); }, KeyL: () => { S.bright = tod.on || !S.bright; if (tod.on) setDay(false); toast(S.bright ? 'Світліша ніч: видно всю трасу' : 'Звичайна ніч'); }, KeyO: () => setDay(!tod.on),
     KeyT: () => actions.Digit4(), Digit4: () => { const on = veh.assist.esp = !veh.assist.esp; store.set('esp', on ? 1 : 0); espLamp(); const t = on ? 'Стабілізація увімкнена' : 'Стабілізація вимкнена: машина йде боком'; toast(t); if (!S.playing) { line(t); syncDeck(); } },
     Digit5: () => { spray.shed(veh, car.dirty); car.clean(); toast('Машина чиста'); if (!S.playing) { line('Машина чиста'); syncDeck(); } },
     Digit6: () => { car.hazard = !car.hazard; hazLamp(); const t = car.hazard ? 'Аварійка увімкнена' : 'Аварійка вимкнена'; toast(t); if (!S.playing) { line(t); syncDeck(); } },
@@ -203,8 +206,9 @@ async function boot() {
       { name: 'Камера', options: CYCLE.map((i) => SHORT[i]), get: () => CYCLE.indexOf(S.cam), set: (v) => { setCam(CYCLE[v]); store.set('cam', S.cam); } },
       // Нова графіка потребує перезапуску
       ...(coarse ? [] : [{ name: 'Графіка', options: ['Проста', 'Середня', 'Висока'], get: () => qPick, set: (v) => { qPick = v; if (QN[v] !== qName) line('Перезапускаю з новою графікою…'); later('q', 900, () => { if (QN[qPick] !== qName) { store.set('q', QN[qPick]); location.reload(); } }); } }]),
-      { name: 'Мапа', key: '3', get: () => map.mode > 0, toggle: press('Digit3') }, ...(screen.can ? [{ name: 'На весь екран', key: '2', get: () => screen.on, toggle: press('Digit2') }] : []), { name: 'Світліша ніч', key: 'L', get: () => S.bright, toggle: press('KeyL') }]],
+      { name: 'Мапа', key: '3', get: () => map.mode > 0, toggle: press('Digit3') }, ...(screen.can ? [{ name: 'На весь екран', key: '2', get: () => screen.on, toggle: press('Digit2') }] : []), { name: 'Світліша ніч', key: 'L', get: () => S.bright && !tod.on, toggle: press('KeyL') }]],
     ['Погода й машина', [
+      { name: 'Пора доби', options: ['Ніч', 'Захід'], get: () => (tod.on ? 1 : 0), set: (v) => setDay(v === 1) },
       { name: 'Погода', options: ['Сама', 'Тихо', 'Сніг', 'Хуга'], get: () => (S.skyAuto ? 0 : S.sky + 1), set: (v) => { S.skyAuto = v === 0; if (v) S.sky = v - 1; } },
       { name: 'Фари', options: ['Вимк.', 'Ближнє', 'Дальнє'], get: () => (!head.on ? 0 : head.isHigh ? 2 : 1), set: (v) => { head.on = v > 0; if (v && head.isHigh !== (v === 2)) { head.toggleHigh(); car.highOn = head.isHigh; } } },
       { name: 'Нахил фар', min: -4, max: 5, text: (v) => (v > 0 ? '+' + v : v < 0 ? '−' + -v : '0'), get: () => head.level, set: (v) => head.setLevel(v) },
@@ -278,6 +282,7 @@ async function boot() {
   const resize = () => { S.fit = true; };
   function fit() { S.fit = false; const w = innerWidth, h = innerHeight, r = Math.min(devicePixelRatio || 1, 2) * (Q.scale > 1 ? 1 : Q.scale), pr = coarse ? Math.min(devicePixelRatio || 1, Q.scale) : Math.min(r, Q.scale > 1 ? 1.5 : 1.25); renderer.setPixelRatio(pr * S.dyn); renderer.setSize(w, h, false); post.size(Math.max(2, Math.floor(w * pr * S.dyn)), Math.max(2, Math.floor(h * pr * S.dyn))); cam.aspect = w / h; lift(); }
   function lift() { const w = innerWidth, h = innerHeight, open = document.querySelector('.panel:not([hidden])'); if (S.playing) cam.clearViewOffset(); else if (w < 761 && w <= h) cam.setViewOffset(w, h, 0, h * 0.2, w, h); else cam.setViewOffset(w, h, open ? w * 0.16 : 0, h * 0.13, w, h); }
+  tod.set(store.get('dusk', '0') === '1', true); // пору доби браузер пам'ятає
   await useCar(carName); { const c = +store.get('cam', 0); setCam([2, 3].includes(c) ? c : 0); } S.dyn = 1; fit(); addEventListener('resize', resize); addEventListener('orientationchange', () => { for (const t of [150, 600]) setTimeout(resize, t); }); // iPhone повідомляє новий розмір із запізненням
 
   let acc = 0; const H = 1 / 120, O = {};
@@ -287,7 +292,7 @@ async function boot() {
   const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0').replace('.', ',')}`;
   function lap(dt) { const n = S.near, L = S.lap; if (!n || n.p !== RALLY.p || n.e > 12 || S.tour) { if (L && (L.out += dt) > 8) S.lap = null; return; } const len = RALLY.p.len, q = ((n.s - RALLY.start) % len + len) % len; if (!L) { S.lap = { q, t: null, far: 0, out: 0 }; return; } L.out = 0; if (L.t !== null) L.t += dt; let d = q - L.q; if (d < -len / 2) { if (L.t !== null && L.far > len * 0.9) { const best = +store.get('lap', 0), rec = !best || L.t < best; if (rec) store.set('lap', L.t.toFixed(2)); toast(`Коло ${clock(L.t)}${rec ? ', рекорд!' : `, найкраще ${clock(best)}`}`); } else toast('Коло пішло!'); L.t = 0; L.far = 0; } else if (d < 60) L.far = Math.max(L.far, q); L.q = q; }
   function tick(dt) {
-    S.t += dt; S.dt = dt; acc = Math.min(acc + dt, 0.1);
+    S.t += dt; S.dt = dt; tod.step(dt); acc = Math.min(acc + dt, 0.1);
     gather(); fences(); while (acc >= H) { const z0 = veh.p[2], x0 = veh.p[0]; veh.update(H, input(H)); S.odo += Math.hypot(veh.p[0] - x0, veh.p[2] - z0); acc -= H; }
     if (![...veh.p, ...veh.v].every(Number.isFinite)) { clearTraces(); veh.reset(START_Z); }
     { const p = pops.update(dt, veh); if (p.flame) { spray.flame(veh, p.flame); S.fire = 1; } if (p.puff) spray.puff(veh, p.puff); car.fire = S.fire = Math.max(0, (S.fire ?? 0) - dt * 9); engLamp(); }
@@ -312,7 +317,7 @@ async function boot() {
     if (S.skyAuto && S.playing && (S.skyT -= dt) < 0) { S.skyT = 110 + Math.random() * 120; setSky(S.sky === 1 ? (Math.random() < 0.6 ? 2 : 0) : 1); }
     const A = S.air, W = SKIES[S.sky], ak = 1 - Math.exp(-dt * 0.45); for (const n of ['snow', 'wind', 'fog']) A[n] += (W[n] - A[n]) * ak;
     // У місті сніг рідший, ніж у лісі: фари й вивіски мають пробивати вулицю. Хуртовину на повну лишаємо тому, хто вибрав її сам
-    const town = S.town = lerp(S.town ?? 0, byMain() ? Math.max(city(veh.p[2]), city(veh.p[2] + 45)) : 0, 1 - Math.exp(-dt * 0.8)), own = !S.skyAuto && S.sky === 2, cap = (v, m) => lerp(v, Math.min(v, m), town), air = { snow: cap(A.snow, own ? 0.7 : 0.38), wind: cap(A.wind, own ? 2.6 : 1.3), fog: cap(A.fog, own ? 1.7 : 0.9) };
+    const town = S.town = lerp(S.town ?? 0, byMain() ? Math.max(city(veh.p[2]), city(veh.p[2] + 45)) : 0, 1 - Math.exp(-dt * 0.8)), own = !S.skyAuto && S.sky === 2, cap = (v, m) => lerp(v, Math.min(v, m), town), air = tod.weather({ snow: cap(A.snow, own ? 0.7 : 0.38), wind: cap(A.wind, own ? 2.6 : 1.3), fog: cap(A.fog, own ? 1.7 : 0.9) }, own);
     const nr = S.near, tun = S.tun = lerp(S.tun ?? 0, nr?.p.tun[nr.i] ? 1 : 0, 1 - Math.exp(-dt * 5)), hwy = S.hwy = lerp(S.hwy ?? 0, nr && nr.p.dry[nr.i] > 0.5 && nr.e < 30 ? 1 : 0, 1 - Math.exp(-dt * 0.9)); // тунель без снігу, над трасою світліше й прозоріше
     const su = world.snow.userData; su.uT.value = S.t % 1000; su.uBlow.value = clamp((air.wind - 0.6) / 3, 0.12, 1); car.weather(dt, veh, air.snow);
     car.update(dt, S.t, veh, head.on); camera(dt);
@@ -324,7 +329,7 @@ async function boot() {
       const F = post.fin.uniforms, fl = F.uFl.value, fc = F.uFlC.value; u.uLampP.value.forEach((v, i) => { fl[i].copy(v); fc[i].copy(u.uLampC.value[i]); });
       const on = traffic.beams(cam.position); for (let i = 0; i < 4; i++) { const b = on[i]; fl[6 + i].set(b?.[0] ?? 0, b?.[1] ?? 0, b?.[2] ?? 0, b ? 0.9 * b[3] : 0); fc[6 + i].set(1, 0.78, 0.5); } u.uAir.value = 0.15 * (0.45 + 0.55 * Math.min(2, air.fog)) * (1 - 0.5 * hwy); }
     head.update(S.t, dt); cam.getWorldDirection(fwd); inv.copy(car.mount.matrixWorld).invert();
-    fall.mesh.geometry.instanceCount = Math.floor(Q.snow * air.snow * (1 - tun) * (1 - 0.45 * hwy)); fall.wind.set(0.9 + 2.3 * (air.wind - 1), -1.35 - 0.25 * (air.wind - 1), -0.5 - 2.0 * (air.wind - 1)); fall.m.uniforms.uBig.value = 1; fall.m.uniforms.uAmb.value.setRGB(lerp(0.2, 0.36, town), lerp(0.25, 0.3, town), lerp(0.34, 0.27, town)); post.vol.uniforms.uDens.value = 0.0016 * (0.6 + 0.4 * Math.min(2, air.fog)) * (head.fog ? 0.85 : 1);
+    fall.mesh.geometry.instanceCount = Math.floor(Q.snow * air.snow * (1 - tun) * (1 - 0.45 * hwy)); fall.wind.set(0.9 + 2.3 * (air.wind - 1), -1.35 - 0.25 * (air.wind - 1), -0.5 - 2.0 * (air.wind - 1)); fall.m.uniforms.uBig.value = 1; post.vol.uniforms.uDens.value = tod.k > 0.98 ? 0 : (1 - tod.k) * 0.0016 * (0.6 + 0.4 * Math.min(2, air.fog)) * (head.fog ? 0.85 : 1);
     { // Де під машиною земля: усе нижче за кузов розмивається від руху разом із дорогою, а сама машина лишається чіткою
       const F = post.fin.uniforms, W = veh.wheels.map((w, i) => { const [x, , z] = w.contact ? [w.cx, 0, w.cz] : veh.toWorld(w.x, 0, w.z); return under[i].set(x, w.contact ? w.cy : height(x, z), z).applyMatrix4(inv); }), mid = (o, a, b) => o.addVectors(W[a], W[b]).multiplyScalar(0.5);
       mid(ahead, 0, 1).sub(mid(tmp, 2, 3)); mid(across, 0, 2).sub(mid(tmp, 1, 3)); across.cross(ahead).normalize(); if (across.y < 0) across.negate(); const d = W.reduce((s, p) => s + across.dot(p) / 4, 0);
@@ -332,7 +337,7 @@ async function boot() {
     fall.lamps(pool);
     shelter(inv, car.room, view() === 0); fall.update(dt, S.t, cam.position, fwd, veh.v, renderer.domElement.height * 0.9); spray.m.uniforms.uPx.value = fall.m.uniforms.uPx.value;
     car.tail.getWorldPosition(spray.m.uniforms.uTail.value); spray.m.uniforms.uTailR.value.set(veh.R[0], veh.R[1], veh.R[2]).multiplyScalar(car.tail.decay); spray.m.uniforms.uTailC.value.copy(car.tail.color).multiplyScalar(0.018); spray.m.uniforms.uClear.value.set(view() < 2 ? 0.35 : 2.2, view() < 2 ? 1.5 : S.dist + 0.8, 1); spray.m.uniforms.uChip.value.set(view() === 0 ? 1 : 0.35, view() === 0 ? 2.4 : 1); spray.pipes = car.cfg?.pipes ?? spray.pipes; spray.update(dt, veh, pool, S.t);
-    const b = S.bright; hemi.intensity = lerp(hemi.intensity, (b ? 0.6 : 0.11) + 0.1 * hwy + 0.12 * tun, 0.08); moon.intensity = lerp(moon.intensity, b ? 0.95 : 0.13, 0.08); sky.uniforms.uL.value = lerp(sky.uniforms.uL.value, b ? 3.4 : 1, 0.08); fog.density = lerp(fog.density, (b ? 0.0045 : 0.0075) * lerp(air.fog, Math.min(air.fog, 1) * 0.62, Math.max(hwy, tun)), 0.08); fog.color.setRGB(lerp(0.0145, 0.034, town), lerp(0.0188, 0.028, town), lerp(0.0275, 0.026, town)).multiplyScalar(sky.uniforms.uL.value); sky.uniforms.uTown.value = town; sky.uniforms.uT.value = S.t; spray.m.uniforms.uL.value = Math.pow(sky.uniforms.uL.value, 1.2) * (1 + 1.8 * hwy + tun);
+    tod.apply({ veh, air, hwy, tun, town, bright: S.bright, t: S.t });
     sound?.update(veh, view() === 0, car.ph, car.wiper, { playing: S.playing, wind: air.wind, horn: S.horn && S.playing, flash: car.flash, pops });
     crowd(); map.draw(S.playing ? dt : 0, veh, traffic.cars, S.t, lampColor()); if (sound) radio.update(S.cam === 0, S.playing, sound.muted);
     { const r = Math.round(clamp(veh.rpm / veh.spec.redline, 0, 1) * 75); if (S.playing && r !== S.tach) { S.tach = r; $('rpm').style.strokeDasharray = `${r} 100`; if (S.hot !== r > 66) $('hud').classList.toggle('hot', S.hot = r > 66); } }
@@ -358,7 +363,7 @@ async function boot() {
   // Телефон: кадр малює щось одне додаткове по черзі: тіні, відблиски чи дзеркала. Тіні нерухомі відносно світу, тож пропущений кадр не видно
   if (coarse) renderer.shadowMap.autoUpdate = false;
   const draw = () => { const odd = coarse && turn++ % 2 === 1; if (coarse ? view() === 0 && turn % 4 === 2 : view() === 0 && frame++ % 2 === 0) { const c = spray.m.uniforms.uClear.value, k = spray.m.uniforms.uChip.value, was = [c.x, c.y, c.z], near = [k.x, k.y]; c.set(4, 14, 0.22); k.set(3, 8); world.mirror(true); car.renderMirror(renderer, scene); world.mirror(false); c.set(...was); k.set(...near); } if (coarse && view() > 1 && LIVE.uLive.value && !odd) { /* відблиски лишаються з минулого кадру */ } else if (view() > 1 && Q.live) live.update(scene, tmp.set(0, 1.0, 0).applyMatrix4(car.mount.matrixWorld), veh.p[1] - veh.spec.cg, panorama); else LIVE.uLive.value = 0; if (coarse) renderer.shadowMap.needsUpdate = !odd; post.render(scene, cam, S.t, S.dt); };
-  window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize: fit, sky };
+  window.__game = { titles, intro, traffic, fleet, glows, map, putOn, look, traffic, GO, setCar, setTint, toRoad, actions, radio, setSky, get sound() { return sound; }, C: CARS, S, veh, car, cam, scene, world, tick, draw, head, post, setCam, useCar, renderer, menu, begin, resize: fit, sky, tod };
   // Показуємо відеокарті місто, селище й зустрічну до старту, щоб матеріали не готувалися посеред їзди
   // Матеріали складаються всі разом (compileAsync), а не по одному на кадр
   const compile = (o = scene, to = null) => Promise.race([renderer.compileAsync(o, cam, to), new Promise((r) => setTimeout(r, 15000))]).catch(console.warn);

@@ -193,6 +193,8 @@ export function paneMaterial() {
       vec3 N = normalize(vWn), I = normalize(vWp - cameraPosition); float pn = floor(vRoom.x * 1.6) + floor(vLit.w * 97.0); N = normalize(N + 0.022 * vec3(sin(pn * 3.1 + vRoom.y * 2.3), sin(pn * 5.3 + vRoom.x * 3.0), sin(pn * 1.7))); vec3 rr = reflect(I, N); float F = 0.05 + 0.95 * pow(1.0 - clamp(-dot(I, N), 0.0, 1.0), 5.0);
       float a = floor((vRoad.y - 8.0) / 40.0 + 0.5), b = floor((vRoad.y - 28.0) / 40.0 + 0.5); vec4 A = live(a), Bq = live(b); vec3 la = normalize(lampAt(-3.0 - A.z, a * 40.0 + 8.0, 8.3)), lb = normalize(lampAt(3.0 + Bq.w, b * 40.0 + 28.0, 8.3));
       vec3 env = mix(vec3(0.20, 0.125, 0.06), vec3(0.030, 0.031, 0.040), smoothstep(-0.05, 0.32, rr.y)) * (0.55 + 0.9 * texture2D(tNoise, rr.xz * 0.35 + vWp.xz * 0.004).r); env += vec3(1.0, 0.56, 0.21) * (A.x * pow(max(dot(rr, la), 0.0), 900.0) + Bq.y * pow(max(dot(rr, lb), 0.0), 900.0)) * 26.0;
+      if (uTod[0].w > 0.0) { float wc = max(dot(rr, uTod[0].xyz), 0.0), wu = smoothstep(-0.02, 0.05, rr.y); // захід у шибках: небо, а проти сонця вся шибка палає
+        env += (mix(fogColor, uTod[6].rgb, smoothstep(0.0, 0.5, rr.y)) + uTod[1].rgb * (0.5 * pow(wc, 5.0) + 5.0 * pow(wc, 90.0) + 14.0 * pow(wc, 900.0))) * wu * uTod[0].w * 1.6; }
       totalEmissiveRadiance += e + env * F * mk.b * uTown; }`],
     ['#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
     reflectedLight.directDiffuse += diffuseColor.rgb * street(inverseTransformDirection(normal, viewMatrix)) * 0.3183;`]]);

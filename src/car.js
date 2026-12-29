@@ -130,7 +130,7 @@ export class Car {
     // Відблиски на лаку й хромі: темне небо, сніг унизу, теплий відсвіт фар попереду
     const s = new THREE.Scene(), box = (c, k, x, y, z, w, h, d) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), side: THREE.DoubleSide })); m.position.set(x, y, z); s.add(m); };
     box(0x9fb4d8, 0.05, 0, 0, 0, 40, 40, 40); box(0xbfd0ea, 0.12, -9, 14, 10, 12, 0.5, 12); box(0x8f9db4, 0.07, 0, -4, 0, 38, 0.5, 38); box(0xffb45a, 0.5, 0, -2.8, 15, 14, 1.2, 4); for (let i = 0; i < 14; i++) box(0x05070a, 1, Math.cos(i * 0.449) * 16, 2, Math.sin(i * 0.449) * 16, 4, 14, 4);
-    const pm = new THREE.PMREMGenerator(renderer); this.env = pm.fromScene(s, 0.03).texture; pm.dispose();
+    const pm = new THREE.PMREMGenerator(renderer); this.envRT = pm.fromScene(s, 0.03); this.envRT2 = pm.fromScene(s, 0.03); this.env = this.envRT.texture; pm.dispose(); // нічна панорама; другу копію sunset.js змішує з іншими порами доби
     this.mirrorRT = mirrorSize ? new THREE.WebGLRenderTarget(mirrorSize, mirrorSize >> 1, { type: THREE.HalfFloatType, samples: 2 }) : null;
     this.mirrorCam = new THREE.PerspectiveCamera(52, 2, 0.3, 250);
     this.mU = { tM: { value: this.mirrorRT?.texture ?? null }, uVP: { value: new THREE.Matrix4() }, uCamP: { value: V3() }, uOn: { value: mirrorSize ? 1 : 0 } };
@@ -179,7 +179,7 @@ export class Car {
     // Посадка: колеса моделі збігаються з колесами фізики
     const zf = (this.hubs[0].z + this.hubs[1].z) / 2; this.mount.position.set(0, this.r - this.hubs[0].y, spec.a - zf); this.room.back = 0.2 - (spec.half?.[1] ?? 2.2) - this.mount.position.z;
     this.cabin.position.set(0.34 * this.hand, 0.90, 0.20); this.bounce.position.set(0, 1.45, 1.7); this.cabin.color.setRGB(...C.glow).lerp(new THREE.Color(1, 0.75, 0.5), 0.45);
-    M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = false; o.frustumCulled = false; } }); return this;
+    M.traverse((o) => { o.castShadow = false; if (o.isMesh) { o.receiveShadow = true; o.frustumCulled = false; } }); this.casts = undefined; return this; // тінь на машині буває лише від сонця, на світанку й заході
   }
   mat(src) {
     const n = src.name; if (this.mats[n]) return this.mats[n]; const C = this.cfg, lac = n === 'body' || n === 'body_2', m = new THREE[lac ? 'MeshPhysicalMaterial' : 'MeshStandardMaterial']({ name: n, color: src.color, map: src.map, roughness: Math.max(0.12, src.roughness), metalness: src.metalness, transparent: src.transparent, opacity: src.opacity, depthWrite: !src.transparent, side: src.side, envMap: this.env, envMapIntensity: 1 }); m.defines = { ...m.defines, CAR: '' };
@@ -284,7 +284,9 @@ export class Car {
   // Перефарбувати кузов: hex або null, тобто як у моделі
   paint(hex) { const c = this.cfg?.paint; for (const n of ['body', 'body_2']) { const m = this.mats?.[n]; if (!m) continue; m.userData.own ??= m.color.clone(); const h = hex ?? c; if (h == null) m.color.copy(m.userData.own); else m.color.copy(hexColor(h)); } }
   setInside(b) { this.isIn = b; if (this.glass) { this.glass.visible = b; this.outer.visible = !b; for (const w of this.blades) w.q.visible = b; } for (const m of this.seats ?? []) m.visible = !b; }
-  shine(out, live = false) { for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? (live ? 4 : 5.5) : 1); } } // зовні кузов ловить більше нічного неба, щоб силует читався
+  shine(out, live = false) { this.shone = [out, live]; for (const k in this.mats) { const m = this.mats[k]; m.userData.env ??= m.envMapIntensity; m.envMapIntensity = m.userData.env * (out ? lerp(live ? 4 : 5.5, live ? 0.55 : 1, this.day ?? 0) : lerp(1, 0.6, this.day ?? 0)); } } // зовні кузов ловить більше нічного неба, щоб силует читався; удень справжнього неба досить
+  // Тінь від сонця: кузов, колеса й усе непрозоре. Від фар машина тіні не дає, бо вони світять із неї самої
+  cast(on) { if (this.casts === on || !this.model) return; this.casts = on; this.model.traverse((o) => { if (o.isMesh) o.castShadow = on && !o.material.transparent && !o.material.isShaderMaterial; }); }
   renderMirror(renderer, scene) { // вид назад один раз, його бачать усі три дзеркала
     if (!this.mirrorRT) return; const c = this.mirrorCam; c.position.set(0, 1.0, -2.0); this.mount.localToWorld(c.position); c.quaternion.copy(this.root.quaternion); // камера дивиться в -z, тобто назад
     c.updateMatrixWorld(); const a = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(this.mirrorRT); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(null); renderer.shadowMap.autoUpdate = a;
@@ -295,7 +297,7 @@ export class Car {
     if (this.wiper || this.ph > 0) { this.ph += dt / (this.wiper === 2 ? 1.05 : 1.5); if (this.ph >= 1) this.ph = this.wiper ? this.ph % 1 : 0; }
     const angle = A0 + (A1 - A0) * (0.5 - 0.5 * Math.cos(this.ph * 6.28318)); if (this.isIn) this.sweep(angle);
     // Світло на снігу скла: відсвіт фар від дороги й ліхтарі, повз які їдемо
-    this.lit.setRGB(0.050, 0.039, 0.026).multiplyScalar(lit ? 1 : 0.12); this.road.setRGB(0.20, 0.145, 0.08).multiplyScalar(lit ? 1 : 0.1); this.lit.r += 0.006; this.lit.g += 0.008; this.lit.b += 0.012;
+    this.lit.setRGB(0.050, 0.039, 0.026).multiplyScalar(lit ? 1 : 0.12); this.road.setRGB(0.20, 0.145, 0.08).multiplyScalar(lit ? 1 : 0.1); this.lit.r += 0.006; this.lit.g += 0.008; this.lit.b += 0.012; if (this.sky) for (const [i, n] of ['r', 'g', 'b'].entries()) { this.lit[n] += this.sky[i] * 0.62; this.road[n] += this.sky[i] * 0.42; } // удень сніг на склі світлий від неба
     for (const l of this.lamps) { const x = l.position.x - veh.p[0], y = l.position.y - veh.p[1], z = l.position.z - veh.p[2], k = l.intensity * 0.016 * (0.4 + 0.6 * Math.max(0, (x * veh.F[0] + z * veh.F[2]) / (Math.hypot(x, y, z) + 0.1))) / (6 + x * x + y * y + z * z); for (const n of ['r', 'g', 'b']) { this.lit[n] += l.color[n] * k; this.road[n] += l.color[n] * k * 1.4; } }
     const fresh = veh.plow > 0.55 && veh.speed > 3 && (this.hitT = (this.hitT ?? 0) - dt) < 0 ? Math.min(1, veh.plow * 0.42) : 0; if (fresh) this.hitT = 0.9;
     this.pane.update(dt, { angle, snowing: this.snowing ?? 0.7, speed: Math.abs(veh.speed), hit: fresh, lit: this.lit, road: this.road });

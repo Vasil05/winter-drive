@@ -6,7 +6,7 @@ import { squeal } from './skid.js';
 import { PIPES } from './exhaust.js';
 
 const WRAP = 0.12, IDLE = 0.2; // запас навколо петлі, щоб MP3 не клацав на шві
-const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift'];
+const LOOPS = ['turbo', 'snow-roll', 'snow-plow', 'wind', 'horn'], HITS = ['hit-1', 'hit-2', 'hit-3', 'hit-4', 'thump', 'shift', 'tick-on', 'tick-off'];
 // Запуск двигуна, справжні записи: [довге прокручування, запис зі схопленням, чи грати його цілим у звичайному запуску, темп першого, темп другого]
 const START = { bmw: ['crank-4', 'start-6', 0, 1.06, 1.04], e34: ['crank-4', 'start-6', 0, 1.1, 1.1], audi: ['crank-6', 'start-6', 1, 1, 1], rs2: ['crank-6', 'start-6', 1, 0.95, 0.95], s1: ['crank-6', 'start-6', 1, 1.05, 1.06], a8: ['crank-8', 'start-8', 1, 1, 1], p911: ['crank-6', 'start-6', 0, 1.12, 1.16] };
 const CATCH = { 'start-6': 0.855, 'start-8': 0.905 }; // на якій секунді запису мотор схоплює
@@ -80,11 +80,8 @@ export class Sound {
     this.st = null; this.tail = q; this.woke = t;
   }
   unstart() { const t = this.c.currentTime; for (const x of [this.st, this.tail]) if (x) { x.g.cancelScheduledValues(t); x.g.setTargetAtTime(0, t, 0.025); } this.st = this.tail = null; }
-  // Реле поворотів: сухе клацання, на вимиканні трохи нижче й тихіше
-  relay(on, inside) {
-    const C = this.c; this.tick ??= [2100, 1500].map((f) => { const n = Math.round(C.sampleRate * 0.03), b = C.createBuffer(1, n, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) { const t = i / C.sampleRate; d[i] = (0.6 * Math.sin(6.2832 * f * t) + 0.35 * Math.sin(6.2832 * f * 2.7 * t) + 0.5 * (Math.random() * 2 - 1) * Math.exp(-t * 900)) * Math.exp(-t * 260); } return b; });
-    const s = C.createBufferSource(); s.buffer = this.tick[on ? 0 : 1]; s.connect(this.G((inside ? 0.5 : 0.28) * (on ? 1 : 0.8), this.mix)); s.start();
-  }
+  // Реле поворотів, справжній запис: увімкнення й вимкнення клацають по-різному
+  relay(on, inside) { this.hit(on ? 'tick-on' : 'tick-off', inside ? 0.34 : 0.16, 1, this.mix); }
   // Гучність 0…1,5 з меню; demo дає одразу почути її, бо гра тим часом стоїть
   volume(k, v) { this.vol[k] = clamp(v, 0, 1.5); }
   level(k) { const v = this.vol[k]; return v < 1 ? v ** 1.6 : v; }

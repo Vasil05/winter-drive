@@ -90,7 +90,7 @@
 
 Швидкодія: кількість ламп у сцені має бути сталою, інакше всі матеріали перекомпілюються посеред їзди; світ добудовується по 2,5 мс на кадр, а коли попереду лишається мало готового, до 7,5 мс (на комп'ютері ще й удвічі більше, якщо кадри рідкі), щоб ділянки не з'являлися на очах: дальність `ahead` у `QUALITY`, черга в `World.update`; далі 80 м дерева стають силуетами, а тінь завжди кидає силует; малюємо не частіше 60 разів на секунду; якщо відеокарта не встигає, роздільність трохи падає (не нижче 60 %) і пробує повернутися.
 
-Гілки між камерою й машиною тануть (`CLEAR` у `src/trees.js`). Повороти кожної машини задає `turn` у `MODELS` (`src/car.js`): межі скла спереду й ззаду; `turnK` підсилює передні. `old` там само: де лежать нерухомі двірники самої моделі, їх прибираємо. Рухомі двірники видно лише із салону.
+Гілки між камерою й машиною тануть (`CLEAR` у `src/trees.js`). Повороти кожної машини задає `turn` у `MODELS` (`src/car.js`): межі скла спереду й ззаду; `turnK` підсилює передні. `old` там само: де лежать нерухомі двірники самої моделі, їх прибираємо. Рухомі двірники видно лише із салону. `lampMap` — фари й ліхтарі світяться за малюнком на склі; від'ємне x в `eye` означає праве кермо.
 
 Фари: лампи стоять на `BACK` метрів глибше скла (`src/light.js`), щоб світло на снігу починалося під бампером, а промінь у повітрі (`uAirR`, `uAirL`) виходить зі скла кожної фари.
 
@@ -118,6 +118,14 @@
 - [Audi RS2 Avant](https://sketchfab.com/3d-models/1995-audi-rs2-avant-a36e8d20554c4af1bea5170e43528aa3)
 - [Audi Quattro S1](https://sketchfab.com/3d-models/1986-audi-quattro-s1-2-hb-audi-team-sport-dad631d4a4674953beb03640dbc448cd)
 - [Porsche 911 Carrera RS](https://sketchfab.com/3d-models/1995-porsche-911-carrera-rs-f80913da56a74840af9be7f66733ce31)
+- [BMW M5 E39](https://sketchfab.com/3d-models/2003-bmw-m5-e39-87a1187aa393464892810a314de62954)
+- [Nissan Skyline GT-R R34](https://sketchfab.com/3d-models/2002-nissan-skyline-gt-r-v-spec-ii-nur-r34-778a13fa476c4806b9df75a87a6ecf7c)
+- [Subaru Impreza 22B](https://sketchfab.com/3d-models/1998-subaru-impreza-22b-sti-version-66bd94bdd92a4b79a39cd0307870b4eb)
+- [BMW M3 E36](https://sketchfab.com/3d-models/1997-bmw-m3-e36-16c6f03483b24d7da3f88cd253a33cc7)
+
+[vecarz](https://sketchfab.com/heynic), [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/):
+
+- [Toyota Mark II JZX81](https://sketchfab.com/3d-models/toyota-mark-ii-jzx81-wwwvecarzcom-dd423a398f2b4d86904fe261b4c45346)
 
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/):
 

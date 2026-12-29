@@ -6,7 +6,7 @@ import { surface, press, pile, toWorldX, roadDX } from './road.js';
 import { clamp, lerp, smooth } from './noise.js';
 import { Rally, feel } from './rally.js';
 
-// Числа справжні. Ще кілька необов'язкових: spool — як швидко розкручується турбіна (менше — довше провалля), rise — з яких обертів рушає під повним газом,
+// Числа справжні. Ще кілька необов'язкових: spool — як швидко розкручується турбіна (менше — довше провалля), rise — з яких обертів рушає під повним газом, even — рушаючи, притримує зчеплення, поки колеса буксують,
 // swap — скільки триває перемикання, с, eff — скільки тяги доходить до коліс, sway — як м'яко хилиться кузов, hug — тримання, якщо не за вагою. Вдачу машини (feel у rally.js) пораховано з маси, розваги, приводу й мотора
 export const CARS = {
   bmw: { // S38B35: 286 к.с., 340 Нм, 5 ступенів, задній привід із блокуванням 25%
@@ -53,15 +53,15 @@ CARS.e39 = { name: 'BMW M5 E39, 2003', drive: 'rwd', mass: 1720, inertia: [2750,
 // RB26DETT: 280 к.с., 392 Нм, 6 ступенів Getrag. ATTESA везе задом і лише в ковзанні підкидає тягу вперед
 CARS.r34 = { name: 'Nissan Skyline GT-R V-Spec II Nur, 2002', drive: 'awd', mass: 1560, inertia: [2350, 2600, 590], a: 1.2, b: 1.465, track: 1.48, cg: 0.5, r: 0.327, half: [0.89, 2.3],
   kF: 33000, kR: 30000, cF: 3200, cR: 3000, arbF: 17000, arbR: 12000, torque: [[600, 150], [1500, 225], [2500, 305], [3500, 370], [4400, 392], [5500, 368], [6800, 290], [7600, 250], [8000, 215], [8300, 0]],
-  gears: [-3.28, 0, 3.827, 2.36, 1.685, 1.312, 1.0, 0.793], final: 3.545, redline: 8000, engI: 0.19, brake: 3100, brakeBias: 0.62, lsdPre: 70, lsdK: 0.3, cdA: 0.65, turbo: true, spool: 3, rise: 3000, swap: 0.24, centrePre: 60, centreK: 0.35, front: 0.28 };
+  gears: [-3.28, 0, 3.827, 2.36, 1.685, 1.312, 1.0, 0.793], final: 3.545, redline: 8000, engI: 0.19, brake: 3100, brakeBias: 0.62, lsdPre: 70, lsdK: 0.3, cdA: 0.65, turbo: true, spool: 3, rise: 3000, even: true, swap: 0.24, centrePre: 60, centreK: 0.35, front: 0.28 };
 // EJ22G, опозитна четвірка з турбіною: 280 к.с., 363 Нм, 5 ступенів, тяга 35/65
 CARS.s22b = { name: 'Subaru Impreza 22B STi, 1998', drive: 'awd', mass: 1270, inertia: [1750, 1950, 480], a: 1.06, b: 1.46, track: 1.49, cg: 0.5, r: 0.31, half: [0.885, 2.18],
   kF: 28000, kR: 24000, cF: 2700, cR: 2450, arbF: 13500, arbR: 10500, torque: [[600, 130], [1500, 190], [2500, 305], [3200, 363], [4500, 350], [6000, 328], [6500, 302], [7500, 240], [8000, 200], [8300, 0]],
-  gears: [-3.42, 0, 3.083, 2.062, 1.545, 1.151, 0.825], final: 4.444, redline: 8000, engI: 0.15, brake: 2600, brakeBias: 0.63, lsdPre: 80, lsdK: 0.3, cdA: 0.67, turbo: true, spool: 3.4, rise: 3000, swap: 0.24, centrePre: 80, centreK: 0.4, front: 0.35 };
+  gears: [-3.42, 0, 3.083, 2.062, 1.545, 1.151, 0.825], final: 4.444, redline: 8000, engI: 0.15, brake: 2600, brakeBias: 0.63, lsdPre: 80, lsdK: 0.3, cdA: 0.67, turbo: true, spool: 3.4, rise: 2300, even: true, swap: 0.24, centrePre: 80, centreK: 0.4, front: 0.35 };
 // 1JZ-GTE: 280 к.с., 363 Нм, механіка R154
 CARS.mark2 = { name: 'Toyota Mark II JZX81, 1990', drive: 'rwd', mass: 1500, inertia: [2300, 2650, 570], a: 1.21, b: 1.47, track: 1.46, cg: 0.5, r: 0.32, half: [0.86, 2.36],
   kF: 30000, kR: 28000, cF: 2900, cR: 2750, arbF: 16000, arbR: 9000, torque: [[600, 150], [1500, 215], [2500, 290], [3500, 340], [4800, 363], [6200, 317], [6800, 272], [7100, 235], [7400, 0]],
-  gears: [-3.19, 0, 3.251, 1.955, 1.31, 1.0, 0.753], final: 4.1, redline: 7000, engI: 0.2, brake: 2800, brakeBias: 0.64, lsdPre: 120, lsdK: 0.45, cdA: 0.7, turbo: true, spool: 3, rise: 2100, swap: 0.25 };
+  gears: [-3.19, 0, 3.251, 1.955, 1.31, 1.0, 0.753], final: 4.1, redline: 7000, engI: 0.2, brake: 2800, brakeBias: 0.64, lsdPre: 120, lsdK: 0.45, cdA: 0.7, turbo: true, spool: 3, rise: 1700, shiftUp: 0.96, even: true, swap: 0.25 };
 // S50B32: 321 к.с., 350 Нм, 6 ступенів, розважування майже рівне
 CARS.e36 = { name: 'BMW M3 E36, 1997', drive: 'rwd', mass: 1460, inertia: [2100, 2400, 540], a: 1.35, b: 1.35, track: 1.435, cg: 0.5, r: 0.314, half: [0.855, 2.22],
   kF: 27500, kR: 29500, cF: 2750, cR: 2900, arbF: 16000, arbR: 10500, torque: [[600, 180], [1500, 270], [2500, 325], [3250, 350], [5000, 342], [6500, 326], [7400, 305], [7700, 272], [7950, 0]],
@@ -379,6 +379,7 @@ export class Vehicle {
       const go = s.quick ? lerp(780, 2500, this.gasWish > 0.5 ? 1 : thr) : lerp(idleAt - 40, s.rise ?? 0, s.rise && !this.bogged ? smooth(0.3, 0.8, this.gasWish) : 0) + 1900 * this.grind; // застряг: дає обертів, перш ніж кинути зчеплення
       let eng = this.shiftT > 0 ? (s.quick && this.gear > 2 ? 0.7 : 0) : clamp((rpm - go) / 1100, 0, 1);
       if (Math.abs(wd) * 9.55 > go + 270 && this.shiftT <= 0) eng = 1; if (this.free || !this.run) eng = 0;
+      if (s.even && this.gear > 1 && this.gasWish < 0.95 && this.rally.on < 1) { let k = 0; for (const w of drv) k = Math.max(k, Math.abs(w.w) * s.r - Math.abs(this.speed)); eng *= lerp(clamp(1 - (k - 0.4) * 0.8, 0.1, 1), 1, this.rally.on); } // рушає з обертів турбіни: колеса забуксували — зчеплення притримує тягу, а не хапає й кидає
       this.clutch += clamp(eng - this.clutch, -dt * 14, dt * 5);
       const want = (this.rpmW - wd) / (dt * (1 / s.engI + 1 / Id)) * 0.8;
       const hold = (s.hold ??= Math.max(330, 1.3 * Math.max(...s.torque.map((q) => q[1])))) * this.clutch; load = clamp(want, -hold, hold); // зчеплення мусить тримати свій мотор

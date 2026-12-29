@@ -2,18 +2,15 @@
 // Кузови готує tools/fit-car.mjs; тут лише деталі салону з тими самими іменами, що й в інших моделей.
 import * as THREE from 'three';
 import { RoundedBox } from './shapes.js';
-import { Screens } from './screens.js';
 const RIG = {
   // Тут прилади намальовані в самій моделі: додаємо лише живі стрілки, а в Porsche ще й кермо з дзеркалом
   a8: { overlay: true, dials: [[0.366, 0.795], [0.51, 0.795]], face: 1.0, r: 0.05, needle: 0.04 },
-  g81: { digital: true }, // справжня M3 має екрани замість стрілок, малює їх screens.js
   p911: { overlay: true, wheel: [0.34, 0.785, 0.215, 0.36, 0.172], bars: 'x', dials: [[0.29, 0.9], [0.345, 0.9]], face: 0.4, r: 0.045, needle: 0.034, mirror: [0, 1.14, 0.195, 0.23, 0.055], shell: true },
 };
 export function fitCabin(key, model) {
   const C = RIG[key], root = new THREE.Group(), M = {}, mat = (n, c, o = {}) => (M[n] ??= new THREE.MeshStandardMaterial({ name: n, color: c, roughness: 0.6, metalness: 0, ...o }));
   const add = (name, m, ...gs) => gs.forEach((g, i) => { if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]); const q = new THREE.Mesh(g, m); q.name = `${name}_${i}`; root.add(q); });
   root.add(model.scene.clone()); // той самий файл можуть просити знову: оригінал не чіпаємо
-  if (C.digital) return { scene: root, screens: new Screens(add) };
   // Кермо: нахилене до водія, поздовжня вісь дивиться на нього
   const plastic = mat('bump_plastic', 0x131314); if (C.wheel) { const [wx, wy, wz, tilt, R] = C.wheel, at = (g) => g.rotateX(tilt).translate(wx, wy, wz), leather = mat('bump_leather', 0x0e0e0f, { roughness: 0.7 });
   add('cockpit_steering_wheel', leather, at(new THREE.TorusGeometry(R, 0.0145, 12, 56)));

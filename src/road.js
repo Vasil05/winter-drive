@@ -122,7 +122,14 @@ export function surface(x, z, o = out) {
 }
 // Що за дорога в точці c: усе, від чого залежить покриття. Головна рахується за z, решта лежить у таблицях net.js
 const A = { bare: 0, dry: 0, mud: 0, ice: 0, dr: 0, bank: 0, ct: 0, vil: 0, ditch: 0 };
+// З'їзд із кільця біля стику поволі стає тією дорогою, у яку переходить. to — таке саме місце на ній, w — наскільки вона вже вона
+const BLEND = 20, to = { p: null, s: 0, i: 0, t: 0, u: 0, out: 0 }, tail = (c) => { const j = c.p?.joint; return j ? Math.abs(c.s - j.end) : 1e3; };
+const onto = (c, d) => { const j = c.p.joint; to.p = j.p; to.s = j.p ? -d : j.s; return to; };
 function attrs(c, z) {
+  const d = tail(c); if (d >= BLEND) return kind(c, z); const w = smooth(0, BLEND, d); kind(c, z); for (const k in A) mix[k] = A[k]; kind(onto(c, d), z); for (const k in A) A[k] = lerp(A[k], mix[k], w); return A;
+}
+const mix = { ...A };
+function kind(c, z) {
   const p = c.p; if (!p) { A.dr = drift(z); A.ct = city(z); A.bare = Math.max(A.ct, clean(z)); A.dry = A.mud = 0; A.ice = iceAt(z); A.vil = village(z); A.bank = 1 - 0.55 * A.ct; A.ditch = 1 - Math.max(A.vil * 0.8, A.ct); return A; }
   const i = c.t > 0.5 ? c.i + 1 : c.i, s = c.s; A.bare = p.bare[i]; A.dry = p.dry[i]; A.mud = p.mud[i]; A.bank = p.bank[i]; A.ct = A.vil = 0; const n = p.long ? noise1(s / 27, 11 + p.id) : 0;
   A.dr = p.drift[i] > 0 ? p.drift[i] * smooth(0.65, 0.84, n) : 0; A.ice = p.ice[i] > 0 ? p.ice[i] * smooth(0.66, 0.84, noise1(s / 31, 29 + p.id)) : 0; A.ditch = p.yard || p.one ? 0 : 1 - 0.7 * A.mud; if (p.yard) { A.ct = city(z); A.vil = village(z); A.bare = Math.max(A.bare, 0.35 * A.ct); } if (p.tun[i]) A.bank = A.ditch = 0; return A;
@@ -130,7 +137,7 @@ function attrs(c, z) {
 // Наскільки дві дороги йдуть навскоси: 0 — одна продовжує другу, 1 — перетинаються
 const nrmX = (c, z) => (c.p ? c.p.NX[c.i] : 1 / Math.hypot(1, roadDX(z))), nrmZ = (c, z) => (c.p ? c.p.NZ[c.i] : -roadDX(z) / Math.hypot(1, roadDX(z))), askew = (a, b, z) => smooth(0.12, 0.45, Math.abs(nrmX(a, z) * nrmZ(b, z) - nrmZ(a, z) * nrmX(b, z)));
 // На трасі є розчищене узбіччя; цей вал шуму належить самій дорозі
-const apron = (c) => (c.p && !c.p.tun[c.i] && c.p.hw[c.i] > 5.5 ? 2 * smooth(0.3, 0.7, c.p.dry[c.i]) * smooth(5.5, 6.4, c.p.hw[c.i]) : 0), ridge = (c, z) => { const s = (c.p ? c.s : z) / 6, id = 5 + (c.p ? c.p.id : 0); if (c.out > 0 && c.u > -1 && c.u < 1) return lerp(noise1(s, id), noise1(s + 50, id), smooth(-1, 1, c.u)); return noise1(s + (c.u > 0 ? 50 : 0), id); };
+const apron = (c) => (c.p && !c.p.tun[c.i] && c.p.hw[c.i] > 5.5 ? 2 * smooth(0.3, 0.7, c.p.dry[c.i]) * smooth(5.5, 6.4, c.p.hw[c.i]) : 0), ridge = (c, z, x) => { const d = tail(c); if (d < BLEND) { const j = c.p.joint, left = j.p ? (z - j.z) * j.hx > (x - j.x) * j.hz : roadU(x, z) > 0; return lerp(noise1((j.p ? -d : z) / 6 + (left ? 50 : 0), 5 + (j.p ? j.p.id : 0)), noise1(c.s / 6 + (c.u > 0 ? 50 : 0), 5 + c.p.id), smooth(0, BLEND, d)); } const s = (c.p ? c.s : z) / 6, id = 5 + (c.p ? c.p.id : 0); if (c.out > 0 && c.u > -1 && c.u < 1) return lerp(noise1(s, id), noise1(s + 50, id), smooth(-1, 1, c.u)); return noise1(s + (c.u > 0 ? 50 : 0), id); };
 const past = (c) => (c.p ? !c.p.closed && (c.s <= 0.01 || c.s >= c.p.len - 0.01) : c.over > 0);
 const NARROW = [-0.78, 0.78], narrow = (u) => { let m = 0; for (const r of NARROW) { const d = (u - r) / 0.27; if (d > -3 && d < 3) m = Math.max(m, Math.exp(-d * d)); } return m; };
 export function untouched(x, z, o) {
@@ -138,7 +145,7 @@ export function untouched(x, z, o) {
   if (!n) { const h = (noise2(x * 0.09, z * 0.09) - 0.4) * 0.9 + (noise2(x * 0.021 + 9, z * 0.021) - 0.35) * 5.5; o.h = field(x, z) + h + 0.12; o.depth = 0.45; o.u = o.s = o.e = 60; o.own = undefined; return o; }
   const C = N.c, c0 = C[0], e0 = c0.e, soft = 1 / (1.2 + 0.5 * Math.max(0, e0)); let W = 0, y = 0, bare = 0, dry = 0, mud = 0, ice = 0, dr = 0, bk = 0, ct = 0, vil = 0, dt = 0, ap = 0, rg = 0, e = e0; const q0 = n > 1 && past(c0);
   for (let k = 0; k < n; k++) {
-    const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w; ap += apron(c) * w; if (e0 > -0.5 && e0 < 8) rg += ridge(c, z) * w;
+    const c = C[k], w = k ? Math.exp((e0 - c.e) * soft) : 1; if (w < 0.02) continue; const a = attrs(c, z); W += w; y += c.y * w; bare += a.bare * w; dry += a.dry * w; mud += a.mud * w; ice += a.ice * w; dr += a.dr * w; bk += a.bank * w; ct += a.ct * w; vil += a.vil * w; dt += a.ditch * w; ap += apron(c) * w; if (e0 > -0.5 && e0 < 8) rg += ridge(c, z, x) * w;
     if (k && !q0 && !past(c)) { // кути перехресть заокруглені
       const R = c.p?.one || c0.p?.one ? 2 : c.p?.yard || c0.p?.yard ? 3.5 : 7, h = 1 - Math.abs(c.e - e0) / R; if (h > 0) e = Math.min(e, e0 - h * h * R * 0.25 * askew(c0, c, z)); if (c.e < 0.3 && e0 < 0.3) o.mark = Math.min(o.mark, smooth(-1.2, 0.3, c.e)); }
   }

@@ -14,8 +14,8 @@ const KIND = {
   pass: { hw: 3.9, bare: 0.45, dry: 0, mud: 0, bank: 1.1, ice: 0.35, drift: 0.15, ext: 46, v: 16 },
   mud: { hw: 4.6, bare: 0, dry: 0, mud: 1, bank: 0.55, ice: 0, drift: 0, ext: 46, v: 18 },
   link: { hw: 2.7, bare: 0, dry: 0, mud: 0.8, bank: 0.5, ice: 0, drift: 0, ext: 46, v: 9 },
-  ring: { hw: RING_HALF, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 46, v: 9.5, one: true, light: 0.8 },
-  slip: { hw: 2.5, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 12, v: 10, one: true, light: 0.8 },
+  ring: { hw: RING_HALF, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 46, v: 9.5, one: true },
+  slip: { hw: 2.5, bare: 0.95, dry: 0.2, mud: 0, bank: 0.7, ice: 0, drift: 0, ext: 12, v: 10, one: true },
   yard: { hw: 2.5, bare: 0.15, dry: 0, mud: 0, bank: 0.45, ice: 0.35, drift: 0, ext: 10, v: 5, yard: true },
   pad: { hw: 2.5, bare: 0.5, dry: 0, mud: 0, bank: 0.35, ice: 0, drift: 0, ext: 9, v: 4, yard: true },
 };
@@ -143,7 +143,9 @@ function build() {
     const e = g.p ? at(g.p, 0) : null, A = g.p ? [e.x, e.z] : main(g.z), h = g.p ? [e.nz, -e.nx] : hdg(g.z, g.dir), rt = [-h[1], h[0]], ya = g.p ? e.y : roadY(g.z), rho = [A[0] - C[0], A[1] - C[1]], th = Math.atan2(rho[0], rho[1]), pt = (a) => [C[0] + Math.sin(a) * RING_R, C[1] + Math.cos(a) * RING_R], dir = (a) => { const r = [Math.sin(a), Math.cos(a)]; return [r[1], -r[0]]; }, D = 0.74; // dir: рух, коли центр ліворуч
     const turn = (() => { const a = pt(th), b = pt(th + 0.01), d = dir(th); return Math.sign((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]); })(), wide = g.dir === -1 ? 1.68 : 1.68, inA = [A[0] + rt[0] * wide, A[1] + rt[1] * wide], outA = [A[0] - rt[0] * wide, A[1] - rt[1] * wide], ti = th + turn * D, to = th - turn * D;
     const I = add('вʼїзд ' + q, bezier(inA, h, pt(ti), dir(ti)), { kind: 'slip' }), O = add('виїзд ' + q, bezier(pt(to), dir(to), outA, [-h[0], -h[1]]), { kind: 'slip' }); for (let i = 0; i < I.n; i++) I.Y[i] = lerp(ya, yC, smooth(0, 1, i / (I.n - 1))); for (let i = 0; i < O.n; i++) O.Y[i] = lerp(yC, ya, smooth(0, 1, i / (O.n - 1)));
-    I.slip = O.slip = true; ARMS.push({ q, in: I, out: O, si: proj(ring, ...pt(ti)), so: proj(ring, ...pt(to)), road: g.p ?? null, s: g.p ? 0 : g.z, dir: g.p ? 1 : -g.dir }); }); // dir — куди їхати дорогою, коли виїхав із кільця
+    // Біля стику дві смуги з'їзду разом такі завширшки, як сама дорога: край асфальту й вал ідуть далі без уступу
+    for (const p of [I, O]) { p.slip = true; p.joint = { p: g.p ?? null, s: g.p ? 0 : g.z, end: p === I ? 0 : p.len, x: A[0], z: A[1], hx: h[0], hz: h[1] }; for (let i = 0; i < p.n; i++) { const d = Math.abs(i * p.ds - p.joint.end); p.hw[i] = lerp(wide, p.hw[i], smooth(0, 16, d)); p.light[i] = 0.62 * smooth(4, 46, d); } } // світло від кільця вздовж з'їзду поволі згасає
+     ARMS.push({ q, in: I, out: O, si: proj(ring, ...pt(ti)), so: proj(ring, ...pt(to)), road: g.p ?? null, s: g.p ? 0 : g.z, dir: g.p ? 1 : -g.dir }); }); // dir — куди їхати дорогою, коли виїхав із кільця
   // T-подібні перехрестя: де кінець однієї дороги впирається в іншу
   { const n = net.by['Північна']; TJ.push({ road: n, end: 1, on: hw, s: proj(hw, n.X[n.n - 1], n.Z[n.n - 1]) }); const w = west; TJ.push({ road: w, end: 1, on: null, s: WZ }); }
   // Двори. sl: бокова координата від краю дороги, як у sideX

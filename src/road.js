@@ -64,7 +64,7 @@ const block = (bi, bj, make) => {
   const k = (bi + 32768) * 65536 * 16 + (bj + 524288);
   if (k === lastK && (lastB || !make)) return lastB;
   let b = blocks.get(k);
-  if (!b && make) blocks.set(k, b = { cut: new Float32Array(BN * BN), pack: new Float32Array(BN * BN), x: bi * BL, z: bj * BL });
+  if (!b && make) blocks.set(k, b = { cut: new Float32Array(BN * BN), pack: new Float32Array(BN * BN), scut: new Float32Array(BN * BN), spack: new Float32Array(BN * BN), x: bi * BL, z: bj * BL });
   lastK = k; lastB = b; return b;
 };
 const trace = { cut: 0, pack: 0 };
@@ -77,13 +77,24 @@ export function traceAt(x, z) {
   }
   return trace;
 }
-// Те саме, але згладжено на 0,3 м: таким слід малюється. Фізика читає traceAt
-const soft = { cut: 0, pack: 0 }, WX = new Float64Array(6), WZ = new Float64Array(6), bell = (d) => { d = Math.abs(d) / 1.5; return d >= 2 ? 0 : d > 1 ? (2 - d) ** 3 / 6 : 2 / 3 - d * d + d * d * d / 2; };
+// Те саме, але м'яке: кожна зміна комірки розтікається на сусідні за дзвоном шириною 0,3 м. Таким слід малюється; фізика читає traceAt
+const soft = { cut: 0, pack: 0 }, BELL = [1 / 16, 4 / 16, 6 / 16, 4 / 16, 1 / 16];
 export function softTrace(x, z) {
-  soft.cut = soft.pack = 0; if (!blocks.size) return soft; const gx = x / CELL - 0.5, gz = z / CELL - 0.5, i0 = Math.floor(gx) - 2, j0 = Math.floor(gz) - 2; if (!(block(Math.floor(i0 / BN), Math.floor(j0 / BN)) || block(Math.floor((i0 + 5) / BN), Math.floor((j0 + 5) / BN)) || block(Math.floor(i0 / BN), Math.floor((j0 + 5) / BN)) || block(Math.floor((i0 + 5) / BN), Math.floor(j0 / BN)))) return soft;
-  let sx = 0, sz = 0; for (let k = 0; k < 6; k++) { sx += WX[k] = bell(i0 + k - gx); sz += WZ[k] = bell(j0 + k - gz); }
-  for (let b = 0; b < 6; b++) { const cj = j0 + b, bj = Math.floor(cj / BN), rj = (cj - bj * BN) * BN; for (let a = 0; a < 6; a++) { const ci = i0 + a, bi = Math.floor(ci / BN), B = block(bi, bj); if (!B) continue; const n = rj + ci - bi * BN, w = WX[a] * WZ[b]; soft.cut += B.cut[n] * w; soft.pack += B.pack[n] * w; } }
-  const k = 1 / (sx * sz); soft.cut *= k; soft.pack *= k; return soft;
+  soft.cut = soft.pack = 0; if (!blocks.size) return soft;
+  const gx = x / CELL - 0.5, gz = z / CELL - 0.5, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+  for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+    const ci = i + a, cj = j + b, B = block(Math.floor(ci / BN), Math.floor(cj / BN)); if (!B) continue;
+    const n = (cj - B0(cj)) * BN + ci - B0(ci), w = (a ? fx : 1 - fx) * (b ? fz : 1 - fz); soft.cut += B.scut[n] * w; soft.pack += B.spack[n] * w;
+  }
+  return soft;
+}
+// Клаптики 0,64 м, де сніг щойно змінився: перемальовуємо лише їх
+const TILE = CELL * 4; let fresh = new Set(); const tile = (i, j) => (i + 65536) * 262144 + j + 65536;
+export const isFresh = (x, z) => fresh.has(tile(Math.floor(x / TILE), Math.floor(z / TILE)));
+export function settle(x, z, r) { for (const k of fresh) { const j = k % 262144 - 65536, i = Math.floor(k / 262144) - 65536; if (Math.abs((i + 0.5) * TILE - x) < r && Math.abs((j + 0.5) * TILE - z) < r) fresh.delete(k); } if (fresh.size > 4000) fresh.clear(); }
+function spread(ci, cj, dc, dp) {
+  for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const i = ci + a, j = cj + b, B = block(Math.floor(i / BN), Math.floor(j / BN), true), n = (j - B0(j)) * BN + i - B0(i), w = BELL[a + 2] * BELL[b + 2]; B.scut[n] += dc * w; if (dp) B.spack[n] += dp * w; }
+  for (let b = -3; b <= 3; b += 3) for (let a = -3; a <= 3; a += 3) fresh.add(tile(Math.floor((ci + a) / 4), Math.floor((cj + b) / 4)));
 }
 const B0 = (c) => Math.floor(c / BN) * BN;
 const virgin = { h: 0, depth: 0 };
@@ -91,15 +102,15 @@ const virgin = { h: 0, depth: 0 };
 export function press(x, z, y, pack) {
   const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL), B = block(Math.floor(ci / BN), Math.floor(cj / BN), true), n = (cj - B0(cj)) * BN + ci - B0(ci);
   const s = untouched((ci + 0.5) * CELL, (cj + 0.5) * CELL, virgin), c = Math.min(s.h - y, s.depth * 0.94), d = c - B.cut[n];
-  if (d <= 0) return 0; B.cut[n] = c; if (pack > B.pack[n]) B.pack[n] = pack; return d;
+  if (d <= 0) return 0; const dp = Math.max(0, pack - B.pack[n]); B.cut[n] = c; B.pack[n] += dp; spread(ci, cj, d, dp); return d;
 }
 // Насипати відкинутий сніг
 export function pile(x, z, d) {
   const ci = Math.floor(x / CELL), cj = Math.floor(z / CELL), B = block(Math.floor(ci / BN), Math.floor(cj / BN), true), n = (cj - B0(cj)) * BN + ci - B0(ci);
-  if (B.pack[n] < 0.3) B.cut[n] = Math.max(B.cut[n] - d, -0.22);
+  if (B.pack[n] < 0.3) { const c = Math.max(B.cut[n] - d, -0.22), dc = c - B.cut[n]; if (dc) { B.cut[n] = c; spread(ci, cj, dc, 0); } }
 }
 export function forget(x, z) { for (const [k, b] of blocks) if (Math.hypot(b.x - x, b.z - z) > 400) { blocks.delete(k); lastK = NaN; lastB = undefined; } }
-export function clearTraces() { blocks.clear(); lastK = NaN; lastB = undefined; }
+export function clearTraces() { blocks.clear(); fresh.clear(); lastK = NaN; lastB = undefined; }
 
 const out = { h: 0, depth: 0, rut: 0, ice: 0, u: 0, drift: 0 };
 // Поверхня снігу: h — видима висота, depth — скільки пухкого снігу над твердим.

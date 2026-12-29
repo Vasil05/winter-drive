@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { PHONE } from './phone.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { surface, softTrace, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
+import { surface, softTrace, isFresh, settle, height, roadDX, toWorldX, sideX, widen, wild, wildTaken, trailDist, trailMark, curvature, village, villageAt, city, ringNear, Z0, Z1 } from './road.js';
 import { gather, near, paths, at, field, fieldGrid } from './net.js';
 import { Along } from './along.js';
 import { rng, noise2, clamp, hash2 } from './noise.js';
@@ -202,12 +202,12 @@ export class World {
     for (const c of this.chunks.values()) {
       const T = c.ter; if (!T.dug || Math.hypot(c.cx - px, c.cz - pz) > (c.p ? 72 : 85) || (!c.p && Math.abs(c.cz - pz) > 20 + reach)) continue; const { X, Y, Z, H, geo, rows, nu, k0, k1, step } = T, pos = geo.attributes.position, nor = geo.attributes.normal, S = geo.attributes.aS, mid = nu >> 1, a = step > 1 ? k0 + 2 : 0, b = step > 1 ? k1 - 2 : nu - 1; let j0 = 1e9, j1 = -1, ka = 1e9, kb = -1;
       for (let j = 0; j < rows + 2; j++) { const q = j * nu, m = q + mid, ux = X[m + 1] - X[m], uz = Z[m + 1] - Z[m], l = Math.hypot(ux, uz) || 1; if (Math.abs((px - X[m]) * uz - (pz - Z[m]) * ux) / l > reach) continue; const at0 = ((px - X[m]) * ux + (pz - Z[m]) * uz) / l; if (Math.abs(at0) > 130) continue;
-        for (let k = a; k <= b; k++) { const n = q + k; if (Math.abs(X[n] - px) > reach || Math.abs(Z[n] - pz) > reach) continue; const t = softTrace(X[n], Z[n]), y = H[n] - t.cut; if (j > 0 && j <= rows) S.array[((j - 1) * nu + k) * 4 + 1] = Math.max(t.pack, t.cut * 1.6); if (Math.abs(y - Y[n]) > 1e-4) { Y[n] = y; j0 = Math.min(j0, j); j1 = Math.max(j1, j); ka = Math.min(ka, k); kb = Math.max(kb, k); } } }
+        for (let k = a; k <= b; k++) { const n = q + k; if (Math.abs(X[n] - px) > reach || Math.abs(Z[n] - pz) > reach || !isFresh(X[n], Z[n])) continue; const t = softTrace(X[n], Z[n]), y = H[n] - t.cut; if (j > 0 && j <= rows) S.array[((j - 1) * nu + k) * 4 + 1] = Math.max(t.pack, t.cut * 1.6); if (Math.abs(y - Y[n]) > 1e-4) { Y[n] = y; j0 = Math.min(j0, j); j1 = Math.max(j1, j); ka = Math.min(ka, k); kb = Math.max(kb, k); } } }
       if (j1 < 0) continue; const r0 = Math.max(1, j0 - 1), r1 = Math.min(rows, j1 + 1);
       for (let j = r0; j <= r1; j++) for (let k = Math.max(0, ka - 1); k <= Math.min(nu - 1, kb + 1); k++) { const n = j * nu + k, m = (n - nu) * 3; pos.array[m + 1] = Y[n]; norm(T, n, k, nor.array, m); }
       for (const A of [pos, nor, S]) { const a = (r0 - 1) * nu * A.itemSize, b = r1 * nu * A.itemSize, u = A.updateRanges[0]; if (u) { const e = Math.max(b, u.start + u.count); u.start = Math.min(a, u.start); u.count = e - u.start; } else A.addUpdateRange(a, b - a); A.needsUpdate = true; } // слід чужої машини не скасовує нашого, якщо обидва в одному кадрі
     }
-    this.patch.imprint(px, pz, reach + 1.2);
+    this.patch.imprint(px, pz, reach + 1.2); settle(px, pz, reach);
   }
   inst(c, geo, mat, list, shadow = true) {
     if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = shadow; m.receiveShadow = shadow; m.renderOrder = 1; c.group.add(m); return m; // ліс після землі: у прозорих гілок дорогий кожен піксель

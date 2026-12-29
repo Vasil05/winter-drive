@@ -3,7 +3,7 @@
 // Кожна вершина копії знає і висоту звичайної сітки, і справжню (aD); шейдер плавно переходить від однієї до другої за відстанню до машини,
 // тому на межі копія лежить точно на звичайних трикутниках: ні щілин, ні стрибків. Усі блоки лежать в одному буфері й малюються за один раз.
 import * as THREE from 'three';
-import { untouched, softTrace } from './road.js';
+import { untouched, softTrace, isFresh } from './road.js';
 import { clamp } from './noise.js';
 import { PHONE } from './phone.js';
 
@@ -74,19 +74,19 @@ export class Patch {
   pour(b, q0, q1, p0, p1) {
     const { T, G, js } = b, { Y, D, nu } = T, A = this.D.array, { nj, nk } = G, rk = nk - 2, s0 = b.slot * VMAX, ox = this.mesh.position.x, oz = this.mesh.position.z, S = T.geo.attributes.aS.array, N = T.geo.attributes.normal.array;
     for (let q = q0; q <= q1; q++) for (let p = p0, m = q * nk + p0; p <= p1; p++, m++) { const c = softTrace(G.x[m], G.z[m]); G.y[m] = G.h[m] - c.cut; if (q && p && q <= nj - 2 && p <= rk) A[(s0 + (q - 1) * rk + p - 1) * FD + 6] = -1 - Math.min(1, Math.max(c.pack, c.cut * 1.6, 0)); }
-    for (let q = Math.max(1, q0 - 1); q <= Math.min(nj - 2, q1 + 1); q++) for (let p = Math.max(1, p0 - 1); p <= Math.min(rk, p1 + 1); p++) {
+    const r0 = Math.max(1, q0 - 1), r1 = Math.min(nj - 2, q1 + 1); for (let q = r0; q <= r1; q++) for (let p = Math.max(1, p0 - 1); p <= Math.min(rk, p1 + 1); p++) {
       const m = q * nk + p, v0 = s0 + (q - 1) * rk + p - 1, v = v0 * FD, a = G.cell[m], t = G.f[m], s = G.g[m], i1 = a + js * nu, up = t + s <= 1, wa = up ? 1 - t - s : 0, w1 = up ? t : 1 - s, w2 = up ? s : 1 - t, w3 = up ? 0 : t + s - 1, y = Y[a] * wa + Y[i1] * w1 + Y[a + 1] * w2 + Y[i1 + 1] * w3, d = D[a] * wa + D[i1] * w1 + D[a + 1] * w2 + D[i1 + 1] * w3;
       const ux = G.x[m + 1] - G.x[m - 1], uy = G.y[m + 1] - G.y[m - 1], uz = G.z[m + 1] - G.z[m - 1], vx = G.x[m + nk] - G.x[m - nk], vy = G.y[m + nk] - G.y[m - nk], vz = G.z[m + nk] - G.z[m - nk]; let nx = vy * uz - vz * uy, ny = vz * ux - vx * uz, nz = vx * uy - vy * ux; const l = (ny < 0 ? -1 : 1) / (Math.hypot(nx, ny, nz) || 1);
       let px = G.x[m], pz = G.z[m]; const lip = (i) => { const ex = G.x[m] - G.x[i], ez = G.z[m] - G.z[i], e = 0.008 / (Math.hypot(ex, ez) + 1e-4); px += ex * e; pz += ez * e; }; if (q === 1) lip(m + nk); else if (q === nj - 2) lip(m - nk); if (p === 1) lip(m + 1); else if (p === rk) lip(m - 1); // край заходить на сусідню сітку на 8 мм: без цього на стику проблискують поодинокі пікселі
       A[v] = px - ox; A[v + 1] = y; A[v + 2] = pz - oz; A[v + 3] = clamp(G.y[m] - y - d, -0.7, 0.7); A[v + 4] = nx * l; A[v + 5] = nz * l;
       const c0 = a - nu, c1 = i1 - nu; for (let i = 0; i < 3; i++) A[v + 7 + i] = N[c0 * 3 + i] * wa + N[c1 * 3 + i] * w1 + N[c0 * 3 + 3 + i] * w2 + N[c1 * 3 + 3 + i] * w3; for (let i = 0; i < 4; i++) A[v + 10 + i] = S[c0 * 4 + i] * wa + S[c1 * 4 + i] * w1 + S[c0 * 4 + 4 + i] * w2 + S[c1 * 4 + 4 + i] * w3;
     }
-    this.touch(this.D, s0 * FD, b.nv * FD);
+    this.touch(this.D, (s0 + (r0 - 1) * rk) * FD, (r1 - r0 + 1) * rk * FD);
   }
   // Сніг щойно прим'яли навколо точки
   imprint(x, z, reach) {
     for (const b of this.on.values()) { if (Math.hypot(b.x - x, b.z - z) - b.r > reach) continue; const { G } = b, { nj, nk } = G, r2 = reach * reach; let q0 = 1e9, q1 = -1, p0 = 1e9, p1 = -1;
-      for (let q = 0, m = 0; q < nj; q++) for (let p = 0; p < nk; p++, m++) { const dx = G.x[m] - x, dz = G.z[m] - z; if (dx * dx + dz * dz > r2) continue; if (q < q0) q0 = q; if (q > q1) q1 = q; if (p < p0) p0 = p; if (p > p1) p1 = p; }
+      for (let q = 0, m = 0; q < nj; q++) for (let p = 0; p < nk; p++, m++) { const dx = G.x[m] - x, dz = G.z[m] - z; if (dx * dx + dz * dz > r2 || !isFresh(G.x[m], G.z[m])) continue; if (q < q0) q0 = q; if (q > q1) q1 = q; if (p < p0) p0 = p; if (p > p1) p1 = p; }
       if (q1 >= 0) this.pour(b, q0, q1, p0, p1); }
   }
 }

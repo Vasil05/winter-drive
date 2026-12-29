@@ -265,8 +265,8 @@ export class World {
     if (v < 0.5) for (const pz2 of [z0 + 6, z0 + 26]) for (const s of [-1, 1]) { if (trailDist(s * 4.55, pz2) < 4.6 || taken(sideX(s * 4.55, pz2), pz2, null, pz2, 1.5)) continue; const x = sideX(s * 4.55, pz2), y = height(x, pz2) - 0.1, ry = yaw(pz2); const t = (hash2(i, s + pz2) - 0.5) * 0.16; for (const [q, m] of [[this.post, this.mPlain], [this.reflector, s > 0 ? this.mReflW : this.mRefl]]) mesh(q, m, x, y, pz2, ry).rotation.z = t; }
     const sign = (geo, mat, u, z, h, back) => { const x = sideX(u, z), y = height(x, z), ry = yaw(z) + (back ? 0 : Math.PI); mesh(this.signPole, this.mPlain, x, y, z); const m = mesh(geo, mat, x, y + h, z, ry); m.position.add(new THREE.Vector3(Math.sin(ry) * 0.05, 0, Math.cos(ry) * 0.05)); c.obs.push([x, z, 0.06]); };
     this.gTri ??= new THREE.PlaneGeometry(0.95, 0.95); this.gName ??= new THREE.PlaneGeometry(1.7, 0.58);
-    // Попередження перед крутим поворотом
-    for (let z = z0 + 5; z < z0 + LEN; z += 5) { const k = curvature(z + 45), k0 = curvature(z + 40); if (Math.abs(k) > 0.0088 && Math.abs(k0) <= 0.0088 && village(z) < 0.2) sign(this.gTri, this.mSign[k > 0 ? 'left' : 'right'], -5.0, z, 2.35); }
+    // Попередження перед крутим поворотом. Біля кільця дорога ширша, і знак опинився б на асфальті
+    for (let z = z0 + 5; z < z0 + LEN; z += 5) { const k = curvature(z + 45), k0 = curvature(z + 40); if (Math.abs(k) > 0.0088 && Math.abs(k0) <= 0.0088 && village(z) < 0.2 && !ringNear(z, 100)) sign(this.gTri, this.mSign[k > 0 ? 'left' : 'right'], -5.0, z, 2.35); }
     if (i % 17 === 9 && v < 0.2) sign(this.gTri, this.mSign.slip, -5.0, z0 + 31, 2.35);
     for (let z = z0; z < z0 + LEN; z += 1) if (village(z) > 0.15 && village(z - 1) <= 0.15) sign(this.gName, this.nameMat[NAMES.indexOf(villageAt(z)[1])], -5.3, z, 2.2);
     if (i === 22) this.ring.build(this, c);

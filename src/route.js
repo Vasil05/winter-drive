@@ -26,7 +26,7 @@ export class Route {
     const P = this.P, last = P.at(-1); let { road, dir } = this, s = this.s + dir * ST;
     if (road?.closed && road !== RING) { this.s = mod(s, road.len); P.push(axis(road, this.s, dir)); return; }
     if (!road) { // головна: кільце, кінці, з'їзд на об'їзну
-      const a = dir > 0 ? RING_Z - CUT : RING_Z + CUT; if ((s - a) * dir >= 0 && (this.s - a) * dir < 0) return this.ring(dir > 0 ? 0 : 2);
+      if (Math.abs(s - RING_Z) < CUT) return this.ring(dir > 0 ? 0 : 2); // на місці кільця головної немає: сюди лише по колу, навіть якщо шлях починається рівно на його межі
       if (dir > 0 && s > Z1) return this.hop(byName['Північна'], 0, 1); if (dir < 0 && s < Z0) return this.hop(HW, HW.len, -1);
       const t = TJ[1]; if (this.turn(t, s)) return; this.s = s; const p = axis(null, s, dir); for (const l of stopLines()) { const q = l - 4 * dir; if ((s - q) * dir >= 0 && (s - ST * dir - q) * dir < 0) p.light = true; } P.push(p); return;
     }
@@ -42,14 +42,14 @@ export class Route {
     const last = this.P.at(-1), to = axis(t.road, t.road.len - 13, -1); last.give = true; bend(this.P, last, to, 4.4); this.road = t.road; this.s = t.road.len - 13; this.dir = -1; this.P.push(to); return true;
   }
   hop(road, s, dir) { this.road = road; this.s = s; this.dir = dir; this.P.push(axis(road, s, dir)); }
-  ring(q) { // в'їзд q: з'їзд, дуга кільцем, виїзд. Туди, звідки приїхав, майже ніхто не вертає
+  ring(q) { // в'їзд q: з'їзд, дуга кільцем, виїзд. Туди, звідки приїхав, майже ніхто не вертає. На стиках точки не ближче за метр: крок назад збивав би водія з кола
     const A = ARMS[q], W = [[0, 0.25, 0.5, 0.25], [0.35, 0, 0.35, 0.3], [0.5, 0.2, 0, 0.3], [0.25, 0.2, 0.55, 0]][q]; let e = 0, r = Math.random(); for (; e < 3; e++) if ((r -= W[e]) <= 0 && e !== q) break; if (e === q) e = (q + 2) % 4; if (this.exit) { e = this.exit(q) ?? e; }
-    const B = ARMS[e], P = this.P; for (let s = ST; s < A.in.len; s += ST) { const p = axis(A.in, s, 1); if (s > A.in.len - 12 && s <= A.in.len - 12 + ST) p.yield = q; P.push(p); }
-    const n = mod(B.so - A.si, RING.len); for (let s = 0; s < n; s += ST) { const p = axis(RING, mod(A.si + s, RING.len), 1); p.out = B.so; P.push(p); }
-    for (let s = 0; s < B.out.len; s += ST) P.push(axis(B.out, s, 1)); this.road = B.road; this.s = B.s; this.dir = B.dir; P.push(axis(B.road, B.s, B.dir));
+    const B = ARMS[e], P = this.P; for (let s = ST; s < A.in.len - 1; s += ST) { const p = axis(A.in, s, 1); if (s > A.in.len - 12 && s <= A.in.len - 12 + ST) p.yield = q; P.push(p); }
+    const n = mod(B.so - A.si, RING.len); for (let s = 0; s < n - 1; s += ST) { const p = axis(RING, mod(A.si + s, RING.len), 1); p.out = B.so; P.push(p); }
+    for (let s = 0; s < B.out.len - 1; s += ST) P.push(axis(B.out, s, 1)); this.road = B.road; this.s = B.s; this.dir = B.dir; P.push(axis(B.road, B.s, B.dir));
   }
   // Просунутися: лишити позаду точки, які вже проїхали. Повертає частку між P[0] і P[1]
-  advance(x, z) { const P = this.P; let n = 0; for (;;) { const a = P[0], b = P[1], ex = b.x - a.x, ez = b.z - a.z, t = ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez + 1e-6); if (t < 1 || n++ > 8) { this.f = clamp(t, 0, 1); break; } P.shift(); if (P.length < 34) this.grow(); } if (P.length < 40) this.grow(); return this.f; }
+  advance(x, z) { const P = this.P; let n = 0; for (;;) { const a = P[0], b = P[1], ex = b.x - a.x, ez = b.z - a.z, t = ex * a.lz - ez * a.lx > -1e-3 ? 1 : ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez + 1e-6); if (t < 1 || n++ > 8) { this.f = clamp(t, 0, 1); break; } P.shift(); if (P.length < 34) this.grow(); } if (P.length < 40) this.grow(); return this.f; }
   // Точка за d метрів попереду в смузі
   ahead(d, lane, off = 0) { const P = this.P; let l = -this.f * Math.hypot(P[1].x - P[0].x, P[1].z - P[0].z), a = lanePt(P[0], lane, off); for (let i = 1; i < P.length; i++) { const b = lanePt(P[i], lane, off), q = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l + q >= d) { const t = (d - l) / q; return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; } l += q; a = b; } return a; }
   // Найбільша швидкість зараз, щоб устигнути пригальмувати перед усім, що попереду

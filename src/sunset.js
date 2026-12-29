@@ -127,10 +127,10 @@ export class Sunset {
   step(dt) { if (PHONE) return; const to = this.on ? 1 : 0; this.t += clamp(to - this.t, -dt / 3, dt / 3); this.k = smooth(0, 1, this.t); this.lit = smooth(0.5, 1, this.k); fill(TOD, this.k, this.lit); this.env.set(this.k); }
   // На заході сама собою хуртовина не здіймається, інакше сонця не видно. Хто вибрав її сам, той її й має
   weather(a, own) { const cap = (v, m) => lerp(v, Math.min(v, m), own ? 0 : this.k); return { snow: cap(a.snow, 0.3), wind: cap(a.wind, 0.6), fog: cap(a.fog, 0.7) }; }
-  apply({ veh, air, hwy, tun, town, bright, t }) {
+  apply({ veh, air, hwy, tun, town, bright, t, cave = 0 }) {
     const { hemi, sun, sky, fog, k, lit } = this, U = sky.uniforms, S = this.spray.m.uniforms, F = this.fall.m.uniforms, h = sun.shadow, day = lit > 0; this.b = lerp(this.b, bright ? 1 : 0, 0.08); const b = this.b, uL = lerp(1, 3.4, b), e = lerp(0.11, 0.6, b) + 0.1 * hwy + 0.12 * tun, far = lerp(air.fog, Math.min(air.fog, 1) * 0.62, Math.max(hwy, tun));
     hemi.intensity = 1; hemi.color.setRGB(...mix(mul(N.hs, e), DUSK.hs, k)); hemi.groundColor.setRGB(...mix(mul(N.hg, e), DUSK.hg, k)); sun.intensity = 1; if (day) sun.color.setRGB(...mul(DUSK.sun, lit)); else sun.color.setRGB(...mul(N.sun, lerp(0.13, 0.95, b) * (1 - smooth(0, 0.5, k))));
-    U.uL.value = uL; U.uTown.value = town; U.uT.value = t; fog.density = lerp(fog.density, lerp(lerp(0.0075, 0.0045, b), DUSK.D, k) * far, 0.08); fog.color.setRGB(...mix(mul(mix(N.fog, N.town, town), uL), DUSK.fog, k));
+    U.uL.value = uL; U.uTown.value = town; U.uT.value = t; fog.density = lerp(fog.density, lerp(lerp(0.0075, 0.0045, b), DUSK.D, k) * far, 0.08); fog.color.setRGB(...mix(mix(mul(mix(N.fog, N.town, town), uL), DUSK.fog, k), [0.03, 0.022, 0.013], cave)); // у глибині тунелю неба немає, тож і імла тепла й темна
     F.uAmb.value.setRGB(...mix(mix(N.amb, [0.36, 0.3, 0.27], town), DUSK.amb, k)); F.uOp.value = 0.35 * k; const s = uL ** 1.2 * (1 + 1.8 * hwy + tun); S.uL.value.set(...mix([s, s, s], DUSK.spray, k));
     this.y0 = this.y0 === undefined || Math.abs(this.y0 - veh.p[1]) > 25 ? veh.p[1] : lerp(this.y0, veh.p[1], 0.02); TOD[12] = DUSK.low * k * (1 - tun); TOD[13] = this.y0; TOD[15] = tun; TOD[22] = lerp(1, 0.1 / DUSK.hs[1], k);
     const own = this.shadows ? 1 - smooth(0, 0.5, k) : 0; this.head.power = TOD[11]; for (const l of this.head.lamps) { l.shadow.intensity = own; l.shadow.autoUpdate = own > 0; } h.intensity = this.shadows ? Math.min(1, lit * 4) : 0; this.car.cast(h.intensity > 0);

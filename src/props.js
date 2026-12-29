@@ -46,8 +46,9 @@ export const stripAs = (color, k) => { const c = new THREE.Color(color), m = MEA
 
 const cache = {};
 // glow — як у тунелі: світло всюди однакове
-export function propMaterial({ side = THREE.FrontSide, glow = false } = {}) {
-  const key = 'prop' + side + glow; if (cache[key]) return cache[key];
+// extra — [назва, доробка шейдера]: так свої деталі додає tunnel.js
+export function propMaterial({ side = THREE.FrontSide, glow = false, extra = null } = {}) {
+  const key = 'prop' + side + glow + (extra?.[0] ?? ''); if (cache[key]) return cache[key];
   U.tNz.value ??= noise(); U.tP.value ??= flat(() => [160, 154, 144, 255], SIZE.length); U.tPn.value ??= flat(() => [128, 128, 128, 255], SIZE.length);
   const m = cache[key] = new THREE.MeshLambertMaterial({ vertexColors: true, side }); m.customProgramCacheKey = () => key;
   m.onBeforeCompile = (s) => {
@@ -71,6 +72,7 @@ void main() {`)
       .replace('#include <normal_fragment_maps>', 'vec3 flatN = normal; if (vKd > -0.5) normal = bumped(normal, gT, vMe);');
     if (glow) s.fragmentShader = INDOOR + s.fragmentShader.replace('gS = smoothstep(0.52, 0.78, up + (nf.a - 0.5) * 0.5); gS = max(gS, smoothstep(0.66, 0.92, nz.a * 0.45 + nf.r * 0.55) * 0.24 * step(-0.3, up));', '')
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * vec3(0.62, 0.5, 0.33) * clamp(1.0 + 1.5 * (inverseTransformDirection(normal, viewMatrix).y - inverseTransformDirection(flatN, viewMatrix).y), 0.4, 1.7);');
+    extra?.[1](s);
   };
   return m;
 }

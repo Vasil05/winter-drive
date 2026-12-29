@@ -13,6 +13,7 @@ export const tuck = (veh, held) => (veh.assist.esp && !veh.rally.side ? smooth(0
 
 // Нога водія на педалі: рушає обережно, щоб колеса не буксували, а на ходу тисне до кінця
 export function foot(v) {
+  if (v.whirl > 0.02 || v.free) return 1; // бернаут, старт із відсічки, газ на місці: педаль у підлогу
   const sp = Math.abs(v.speed); let spin = 0; for (const w of v.wheels) if (w.driven) spin = Math.max(spin, Math.abs(w.w) * v.spec.r - sp);
-  return lerp(0.9 * clamp(1.12 - Math.max(0, spin - 0.5 - sp * 0.02) * 0.6 * (v.spec.rally || v.spec.quick ? 0.55 : 1), 0.02, 1), 1, v.rally.on); // ралійній і машині з launch control можна більше
+  return lerp(0.9 * clamp(1.12 - Math.max(0, spin - 0.5 - sp * 0.02 - 9 * (v.grind ?? 0)) * 0.6 * (v.spec.rally || v.spec.quick ? 0.55 : 1), 0.02, 1), 1, v.rally.on); // ралійній і машині з launch control можна більше
 }

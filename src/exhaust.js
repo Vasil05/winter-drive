@@ -30,7 +30,7 @@ const line = (fs, m, c) => ({ b: new Float32Array(Math.max(2, Math.round(m / c *
 const lp = (fs, f) => 1 - Math.exp(-TAU * f / fs);
 
 export class Exhaust {
-  constructor(fs, name) { this.fs = fs; this.rpm = 850; this.load = 0; this.t = 0; this.rnd = 1; this.pops = 0; this.set(name); }
+  constructor(fs, name) { this.fs = fs; this.rpm = 850; this.load = 0; this.t = 0; this.rnd = 1; this.pops = this.ticks = 0; this.set(name); }
   set(name) {
     const P = this.P = PIPES[name] ?? PIPES.bmw, fs = this.fs, n = P.fire.length;
     this.n = n; this.ph = P.fire.map((a) => (720 - a) % 720 / 720); this.amp = new Float32Array(n); this.last = new Float32Array(n);
@@ -44,31 +44,31 @@ export class Exhaust {
   rand() { this.rnd = (Math.imul(this.rnd, 1664525) + 1013904223) | 0; return this.rnd / 2147483648; } // −1…1
   // Незгорілий бензин спалахує вже в трубі: різкий тріск і за ним низький удар
   bang(a, bank = 0) {
-    const B = this.burst[this.bi = (this.bi + 1) % this.burst.length], fs = this.fs; this.pops++;
+    const B = this.burst[this.bi = (this.bi + 1) % this.burst.length], fs = this.fs; if (a > 0.24) this.pops++; else this.ticks++; // тихе торохтіння відсічки й гучні постріли рахуємо окремо
     B.a = a * this.P.bang; B.e = 1; B.r = 1; B.n = 1; B.d = Math.exp(-1 / fs / (0.0022 + 0.0035 * a)); B.dn = Math.exp(-1 / fs / (0.0025 + 0.006 * a)); B.b = bank % this.tail.length;
   }
-  // rpm, load 0…1 (газ), cut: мотор уперся у відсічку
+  // rpm, load 0…1 (газ), cut: мотор уперся у відсічку (1 — торохтить, гучні постріли додає pops.js; 2 — найвища передача, лише рветься тяга)
   render(out, rpm, load, cut) {
     const { P, fs, n } = this, dt = 1 / fs, two = this.tail.length > 1, kr = lp(fs, 14), kl = lp(fs, 11);
     for (let s = 0; s < out.length; s++) {
-      this.rpm += (rpm - this.rpm) * kr; this.load += (load - this.load) * kl; const r = this.rpm, L = this.load, step = r / 120 * dt, hi = Math.min(1, r / P.red);
+      this.rpm += (rpm - this.rpm) * kr; this.load += (load - this.load) * kl; const r = this.rpm, L = this.load, step = r / 120 * dt, hi = Math.min(1, r / P.red), live = r > 650 ? 1 : r < 330 ? 0.12 : 0.12 + 0.88 * (r - 330) / 320; // live: стартер лише перепомповує повітря, без спалахів
       // Відсічка: запалювання вмикається й вимикається кілька разів на секунду
       let dead = false; if (cut) { this.clock += dt; const c = P.cut[0] + P.cut[1]; if (this.clock > c) this.clock -= c * (1 + 0.12 * this.rand()); dead = this.clock < P.cut[0]; } else this.clock = 0;
-      if (cut && !dead && this.was) { this.bang(0.75 + 0.25 * this.rand(), this.bi); } this.was = cut && dead; // газ повернувся: накопичене вибухає
+      if (cut && !dead && this.was && cut < 2) this.bang(0.17 + 0.06 * this.rand(), this.bi); this.was = cut && dead; // газ повернувся
       // Попкорн: труба розжарюється під газом і тріщить, коли його кинули
       if (load > 0.35) this.heat = Math.min(1, this.heat + dt * (0.35 + 1.3 * load) * hi * hi * 1.6); else this.heat = Math.max(0, this.heat - dt * (r > 1800 ? 0.6 : 2.5));
       this.wait -= dt; const over = load < 0.1 && this.heat > 0.12 && r > 1900;
       const air = this.rand(); this.ns += (air - this.ns) * this.kN;
-      const wide = 13 + r * 0.0026, charge = dead ? 0.05 : 0.2 + 0.8 * L * (0.55 + 0.45 * hi);
+      const wide = 13 + r * 0.0026, charge = live * (dead ? 0.05 : 0.2 + 0.8 * L * (0.55 + 0.45 * hi));
       for (const T of this.tail) { const R = T.ret; T.back = R.b[R.i]; T.in = T.back * 1.6; }
       // Циліндри
       for (let i = 0; i < n; i++) {
         let p = this.ph[i] + step; if (p >= 1) { p -= 1;
           this.amp[i] = charge * (1 + this.rand() * (0.05 + 0.16 * (1 - L)));
-          if (dead && this.wait < 0) { this.bang(0.2 + 0.25 * Math.abs(this.rand()), P.bank[i]); this.wait = 0.014 + 0.03 * Math.abs(this.rand()); }
+          if (dead && cut < 2 && this.wait < 0) { this.bang(0.06 + 0.09 * Math.abs(this.rand()), P.bank[i]); this.wait = 0.02 + 0.04 * Math.abs(this.rand()); }
           else if (over && this.wait < 0) { const q = this.heat * P.pops; if (Math.abs(this.rand()) < 0.2 + 0.6 * q) { const x = Math.abs(this.rand()); this.bang((0.26 + 0.7 * x * x * x) * (0.5 + 0.5 * this.heat), P.bank[i]); this.wait = 0.018 + 0.15 * Math.abs(this.rand()) ** 2 / (0.4 + q); } else this.wait = 0.03; } }
         this.ph[i] = p; const d = p * 720, open = d < 235; let src = 0;
-        if (open) { const x = d / wide; src = this.amp[i] * (x * Math.exp(1 - x) * (1 + this.ns * P.hiss * 4) + 0.22 * Math.sin(d * 0.013369)); }
+        if (open) { const x = d / wide; src = this.amp[i] * Math.min(1, r / 300) * (x * Math.exp(1 - x) * (1 + this.ns * P.hiss * 4) + 0.22 * Math.sin(d * 0.013369)); }
         const G = this.go[i], R = this.ret[i], b = R.b[R.i]; G.b[G.i] = src + b * (open ? 0.42 : 0.9);
         const j = G.i + 1 < G.b.length ? G.i + 1 : 0; this.last[i] = G.b[j]; G.i = j; this.tail[P.bank[i]].in += this.last[i];
       }
@@ -84,7 +84,7 @@ export class Exhaust {
       }
       for (let i = 0; i < n; i++) { const R = this.ret[i], T = this.tail[P.bank[i]]; this.loss[i] += (T.p - this.last[i] - this.loss[i]) * this.kL; R.b[R.i] = this.loss[i] * 0.93; R.i = R.i + 1 < R.b.length ? R.i + 1 : 0; }
       // Зріз труби: тиск назовні — це зміна потоку, плюс шипіння самого потоку
-      y /= this.tail.length; this.dc += (y - this.dc) * this.kD; const flow = y - this.dc; let o = flow * 0.55 + (y - this.y0) * (fs / 48000) * 2.2 + this.ns * P.hiss * (0.05 + Math.abs(flow)) * (0.3 + L) ; this.y0 = y;
+      y /= this.tail.length; this.dc += (y - this.dc) * this.kD; const flow = y - this.dc; let o = flow * 0.55 + (y - this.y0) * (fs / 48000) * 2.2 + this.ns * P.hiss * (0.05 * live + Math.abs(flow)) * (0.3 + L); this.y0 = y;
       o = this.body(this.boom(o)); const g = P.rasp * (2.6 + 1.4 * L); o = Math.tanh(o * g + 0.25) - 0.245; // перевантажена хвиля обрізається нерівно, звідси хрипи й гармоніки
       this.th1 += (crack - this.th1) * this.kT; o += crack * 2.1 + this.thump(this.th1) * 0.42; // тріск пострілу й важкий поштовх під ним
       this.h1 += (o - this.h1) * this.kH; o -= this.h1; this.h2 += (o - this.h2) * this.kH; o -= this.h2; // нижче 40 Гц колонки лише хриплять
@@ -99,5 +99,5 @@ export class Exhaust {
 if (typeof registerProcessor === 'function') registerProcessor('exhaust', class extends AudioWorkletProcessor {
   static get parameterDescriptors() { return [['rpm', 850], ['load', 0], ['cut', 0]].map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })); }
   constructor(o) { super(); this.x = new Exhaust(sampleRate, o.processorOptions?.car); this.port.onmessage = ({ data: d }) => { if (d.car) this.x.set(d.car); else if (d.bang) this.x.bang(d.bang, this.x.bi); }; }
-  process(_, [[out]], p) { if (out) this.x.render(out, p.rpm[0], p.load[0], p.cut[0] > 0.5); return true; }
+  process(_, [[out]], p) { if (out) this.x.render(out, p.rpm[0], p.load[0], Math.round(p.cut[0])); return true; }
 });

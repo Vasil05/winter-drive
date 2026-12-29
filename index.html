@@ -25,7 +25,7 @@
 // GitHub Pages ставить усім файлам однаковий час викладення. Питаємо його повз кеш і дописуємо до кожної адреси.
 // Новий модуль треба дописати сюди, це перевіряє tools/test-files.mjs.
 (async () => {
-  const SRC = 'along ao assets audio autopilot base cabin car city crash deck exhaust fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint patch phone physics post props radio rally ring road route shapes skid textures traffic trees tune walls wild world'.split(' ');
+  const SRC = 'along ao assets audio autopilot base cabin car city crash deck exhaust fleet fx glass grime ground hands houses intro landmarks layers light main minimap net noise paint patch phone physics pops post props radio rally ring road route shapes skid starter textures traffic trees tune walls wild world'.split(' ');
   const LIB = 'loaders/GLTFLoader libs/meshopt_decoder.module utils/BufferGeometryUtils utils/SkeletonUtils'.split(' ');
   const d = document, u = new URL(location.href);
   const at = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout?.(4000) }).then((r) => Date.parse(r.headers.get('last-modified')) / 1000 || 0).catch(() => 0), q = at ? '?v=' + at : '';
@@ -95,13 +95,14 @@
  </section>
  <section id="pKeys" class="panel" aria-label="Клавіші" hidden><h2>Клавіші</h2><dl>
     <div><dt>W A S D</dt><dd>газ, гальмо, кермо (або стрілки)</dd></div><div><dt>Shift</dt><dd>газ у підлогу</dd></div><div><dt>Пробіл</dt><dd>ручник</dd></div>
-    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>3</dt><dd>мапа: поруч, здалеку, сховати</dd></div><div><dt>4</dt><dd>стабілізація; без неї машина йде боком</dd></div><div><dt>5</dt><dd>очистити машину від снігу й бруду</dd></div><div><dt>6</dt><dd>аварійка</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
+    <div><dt>1</dt><dd>меню</dd></div><div><dt>2</dt><dd>на весь екран</dd></div><div><dt>3</dt><dd>мапа: поруч, здалеку, сховати</dd></div><div><dt>4</dt><dd>стабілізація; без неї машина йде боком</dd></div><div><dt>5</dt><dd>очистити машину від снігу й бруду</dd></div><div><dt>6</dt><dd>аварійка</dd></div><div><dt>7</dt><dd>завести або заглушити двигун</dd></div><div><dt>C</dt><dd>камера</dd></div><div><dt>Миша</dt><dd>тягни, щоб озирнутися; коліщатко наближає</dd></div>
     <div><dt>F</dt><dd>ближнє / дальнє</dd></div><div><dt>Z X</dt><dd>фари нижче / вище</dd></div><div><dt>J</dt><dd>протитуманки</dd></div><div><dt>H</dt><dd>вимкнути фари</dd></div><div><dt>V</dt><dd>двірники</dd></div><div><dt>I</dt><dd>світло в салоні</dd></div>
     <div><dt>B</dt><dd>музика</dd></div><div><dt>, .</dt><dd>попередня / наступна пісня</dd></div><div><dt>N</dt><dd>звук</dd></div><div><dt>− =</dt><dd>музика тихіше / гучніше</dd></div><div><dt>Y</dt><dd>сигнал</dd></div>
     <div><dt>K</dt><dd>погода</dd></div><div><dt>L</dt><dd>світліша ніч</dd></div><div><dt>G</dt><dd>машина їде сама</dd></div><div><dt>P</dt><dd>протибуксувальна</dd></div><div><dt>M</dt><dd>ручна коробка (E, Q)</dd></div><div><dt>R</dt><dd>назад на дорогу</dd></div>
    </dl>
    <p><b>Застряг у заметі?</b> Розгойдуй: S, потім W, і так кілька разів. З кожним ходом сніг утрамбовується, і машина виїжджає.</p>
-   <p><b>Дрифт:</b> перед поворотом поверни кермо, коротко смикни ручник і відпусти. Газ тримай. Тримаєш клавішу в поворот, і машина йде боком; короткий дотик у бік заносу ловить її, а щоб вийти, натисни туди довше. Без стабілізації (4) машину зриває й сам газ, ловити її треба самому.</p>
+   <p><b>Дрифт:</b> перед поворотом поверни кермо, коротко смикни ручник і відпусти. Газ тримай. Тримаєш клавішу в поворот, і машина йде боком; короткий дотик у бік заносу ловить її, а щоб вийти, натисни туди довше. Без стабілізації (4) машину зриває й сам газ, ловити її треба самому. На ручній коробці для заносу потрібна передача за швидкістю: на 30 км/год це перша або друга, а на третій чи четвертій мотору бракує обертів.</p>
+   <p><b>Старт із відсічки:</b> на місці тримай пробіл і газ, оберти дійдуть до відсічки. Відпусти пробіл, і колеса забуксують. <b>Бернаут:</b> тримай газ і за секунду додай гальмо. Виходить лише в машин із заднім приводом.</p>
    <p><b>Бездоріжжя:</b> обери маршрут «Горами». З широкої траси ліворуч з'їзд на Лису гору, праворуч до озера. На підйомі розганяйся заздалегідь, інакше сядеш.</p>
    <p><b>Дороги</b> замкнені в коло: з кільця перед Рівним можна поїхати на трасу з тунелем, об'їзну з ралійним колом або в місто, а з траси через перевал і серпантин знову до Мостів.</p>
    <p><b>Вільна камера:</b> W A S D летіти, E вгору, Q вниз, Shift швидше, миша дивитися. Машиною тоді кермують стрілки.</p>
@@ -110,7 +111,7 @@
 <div id="hud">
  <div class="dash"><div class="tach"><svg viewBox="-24 -24 48 48" aria-hidden="true"><circle r="22" pathLength="100"/><circle id="rpm" r="22" pathLength="100"/></svg><span id="gear">1</span></div><div class="sp"><span id="speed">0</span><small>км/год</small></div></div>
  <span id="now"></span>
- <div class="hints"><button data-act="Digit1"><b>1</b>Меню</button><button data-act="Digit2" class="fs"><b>2</b>Екран</button><button data-act="Digit4" id="bEsp" aria-pressed="true"><b>4</b>Стаб.</button><button data-act="Digit5"><b>5</b>Чисто</button><button data-act="Digit6" id="bHaz" aria-pressed="false"><b>6</b>Аварійка</button></div>
+ <div class="hints"><button data-act="Digit1"><b>1</b>Меню</button><button data-act="Digit2" class="fs"><b>2</b>Екран</button><button data-act="Digit4" id="bEsp" aria-pressed="true"><b>4</b>Стаб.</button><button data-act="Digit5"><b>5</b>Чисто</button><button data-act="Digit6" id="bHaz" aria-pressed="false"><b>6</b>Аварійка</button><button data-act="Digit7" id="bEng" aria-pressed="false"><b>7</b>Двигун</button></div>
 </div>
 <button id="mapBox" data-act="Digit3" aria-label="Мапа: поруч, здалеку, сховати" title="Мапа, клавіша 3" hidden><canvas id="map"></canvas></button>
 <div id="dropHint">Кидай сюди, і заграє</div>
@@ -120,6 +121,7 @@
  <button id="tDrift" data-act="Digit4" aria-label="Режим дрифту" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l1 4v4H8v-4zM9 11.5v1M15 11.5v1M8 15c0 2-3 2-3 5.5M16 15c0 2-3 2-3 5.5"/></svg></button>
  <button id="tCam" data-act="KeyC" aria-label="Змінити камеру"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3.2L9 6h6l1.8 2.5H20v10H4z"/><circle cx="12" cy="13.2" r="3.2"/></svg></button>
  <button id="tRoad" data-act="KeyR" aria-label="Повернутися на дорогу"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 11a7 7 0 1 1 1.2 5.5M5 5.5V11h5.5"/></svg></button>
+ <button id="tEng" data-act="Digit7" aria-label="Завести або заглушити двигун" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v7M7.8 6.6a7 7 0 1 0 8.4 0"/></svg></button>
  <div class="pad" id="pSteer"><button id="tLeft" aria-label="Вліво"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tRight" aria-label="Вправо"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
  <div class="pad" id="pHand"><button id="tHand" aria-label="Ручник"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 9v3.4M12 15v.01M5 5.5a9.2 9.2 0 0 0 0 13M19 5.5a9.2 9.2 0 0 1 0 13"/></svg></button></div>
  <div class="pad" id="pPed"><button id="tBrk" aria-label="Гальмо"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9l7 7 7-7"/></svg></button><button id="tGas" aria-label="Газ"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg></button></div>

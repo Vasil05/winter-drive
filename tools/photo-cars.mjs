@@ -3,7 +3,7 @@
 // Запуск: python3 -m http.server 8000, потім node tools/photo-cars.mjs [машина …]
 import { createRequire } from 'node:module'; import { mkdirSync, writeFileSync } from 'node:fs';
 const { chromium } = createRequire(import.meta.url)('playwright'), root = new URL('../menu/', import.meta.url); mkdirSync(root, { recursive: true });
-const CARS = ['bmw', 'e34', 'audi', 'rs2', 's1', 'a8'], COLORS = 16, pick = process.argv.slice(2), only = process.env.TINTS?.split(',').map(Number) ?? [...Array(COLORS).keys()];
+const CARS = ['bmw', 'e34', 'audi', 'rs2', 's1', 'a8', 'e39', 'r34', 's22b', 'mark2', 'e36'], COLORS = 16, pick = process.argv.slice(2), only = process.env.TINTS?.split(',').map(Number) ?? [...Array(COLORS).keys()];
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }), p = await (await b.newContext({ viewport: { width: 1600, height: 900 } })).newPage(); p.setDefaultTimeout(0);
 await p.addInitScript(() => { localStorage.setItem('peremety.q', 'high'); window.__still = 1; }); await p.goto(process.env.URL_ ?? 'http://localhost:8000/'); await p.waitForFunction(() => window.__game?.S.late, null, { timeout: 300000 });
 for (const k of pick.length ? pick : CARS) {

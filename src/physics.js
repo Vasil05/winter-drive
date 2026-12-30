@@ -97,7 +97,7 @@ export class Vehicle {
     this.p[0] = x; this.p[2] = z;
     this.p[1] = surface(x, z, S1).h - S1.depth * 0.6 + this.spec.cg + 0.03;
     this.q = [0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)];
-    this.rpmW = this.run ? 80 : 0; this.gear = 2; this.clutch = 0; this.shiftT = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null; this.drift = 0; this.wish = 0; this.held = 0; this.push = 0; this.zone = 1; this.crank = this.cough = this.flare = this.cold = this.free = this.launch = this.whirl = this.burn = this.grind = this.dug = this.coast = this.gasT = 0; this.rally.reset();
+    this.rpmW = this.run ? 80 : 0; this.gear = 2; this.clutch = 0; this.shiftT = this.snap = 0; this.steer = 0; this.stuck = 0; this.hit = 0; this.acc = [0, 0, 0]; this.belly = 0; this.load = 0; this.reverseWish = 0; this.limiter = false; this.boost = 0; this.plow = 0; this.trod = 1; this.rock = 0; this.swings = 0; this.rockDir = 0; this.rockT = 9; this.air = 0; this.jump = null; this.drift = 0; this.wish = 0; this.held = 0; this.push = 0; this.zone = 1; this.crank = this.cough = this.flare = this.cold = this.free = this.launch = this.whirl = this.burn = this.grind = this.dug = this.coast = this.gasT = 0; this.rally.reset();
     for (const w of this.wheels) { w.w = 0; w.comp = w.load0 / w.k; w.dig = 0; }
     this.basis();
   }
@@ -131,7 +131,7 @@ export class Vehicle {
   get speed() { return this.v[0] * this.F[0] + this.v[1] * this.F[1] + this.v[2] * this.F[2]; }
   get rpm() { return this.rpmW * 9.5493; }
 
-  shift(d) { const g = clamp(this.gear + d, 0, this.spec.gears.length - 1); if (g !== this.gear) { this.gear = g; this.shiftT = this.spec.quick ?? this.spec.swap ?? 0.32; this.cool = this.spec.quick ? 0.6 : 1.1; } }
+  shift(d) { const g = clamp(this.gear + d, 0, this.spec.gears.length - 1); if (g !== this.gear) { this.gear = g; this.shiftT = this.spec.quick ?? this.spec.swap ?? 0.32; if (!this.auto) { this.shiftT = Math.min(0.17, this.shiftT * 0.5); this.snap = 0.4; } this.cool = this.spec.quick ? 0.6 : 1.1; } }
 
   // Двигун: ключ крутить стартер, часом довго. crank — скільки ще крутити, late — чи цього разу заводиться важко, dabs — скільки разів підгазували, sec — скільки триває звичайний запуск
   start(late = false, r = Math.random(), sec = 0.75 + r * 0.35) { if (this.run || this.crank > 0) return false; this.late = late; this.dabs = this.sinceDab = 0; this.dabOn = true; this.crankAll = this.crank = late ? 3.9 + r * 0.9 : sec; return true; }
@@ -238,7 +238,7 @@ export class Vehicle {
     this.throttle = lerp(th, R.gas, on); this.brake = lerp(br, R.brake, on); this.hand = inp.handbrake;
     this.boost += (th * clamp((this.rpm - 1500) / 1300, 0, 1) - this.boost) * (1 - Math.exp(-dt * (th > this.boost ? s0.spool ?? 2.6 : 7)));
     this.steer = lerp(inp.steer * (s0.lock ?? 0.6), R.delta, on); if (on < 0.05) R.delta = this.steer; // рад на колесах, максимум ~34°
-    this.shiftT = Math.max(0, this.shiftT - dt);
+    this.shiftT = Math.max(0, this.shiftT - dt); this.snap = Math.max(0, this.snap - dt);
   }
   step(dt) {
     const s = this.spec, W = this.wheels;
@@ -380,7 +380,9 @@ export class Vehicle {
       let eng = this.shiftT > 0 ? (s.quick && this.gear > 2 ? 0.7 : 0) : clamp((rpm - go) / 1100, 0, 1);
       if (Math.abs(wd) * 9.55 > go + 270 && this.shiftT <= 0) eng = 1; if (this.free || !this.run) eng = 0;
       if (s.even && this.gear > 1 && this.gasWish < 0.95 && this.rally.on < 1) { let k = 0; for (const w of drv) k = Math.max(k, Math.abs(w.w) * s.r - Math.abs(this.speed)); eng *= lerp(clamp(1 - (k - 0.4) * 0.8, 0.1, 1), 1, this.rally.on); } // рушає з обертів турбіни: колеса забуксували — зчеплення притримує тягу, а не хапає й кидає
-      this.clutch += clamp(eng - this.clutch, -dt * 14, dt * 5);
+      this.clutch += clamp(eng - this.clutch, -dt * (this.snap ? 40 : 14), dt * (this.snap ? 14 : 5));
+      // На механіці водій сам підводить оберти під нову передачу: угору скидає, вниз підгазовує. Тож мотор сідає на неї одразу й без ривка
+      if (this.snap && this.shiftT > 0 && this.run && !this.free) this.rpmW += (clamp(Math.abs(wd), idleAt / 9.55, s.redline / 9.55) - this.rpmW) * (1 - Math.exp(-dt * 26));
       const want = (this.rpmW - wd) / (dt * (1 / s.engI + 1 / Id)) * 0.8;
       const hold = (s.hold ??= Math.max(330, 1.3 * Math.max(...s.torque.map((q) => q[1])))) * this.clutch; load = clamp(want, -hold, hold); // зчеплення мусить тримати свій мотор
     }

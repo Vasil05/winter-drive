@@ -28,7 +28,7 @@ export class Ring {
     this.chev = mergeGeometries([0, 1, 2, 3].map((i) => box(0.42, 0.62, 0.05, (i - 1.5) * 0.44, 0.75, 0, i % 2 ? 0xe9ecef : 0xb3191d)));
   }
   build(W, c) {
-    const [cx, cz] = ringC(), D = this.town.det, ring = byName['Кільце'], put = (geo, mat, x, z, ry, sh = true, dy = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, height(x, z) + dy, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = sh; c.group.add(m); return m; }, ob = (x, z, r) => c.obs.push([x, z, r]);
+    const own = new Map(), [cx, cz] = ringC(), D = this.town.det, ring = byName['Кільце'], put = (geo, mat, x, z, ry, sh = true, dy = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, height(x, z) + dy, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = sh; c.group.add(m); return m; }, ob = (x, z, r) => c.obs.push([x, z, r]);
     const f = Math.atan(roadDX(cz)) + Math.PI; for (const [g, m, s] of [[this.stele, D, true], [this.gName, this.mName], [this.gYear, this.mYear]]) put(g, m, cx, cz, f, !!s, -0.2); for (let a = -4; a <= 4; a += 1.6) ob(cx + Math.cos(f) * a, cz - Math.sin(f) * a, 1);
     for (const [k, m] of W.trees.spruceB.parts.entries()) for (const [a, R] of [[1.2, 13], [2.6, 15], [4.1, 12], [5.5, 14]]) { const x = cx + Math.sin(a) * R, z = cz + Math.cos(a) * R; put(m[0], m[1], x, z, a, true, -0.1).scale.setScalar(0.6 + 0.08 * a); if (!k) ob(x, z, 0.2); }
     // ліхтарі: на острові світять назовні, ще по одному між з'їздами
@@ -39,5 +39,9 @@ export class Ring {
       { const s = A.in.len - 13, q = at(A.in, s, -4.1), y = q.yaw + Math.PI; put(this.pole, D, q.x, q.z, 0); for (const [g, m, h] of [[this.gWay, this.mWay, 2.65], [this.gDisc, this.mDisc, 1.85]]) { const o = put(g, m, q.x, q.z, y, false, h); o.position.x += Math.sin(y) * 0.05; o.position.z += Math.cos(y) * 0.05; } ob(q.x, q.z, 0.06); }
       { const q = at(A.out, 11, -5.2), v = at(ring, A.so - 14), y = Math.atan2(v.x - q.x, v.z - q.z); put(this.posts, D, q.x, q.z, y); put(this.gBoard, this.mBoard[A.q], q.x, q.z, y, false); for (const d of [-1.4, 1.4]) ob(q.x + Math.cos(y) * d, q.z - Math.sin(y) * d, 0.1); }
     }
+    // Нерухомі речі з одного матеріалу зливаємо в одну сітку: на під'їзді до кільця відеокарта й так має найбільше роботи
+    for (const m of [...c.group.children]) if (m.isMesh && !m.isInstancedMesh && (m.material === D || m.material === this.town.mSod)) { const k = m.material.id * 2 + +m.castShadow; own.set(k, [...(own.get(k) ?? []), m]); }
+    for (const L of own.values()) { if (L.length < 2) continue; const g = mergeGeometries(L.map((m) => { m.updateMatrix(); const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); q.applyMatrix4(m.matrix.clone().premultiply(new THREE.Matrix4().makeTranslation(-cx, 0, -cz))); return q; })); if (!g) { console.warn('ring.js: сітки не зливаються'); continue; }
+      const o = new THREE.Mesh(g, L[0].material); o.position.set(cx, 0, cz); o.castShadow = L[0].castShadow; o.receiveShadow = L[0].receiveShadow; c.group.remove(...L); c.group.add(o); c.own.push(g); }
   }
 }

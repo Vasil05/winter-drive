@@ -169,7 +169,7 @@ export class World {
   dispose(c) { this.scene.remove(c.group); this.scrap(c.ter); c.own.forEach((g) => g.dispose()); c.group.traverse((o) => o.isInstancedMesh && o.dispose()); this.lamps = this.lamps.filter((l) => l.c !== c); }
   build(k) { const it = this.steps(k); let s; do s = it.next(); while (!s.done); this.near0 = null; return s.value; }
   *steps(k) {
-    const c = { group: new THREE.Group(), obs: [], wood: [], walls: [], own: [], key: k }, g = c.group;
+    const c = { group: new THREE.Group(), obs: [], own: [], key: k }, g = c.group;
     if (k >= 10000) { // шматок стрічки
       const p = c.p = paths[Math.floor(k / 1000) - 10], i = c.i = k % 1000; c.s0 = i * p.cl; c.m = Math.round((i + 0.5) * p.cl / p.ds); c.cx = p.X[c.m]; c.cz = p.Z[c.m];
       yield* this.ribbon(c, false); yield; yield* this.along.build(c, rng(k * 7919 + 13));
@@ -243,7 +243,6 @@ export class World {
     this.plant(c, L);
   }
   plant(c, L) {
-    for (const k in L) if (/^(spruce|birch)/.test(k)) for (const m of L[k]) c.wood.push([m.elements[12], m.elements[14], m.elements[5] * (k[0] === 'b' ? 0.6 : 1) * 190 / this.q.trees]); // від дерев відлунює (place.js)
     // Зблизька справжні дерева, а тінь кидає їхній легкий силует; далі 80 м той самий силует стає видимим деревом
     for (const k in L) { const solo = !this.trees[k + 'Far']; for (const [g, m] of this.trees[k].parts) { const q = this.inst(c, g, m, L[k], solo && k === 'bush'); if (!solo) { q.userData.full = true; q.receiveShadow = true; } }
       if (!solo) { const [g, m] = this.trees[k + 'Far'].parts[0], q = this.inst(c, g, m, L[k], true), n = q.count; q.computeBoundingSphere(); q.userData.ghost = true; if (!PHONE) q.customDepthMaterial = this.trees[k + 'Far'].depth; q.onBeforeShadow = () => { q.count = n; }; q.onAfterShadow = q.onBeforeRender = () => { q.count = q.userData.seen ? n : 0; }; } }
@@ -281,7 +280,7 @@ export class World {
     for (const s of [-1, 1]) for (const oz of [10, 30]) {
       if (r() < 0.12 || village(z0 + oz) < 0.6) continue;
       const h = this.houses[Math.floor(r() * 5)], z = z0 + oz + (r() - 0.5) * 4, u = s * (17 + r() * 5), x = toWorldX(u, z); if (taken(x, z, null, z, h.d / 2 + 1.6)) continue; const ry = yaw(z) + [0, Math.PI / 2, Math.PI, -Math.PI / 2][Math.floor(r() * 4)] + (r() - 0.5) * 0.2, y = height(x, z) - 0.05;
-      c.walls.push([x, z, 0.25]); mesh(h.wall, this.mPlain, x, y, z, ry); mesh(h.panes, this.town.win, x, y, z, ry, false);
+      mesh(h.wall, this.mPlain, x, y, z, ry); mesh(h.panes, this.town.win, x, y, z, ry, false);
       for (let q = -1; q <= 1; q += 0.25) for (const [px, pzz] of [[q * h.w / 2, h.d / 2], [q * h.w / 2, -h.d / 2], [h.w / 2, q * h.d / 2], [-h.w / 2, q * h.d / 2]]) c.obs.push([x + Math.cos(ry) * px + Math.sin(ry) * pzz, z - Math.sin(ry) * px + Math.cos(ry) * pzz, 0.6]);
     }
   }

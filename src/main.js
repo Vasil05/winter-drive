@@ -18,7 +18,6 @@ import { Car, MODELS, COLORS, loadCabin, fetchCar } from './car.js';
 import { progress, get } from './layers.js';
 import { ASSETS } from './assets.js';
 import { Sound } from './audio.js';
-import { hear } from './place.js';
 import { lampsNear, keepIn, depthIn } from './tunnel.js';
 import { Pops } from './pops.js';
 import { Radio } from './radio.js';
@@ -395,8 +394,7 @@ async function boot() {
     shelter(inv, car.room, view() === 0); fall.update(dt, S.t, cam.position, fwd, veh.v, renderer.domElement.height * 0.9); spray.m.uniforms.uPx.value = fall.m.uniforms.uPx.value;
     car.tail.getWorldPosition(spray.m.uniforms.uTail.value); spray.m.uniforms.uTailR.value.set(veh.R[0], veh.R[1], veh.R[2]).multiplyScalar(car.tail.decay); spray.m.uniforms.uTailC.value.copy(car.tail.color).multiplyScalar(0.018); spray.m.uniforms.uClear.value.set(view() < 2 ? 0.35 : 2.2, view() < 2 ? 1.5 : S.dist + 0.8, 1); spray.m.uniforms.uChip.value.set(view() === 0 ? 1 : 0.35, view() === 0 ? 2.4 : 1); spray.pipes = car.cfg?.pipes ?? spray.pipes; spray.update(dt, veh, pool, S.t);
     tod.apply({ veh, air, hwy, tun, town, bright: S.bright, t: S.t, cave: smooth(10, 90, depthIn(nr0)) });
-    if (sound && !sound.quiet && (S.hear = (S.hear ?? 1) + dt) > 0.15) { S.hear = 0; const m = cam.matrixWorld.elements, q = Math.hypot(m[0], m[2]) || 1; S.place = hear(world.chunks.values(), cam.position.x, cam.position.z, m[0] / q, m[2] / q, S.near); } // що довкола: ліс, будинки, тунель
-    sound?.update(veh, view() === 0, car.ph, car.wiper, { playing: S.playing, place: S.place, wind: air.wind, horn: S.horn && S.playing, flash: car.flash, pops });
+    sound?.update(veh, view() === 0, car.ph, car.wiper, { playing: S.playing, tun: smooth(0, 22, depthIn(S.near)), wind: air.wind, horn: S.horn && S.playing, flash: car.flash, pops });
     crowd(); map.draw(S.playing ? dt : 0, veh, traffic.cars, S.t, lampColor()); if (sound) radio.update(S.cam === 0, S.playing, sound.muted);
     { const r = Math.round(clamp(veh.rpm / veh.spec.redline, 0, 1) * 75); if (S.playing && r !== S.tach) { S.tach = r; $('rpm').style.strokeDasharray = `${r} 100`; if (S.hot !== r > 66) $('hud').classList.toggle('hot', S.hot = r > 66); } }
     if ((S.hud += dt) > 0.12) { S.hud = 0; const w = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; }; w('speed', String(Math.round(Math.abs(veh.speed) * 3.6))); w('gear', veh.gear === 0 ? 'R' : veh.gear === 1 ? 'N' : String(veh.gear - 1)); if (S.lap?.t != null) w('now', 'Коло ' + clock(S.lap.t)); else if (!radio.on) w('now', S.tour ? 'Машина їде сама' : ''); if (!S.playing) syncDeck(); }
